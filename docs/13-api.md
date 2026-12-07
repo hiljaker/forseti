@@ -1,0 +1,430 @@
+# API — FORSETI v1
+
+> Status: draft
+> Depends on: SRS, data model
+> Feeds: implementation, OpenAPI
+
+## 1. Konvensi
+
+- Base path: `/v1`.
+- Format: JSON, kecuali upload/download.
+- Auth UI: session cookie `forseti_session`.
+- Auth API: `Authorization: Bearer <token>`.
+- Semua waktu: ISO 8601 UTC; tanggal lokal disertakan jika relevan.
+- Nominal: integer rupiah (`amount_minor`).
+- Currency: ISO 4217.
+- ID: UUIDv7/ULID.
+- Pagination: cursor-based.
+- Idempotency: header `Idempotency-Key` untuk create/action penting.
+
+## 2. Error format
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "amount_minor must be greater than 0",
+    "field_errors": [
+      { "field": "amount_minor", "message": "must be greater than 0" }
+    ],
+    "request_id": "req_01H..."
+  }
+}
+```
+
+| HTTP | Code                   | Arti                                         |
+| ---: | ---------------------- | -------------------------------------------- |
+|  400 | `VALIDATION_ERROR`     | Input tidak valid                            |
+|  401 | `UNAUTHORIZED`         | Belum login/token invalid                    |
+|  403 | `FORBIDDEN`            | Role/tenant tidak diizinkan                  |
+|  404 | `NOT_FOUND`            | Resource tidak ada                           |
+|  409 | `IDEMPOTENCY_CONFLICT` | Key sama, payload beda                       |
+|  409 | `DUPLICATE`            | Data sudah ada                               |
+|  409 | `STATE_CONFLICT`       | Aksi tidak valid untuk status saat ini       |
+|  422 | `UNPROCESSABLE`        | Valid secara format, melanggar aturan domain |
+|  429 | `RATE_LIMITED`         | Terlalu banyak request                       |
+|  500 | `INTERNAL_ERROR`       | Error server; sertakan `request_id`          |
+
+## 3. Pagination dan filter
+
+```
+GET /v1/exceptions?status=open&severity=high&limit=50&cursor=...
+```
+
+Response:
+
+```json
+{
+  "data": [],
+  "next_cursor": null
+}
+```
+
+Filter umum:
+
+- `status`
+- `provider_account_id`
+- `bank_account_id`
+- `period_id`
+- `layer`
+- `severity`
+- `assignee_id`
+- `from`, `to` (tanggal)
+- `q` (search)
+
+## 4. Endpoint
+
+### 4.1 Auth
+
+| Method | Path              | Keterangan      |
+| ------ | ----------------- | --------------- |
+| POST   | `/v1/auth/login`  | Login UI        |
+| POST   | `/v1/auth/logout` | Logout          |
+| GET    | `/v1/me`          | Profil dan role |
+
+Contoh login:
+
+```json
+POST /v1/auth/login
+{
+  "organization_slug": "nus",
+  "email": "analyst@example.test",
+  "password": "..."
+}
+```
+
+`organization_slug` wajib karena email unik per organisasi. Login tanpa slug hanya boleh jika deployment single-org.
+
+Production: browser memakai Vercel `/api/proxy` same-origin. Cookie `forseti_session` host-only, `HttpOnly`, `Secure`, `SameSite=Lax`; backend tidak set `Domain`. Direct cross-site API tidak direkomendasikan.
+
+### 4.2 Provider dan bank
+
+| Method | Path                                          | Role  |
+| ------ | --------------------------------------------- | ----- |
+| GET    | `/v1/organization`                            | all   |
+| PATCH  | `/v1/organization`                            | admin |
+| GET    | `/v1/organizations`                           | admin |
+| POST   | `/v1/organizations`                           | admin |
+| GET    | `/v1/provider-accounts`                       | all   |
+| POST   | `/v1/provider-accounts`                       | admin |
+| GET    | `/v1/provider-accounts/{id}`                  | all   |
+| PATCH  | `/v1/provider-accounts/{id}`                  | admin |
+| GET    | `/v1/bank-accounts`                           | all   |
+| POST   | `/v1/bank-accounts`                           | admin |
+| PATCH  | `/v1/bank-accounts/{id}`                      | admin |
+| GET    | `/v1/provider-accounts/{id}/fee-schedules`    | all   |
+| POST   | `/v1/provider-accounts/{id}/fee-schedules`    | admin |
+| PATCH  | `/v1/fee-schedules/{id}`                      | admin |
+| GET    | `/v1/provider-accounts/{id}/reserve-policies` | all   |
+| POST   | `/v1/provider-accounts/{id}/reserve-policies` | admin |
+| PATCH  | `/v1/reserve-policies/{id}`                   | admin |
+
+### 4.3 Expected payments
+
+| Method | Path                              | Role               |
+| ------ | --------------------------------- | ------------------ |
+| POST   | `/v1/expected-payments`           | analyst/supervisor |
+| GET    | `/v1/expected-payments`           | all                |
+| GET    | `/v1/expected-payments/{id}`      | all                |
+| POST   | `/v1/expected-payments/{id}/void` | supervisor         |
+| POST   | `/v1/expected-payments/import`    | analyst/supervisor |
+
+Contoh create:
+
+```json
+POST /v1/expected-payments
+Idempotency-Key: 7d4c...
+
+{
+  "provider_account_id": "pa_01H...",
+  "merchant_order_ref": "ORD-1001",
+  "merchant_invoice_ref": "INV-2026-001",
+  "expected_amount_minor": 1000000,
+  "currency": "IDR",
+  "due_at": "2026-12-08T00:00:00Z"
+}
+```
+
+Response `201`:
+
+```json
+{
+  "id": "exp_01H...",
+  "status": "open",
+  "expected_amount_minor": 1000000,
+  "amount_allocated_minor": 0,
+  "amount_unallocated_minor": 1000000
+}
+```
+
+### 4.4 Import
+
+| Method | Path                      | Role               |
+| ------ | ------------------------- | ------------------ |
+| POST   | `/v1/imports`             | analyst/supervisor |
+| GET    | `/v1/imports`             | all                |
+| GET    | `/v1/imports/{id}`        | all                |
+| GET    | `/v1/imports/{id}/errors` | all                |
+
+Multipart:
+
+```
+POST /v1/imports
+Content-Type: multipart/form-data
+
+file=@beta-settlement-2026-12-01.csv
+source_type=provider_report
+provider_account_id=pa_01H...
+```
+
+Response `202`:
+
+```json
+{
+  "import_id": "imp_01H...",
+  "status": "received"
+}
+```
+
+### 4.5 Webhook
+
+| Method | Path                                                 | Keterangan       |
+| ------ | ---------------------------------------------------- | ---------------- |
+| POST   | `/v1/webhooks/{provider_code}/{provider_account_id}` | Webhook provider |
+
+- Signature header sesuai provider.
+- Respons `2xx` cepat setelah validasi/dedup.
+- Pemrosesan async.
+- Duplikat tidak diproses ulang.
+
+### 4.6 Provider transactions
+
+| Method | Path                                           |
+| ------ | ---------------------------------------------- |
+| GET    | `/v1/provider-transactions`                    |
+| GET    | `/v1/provider-transactions/{id}`               |
+| GET    | `/v1/provider-transactions/{id}/events`        |
+| GET    | `/v1/provider-transactions/{id}/modifications` |
+
+### 4.7 Reconciliation runs
+
+| Method | Path                                   | Role    |
+| ------ | -------------------------------------- | ------- |
+| POST   | `/v1/reconciliation-runs`              | analyst |
+| GET    | `/v1/reconciliation-runs`              | all     |
+| GET    | `/v1/reconciliation-runs/{id}`         | all     |
+| GET    | `/v1/reconciliation-runs/{id}/summary` | all     |
+
+Contoh create:
+
+```json
+POST /v1/reconciliation-runs
+{
+  "period_id": "per_01H...",
+  "layer": "all"
+}
+```
+
+Response `202`:
+
+```json
+{
+  "run_id": "run_01H...",
+  "status": "queued"
+}
+```
+
+### 4.8 Manual match
+
+| Method | Path                                | Role               |
+| ------ | ----------------------------------- | ------------------ |
+| GET    | `/v1/matches`                       | all                |
+| POST   | `/v1/matches/manual`                | analyst            |
+| POST   | `/v1/matches/{id}/request-approval` | analyst            |
+| POST   | `/v1/matches/{id}/reverse`          | supervisor         |
+| GET    | `/v1/candidates`                    | analyst/supervisor |
+| POST   | `/v1/candidates/{id}/accept`        | analyst            |
+| POST   | `/v1/candidates/{id}/reject`        | analyst            |
+
+Contoh:
+
+```json
+POST /v1/matches/manual
+{
+  "expected_payment_id": "exp_01H...",
+  "provider_transaction_id": "ptx_01H...",
+  "amount_minor": 1000000,
+  "reason": "Reference tidak tersedia, bukti bank cocok"
+}
+```
+
+Jika di atas threshold, response `202` memuat `approval_id`; approval record memakai `entity_type = manual_match`.
+
+Kandidat matching disimpan di `candidate_matches`. `accept` membuat manual match (dan approval jika di atas threshold); `reject` menutup kandidat.
+
+### 4.9 Exception
+
+| Method | Path                                   | Role               |
+| ------ | -------------------------------------- | ------------------ |
+| GET    | `/v1/exceptions`                       | all                |
+| GET    | `/v1/exceptions/{id}`                  | all                |
+| POST   | `/v1/exceptions/{id}/assign`           | analyst/supervisor |
+| POST   | `/v1/exceptions/{id}/actions`          | analyst/supervisor |
+| POST   | `/v1/exceptions/{id}/request-approval` | analyst            |
+| POST   | `/v1/exceptions/{id}/reopen`           | supervisor         |
+| POST   | `/v1/approvals/{id}/approve`           | supervisor         |
+| POST   | `/v1/approvals/{id}/reject`            | supervisor         |
+
+Untuk role analyst, list exception difilter ke `assignee_id = current_user OR assignee_id IS NULL`; supervisor/admin melihat semua dalam organisasi. Admin hanya read-only untuk data finansial.
+
+Contoh action:
+
+```json
+POST /v1/exceptions/{id}/actions
+{
+  "resolution_type": "accept_variance",
+  "reason_code": "BANK_FEE",
+  "note": "Selisih Rp5.000 adalah biaya transfer bank",
+  "evidence": {
+    "bank_entry_id": "bne_01H..."
+  }
+}
+```
+
+### 4.10 Period
+
+| Method | Path                              | Role               |
+| ------ | --------------------------------- | ------------------ |
+| GET    | `/v1/periods`                     | all                |
+| POST   | `/v1/periods`                     | admin              |
+| POST   | `/v1/periods/{id}/close`          | supervisor         |
+| POST   | `/v1/periods/{id}/request-reopen` | analyst/supervisor |
+
+Contoh close:
+
+```json
+POST /v1/periods/{id}/close
+{
+  "note": "Semua critical/high resolved"
+}
+```
+
+Request reopen membuat status `pending_reopen` + approval record `entity_type = period_reopen`; approve via `/v1/approvals/{id}/approve` mengubahnya ke `open`. Semua tercatat di audit.
+
+### 4.11 Report
+
+| Method | Path                                            |
+| ------ | ----------------------------------------------- |
+| GET    | `/v1/reports/summary?period_id=`                |
+| GET    | `/v1/reports/exceptions/aging`                  |
+| GET    | `/v1/reports/settlement-variance`               |
+| GET    | `/v1/reports/bank-status`                       |
+| GET    | `/v1/reports/export?type=exceptions&format=csv` |
+
+### 4.12 Audit
+
+| Method | Path               | Role                                                      |
+| ------ | ------------------ | --------------------------------------------------------- |
+| GET    | `/v1/audit-events` | all (scoped org; analyst hanya entity yang boleh diakses) |
+
+Filter: `entity_type`, `entity_id`, `actor_id`, `from`, `to`.
+
+### 4.14 Resource pendukung
+
+| Method | Path                          | Role               |
+| ------ | ----------------------------- | ------------------ |
+| GET    | `/v1/payouts`                 | all                |
+| GET    | `/v1/payouts/{id}`            | all                |
+| POST   | `/v1/payouts/{id}/allocate`   | analyst            |
+| GET    | `/v1/settlement-batches`      | all                |
+| GET    | `/v1/settlement-batches/{id}` | all                |
+| GET    | `/v1/bank-statements`         | all                |
+| GET    | `/v1/bank-statements/{id}`    | all                |
+| GET    | `/v1/bank-statement-entries`  | all                |
+| GET    | `/v1/reserve-balances`        | all                |
+| GET    | `/v1/reserve-movements`       | all                |
+| GET    | `/v1/approvals`               | supervisor         |
+| GET    | `/v1/approvals/{id}`          | supervisor         |
+| GET    | `/v1/rules`                   | all                |
+| POST   | `/v1/rules`                   | supervisor/admin   |
+| PATCH  | `/v1/rules/{id}`              | supervisor/admin   |
+| GET    | `/v1/expected-windows`        | all                |
+| POST   | `/v1/expected-windows`        | supervisor/admin   |
+| PATCH  | `/v1/expected-windows/{id}`   | supervisor/admin   |
+| GET    | `/v1/users`                   | admin              |
+| POST   | `/v1/users`                   | admin              |
+| PATCH  | `/v1/users/{id}`              | admin              |
+| GET    | `/v1/roles`                   | admin              |
+| POST   | `/v1/provider-sync`           | analyst/supervisor |
+
+Catatan: endpoint ini adalah read/write model untuk dashboard dan admin. Resource worker-only tidak diekspos langsung. `/v1/approvals` bisa difilter `entity_type` (`exception`/`manual_match`/`period_reopen`) dan `status`.
+
+### 4.15 Health
+
+| Method | Path       |
+| ------ | ---------- |
+| GET    | `/healthz` |
+| GET    | `/readyz`  |
+
+## 5. Contoh response
+
+### Exception
+
+```json
+{
+  "id": "exc_01H...",
+  "layer": "bank",
+  "type": "unallocated_payout",
+  "reason_code": "UNALLOCATED_PAYOUT",
+  "severity": "high",
+  "status": "in_review",
+  "amount_minor": 1500000,
+  "currency": "IDR",
+  "assignee": { "id": "usr_01H...", "name": "Sari" },
+  "opened_at": "2026-12-07T07:15:00Z",
+  "due_at": "2026-12-10T07:15:00Z",
+  "evidence": {
+    "payout_id": "po_01H...",
+    "candidate_count": 40
+  }
+}
+```
+
+### Run summary
+
+```json
+{
+  "run_id": "run_01H...",
+  "period_id": "per_01H...",
+  "status": "completed",
+  "match_rate": 94.8,
+  "exception_count": 23,
+  "started_at": "2026-12-07T07:10:00Z",
+  "finished_at": "2026-12-07T07:15:00Z"
+}
+```
+
+## 6. Idempotency
+
+- Header `Idempotency-Key` wajib untuk create/action yang mengubah uang.
+- Key sama + payload sama → response pertama.
+- Key sama + payload beda → `409 IDEMPOTENCY_CONFLICT`.
+- TTL 24 jam (contoh).
+- Webhook memakai event ID provider, bukan idempotency key API.
+
+## 7. Rate limit
+
+- 100 request/menit per API key (contoh).
+- 429 dengan `Retry-After`.
+- Upload file punya limit terpisah.
+
+## 8. OpenAPI
+
+Spesifikasi lengkap akan ditulis di `docs/openapi.yaml` setelah implementasi kontrak stabil. Dokumen ini adalah kontrak perilaku, bukan schema final.
+
+## 9. Open questions
+
+- Format error detail untuk field array.
+- Apakah bulk endpoint diperlukan di v1.
+- Format export CSV final.
+- Versi API dan strategi deprecation.

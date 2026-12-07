@@ -1,0 +1,279 @@
+# Runbook — FORSETI v1
+
+> Status: draft
+> Depends on: architecture, SRS
+> Feeds: operations, demo
+
+## 1. Tujuan
+
+Panduan menjalankan, memantau, dan memulihkan FORSETI di environment demo/dev.
+
+## 2. Prasyarat
+
+- Docker + Docker Compose.
+- Go 1.23+.
+- Node.js 20+ (dashboard).
+- `make`, `psql`, `curl`.
+- Port bebas: 8080 (API), 3000 (dashboard), 5432 (Postgres), 5672/15672 (RabbitMQ), 9000/9001 (MinIO).
+
+## 3. Environment variable
+
+```env
+APP_ENV=dev
+API_PORT=8080
+DATABASE_URL=postgres://forseti:forseti@localhost:5432/forseti?sslmode=disable
+RABBITMQ_URL=amqp://forseti:forseti@localhost:5672/
+MINIO_ENDPOINT=localhost:9000
+MINIO_ACCESS_KEY=forseti
+MINIO_SECRET_KEY=forseti-secret
+MINIO_BUCKET=forseti-raw
+SESSION_SECRET=change-me
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+```
+
+Jangan commit secret asli.
+
+## 4. Services
+
+```yaml
+services:
+  api:
+  worker:
+  postgres:
+  rabbitmq:
+  minio:
+  dashboard:
+  prometheus:
+  grafana:
+  otel-collector:
+```
+
+## 5. First-time setup
+
+```bash
+cp .env.example .env
+docker compose up -d postgres rabbitmq minio
+make migrate-up
+make seed-demo
+make run-api
+make run-worker
+```
+
+Dashboard:
+
+```bash
+cd dashboard
+npm install
+npm run dev
+```
+
+## 6. Migration
+
+```bash
+make migrate-up
+make migrate-down
+make migrate-status
+```
+
+Aturan:
+
+- Migration harus reversible.
+- Jangan ubah migration yang sudah dijalankan.
+- Backup sebelum migration di data penting.
+
+## 7. Seed demo
+
+- 1 organization.
+- 2 provider accounts (Alpha/Beta).
+- 1 bank account.
+- Fee schedule dan reserve policy.
+- Expected payments.
+- Provider reports.
+- Bank statements.
+- Beberapa exception sengaja dibuat.
+
+## 8. Health check
+
+```bash
+curl localhost:8080/healthz
+curl localhost:8080/readyz
+```
+
+`readyz` memeriksa DB, queue, storage.
+
+## 9. Insiden umum
+
+### 9.1 API tidak merespons
+
+1. Cek container: `docker compose ps`.
+2. Cek log: `docker compose logs api --tail=200`.
+3. Cek DB/queue/storage.
+4. Cek port.
+5. Restart API jika perlu.
+
+### 9.2 Worker backlog
+
+1. Cek queue depth di RabbitMQ management.
+2. Cek log worker.
+3. Cek job yang stuck.
+4. Tambah worker/scale jika perlu.
+5. Jangan purge queue tanpa investigasi.
+
+### 9.3 DLQ bertambah
+
+1. Lihat pesan DLQ.
+2. Cek error.
+3. Perbaiki data/kode.
+4. Replay terbatas.
+5. Catat di audit/insiden.
+
+### 9.4 Ingestion error tinggi
+
+1. Buka import detail.
+2. Lihat row errors.
+3. Cek format/encoding/header.
+4. Minta file koreksi.
+5. Jangan edit raw source.
+
+### 9.5 Reconciliation stuck
+
+1. Cek run status.
+2. Cek worker log dengan `run_id`.
+3. Cek lock DB.
+4. Cek queue.
+5. Retry run; jangan buat run paralel untuk periode sama tanpa alasan.
+
+### 9.6 Double allocation alert
+
+1. Hentikan worker terkait.
+2. Identifikasi allocation.
+3. Cek audit/evidence.
+4. Reversal allocation yang salah.
+5. Buat exception.
+6. Post-mortem.
+
+### 9.7 Period close ditolak
+
+1. Lihat exception critical/high.
+2. Selesaikan/approve.
+3. Cek ingestion belum selesai.
+4. Cek reserve/payout mismatch.
+5. Ulangi close.
+
+### 9.8 Webhook gagal
+
+1. Cek signature.
+2. Cek event ID/dedup.
+3. Cek log.
+4. Minta provider kirim ulang.
+5. Jangan memproses manual tanpa raw payload.
+
+### 9.9 DB connection penuh
+
+1. Cek `pg_stat_activity`.
+2. Cek long transaction.
+3. Cek pool config.
+4. Kill query yang aman.
+5. Restart API/worker jika perlu.
+
+### 9.10 Storage penuh
+
+1. Cek MinIO/volume.
+2. Cek retensi raw.
+3. Arsipkan/hapus sesuai policy.
+4. Jangan hapus data audit.
+
+## 10. Backup dan restore
+
+- Backup Postgres harian (demo).
+- Backup MinIO/raw.
+- Test restore minimal sekali.
+- Simpan backup di luar container.
+
+## 11. Observability
+
+- Log JSON dengan `request_id`, `run_id`, `import_id`, `event_id`.
+- Metric Prometheus.
+- Trace OTel.
+- Dashboard Grafana.
+- Alert contoh: API error rate, queue depth, DLQ, run duration, exception aging.
+
+## 12. Deployment
+
+### 12.1 Local demo
+
+1. Build image.
+2. Jalankan Compose.
+3. Migration.
+4. Seed.
+5. Smoke test.
+6. Catat versi.
+
+### 12.2 Free profile (Vercel + Render)
+
+Prasyarat akun: Vercel, Render, Neon, CloudAMQP, Cloudflare, UptimeRobot, opsional Grafana Cloud.
+
+1. Buat Neon Postgres; simpan `DATABASE_URL` dengan `sslmode=require`.
+2. Buat CloudAMQP RabbitMQ; simpan `RABBITMQ_URL` (`amqps`).
+3. Buat bucket R2; aktifkan CORS untuk origin Vercel; simpan endpoint/key.
+4. Deploy Render web service:
+   - Dockerfile `deploy/docker/api.Dockerfile`.
+   - `RUN_WORKER=true`.
+   - `PORT` dari Render.
+   - Health check `/healthz`.
+   - Migration via `cmd/migrate`/pre-deploy.
+5. Deploy Vercel:
+   - Root directory `dashboard`.
+   - `API_INTERNAL_URL` ke Render.
+   - `npm ci` + `npm run build`.
+6. Pasang UptimeRobot ping `/healthz` tiap 5–10 menit.
+7. Smoke test: login → import → run → exception → approval → close.
+8. Opsional: OTel ke Grafana Cloud.
+
+Catatan free:
+
+- Render free spin-down dan punya kuota jam.
+- Neon autosuspend dan connection limit.
+- CloudAMQP free punya limit koneksi/pesan.
+- Vercel Function punya limit body; upload besar lewat presigned R2.
+- Keep-warm hanya selama masih dalam kuota.
+
+### 12.3 Paid profile
+
+1. Render web service + background worker terpisah.
+2. Render Postgres atau Neon paid.
+3. CloudAMQP paid.
+4. R2/S3.
+5. Tanpa keep-warm.
+6. Grafana Cloud.
+
+### 12.4 Environment production
+
+| Variable                          | Dipakai    | Catatan                |
+| --------------------------------- | ---------- | ---------------------- |
+| `PORT`                            | API        | Dari Render            |
+| `DATABASE_URL`                    | API/worker | SSL required           |
+| `RABBITMQ_URL`                    | API/worker | `amqps`                |
+| `S3_ENDPOINT`                     | API/worker | R2/S3                  |
+| `S3_BUCKET`                       | API/worker |                        |
+| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | API/worker | Secret                 |
+| `SESSION_SECRET`                  | API        | Secret                 |
+| `RUN_WORKER`                      | API        | `true` di free profile |
+| `ALLOWED_ORIGINS`                 | API        | Hanya jika direct API  |
+| `API_INTERNAL_URL`                | Dashboard  | URL Render             |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`     | API/worker | Opsional               |
+
+Jangan simpan secret di repo atau client bundle.
+
+## 13. Security
+
+- Ganti secret default.
+- Jangan expose Postgres/RabbitMQ/MinIO ke publik.
+- Aktifkan TLS jika di VPS.
+- Batasi akses dashboard.
+- Review audit.
+
+## 14. Kontak/ownership
+
+- Owner: pemilik proyek.
+- Escalation: belum ada (proyek solo).

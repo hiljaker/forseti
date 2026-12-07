@@ -1,0 +1,838 @@
+# Data Model — FORSETI v1
+
+> Status: draft
+> Depends on: Domain A–E, architecture
+> Feeds: API, implementation, migrations
+
+## 1. Konvensi
+
+| Hal        | Aturan                                                             |
+| ---------- | ------------------------------------------------------------------ |
+| ID         | UUIDv7/ULID                                                        |
+| Nominal    | `BIGINT` rupiah (minor unit exponent 0)                            |
+| Currency   | `CHAR(3)` ISO 4217                                                 |
+| Waktu      | `TIMESTAMPTZ` UTC + tanggal efektif lokal (`effective_date`) GMT+7 |
+| JSON       | `JSONB` untuk payload/evidence/config                              |
+| Nama tabel | snake_case, plural                                                 |
+| Nama kolom | snake_case                                                         |
+| Delete     | Tidak soft delete untuk financial record; gunakan status/reversal  |
+| Tenant     | `organization_id` di semua tabel tenant-owned                      |
+
+Catatan tenant: `fee_schedules`, `reserve_policies`, `expected_windows`, dan tabel child seperti `bank_statement_entries`, `bank_matches`, `payout_allocations`, `settlement_lines`, `exception_actions`, `approvals`, `run_inputs`, `import_row_errors` juga membawa `organization_id`. Repository wajib memfilter; RLS opsional.
+
+## 2. ERD ringkas
+
+```mermaid
+erDiagram
+    ORGANIZATIONS ||--o{ PROVIDER_ACCOUNTS : has
+    ORGANIZATIONS ||--o{ BANK_ACCOUNTS : has
+    ORGANIZATIONS ||--o{ EXPECTED_PAYMENTS : has
+    ORGANIZATIONS ||--o{ EXCEPTION_CASES : has
+    ORGANIZATIONS ||--o{ PERIODS : has
+
+    PROVIDER_ACCOUNTS ||--o{ PROVIDER_TRANSACTIONS : reports
+    PROVIDER_ACCOUNTS ||--o{ PROVIDER_EVENTS : sends
+    PROVIDER_ACCOUNTS ||--o{ FEE_SCHEDULES : has
+    PROVIDER_ACCOUNTS ||--o{ RESERVE_POLICIES : has
+    PROVIDER_ACCOUNTS ||--o{ PAYOUTS : pays
+
+    EXPECTED_PAYMENTS ||--o{ PAYMENT_ATTEMPTS : has
+    EXPECTED_PAYMENTS ||--o{ ALLOCATIONS : receives
+
+    PAYMENT_ATTEMPTS ||--o| PROVIDER_TRANSACTIONS : executes
+    PROVIDER_TRANSACTIONS ||--o{ PROVIDER_EVENTS : produces
+    PROVIDER_TRANSACTIONS ||--o{ MODIFICATIONS : changes
+    PROVIDER_TRANSACTIONS ||--o{ ALLOCATIONS : allocated
+    PROVIDER_TRANSACTIONS ||--o{ FINANCIAL_ENTRIES : creates
+
+    FINANCIAL_ENTRIES ||--o{ RESERVE_MOVEMENTS : affects
+    FINANCIAL_ENTRIES ||--o{ SETTLEMENT_LINES : groups
+    SETTLEMENT_BATCHES ||--o{ SETTLEMENT_LINES : contains
+
+    PAYOUTS ||--o{ PAYOUT_ALLOCATIONS : allocates
+    PAYOUTS ||--o{ BANK_MATCHES : matched
+    BANK_STATEMENTS ||--o{ BANK_STATEMENT_ENTRIES : contains
+    BANK_ACCOUNTS ||--o{ BANK_ENTRIES : has
+    BANK_STATEMENT_ENTRIES ||--o{ BANK_ENTRIES : posts
+    BANK_ENTRIES ||--o{ BANK_MATCHES : matched
+
+    RECONCILIATION_RUNS ||--o{ MATCH_GROUPS : produces
+    RECONCILIATION_RUNS ||--o{ CANDIDATE_MATCHES : produces
+    MATCH_GROUPS ||--o{ ALLOCATIONS : contains
+    RECONCILIATION_RUNS ||--o{ EXCEPTION_CASES : creates
+    PERIODS ||--o{ RECONCILIATION_RUNS : has
+```
+
+## 3. Tabel identity dan tenancy
+
+### organizations
+
+| Kolom      | Tipe        | Catatan                         |
+| ---------- | ----------- | ------------------------------- |
+| id         | UUID        | PK                              |
+| name       | TEXT        |                                 |
+| slug       | TEXT        | unique; dipakai login multi-org |
+| status     | TEXT        | active/suspended                |
+| created_at | TIMESTAMPTZ |                                 |
+
+Unique: `slug`.
+
+### users
+
+| Kolom           | Tipe        | Catatan         |
+| --------------- | ----------- | --------------- |
+| id              | UUID        | PK              |
+| organization_id | UUID        | FK              |
+| email           | CITEXT      | unique per org  |
+| password_hash   | TEXT        |                 |
+| name            | TEXT        |                 |
+| status          | TEXT        | active/disabled |
+| created_at      | TIMESTAMPTZ |                 |
+
+### roles / user_roles
+
+- `roles`: id, name (analyst/supervisor/admin).
+- `user_roles`: user_id, role_id.
+
+### api_keys
+
+| Kolom           | Tipe        | Catatan        |
+| --------------- | ----------- | -------------- |
+| id              | UUID        | PK             |
+| organization_id | UUID        | FK             |
+| name            | TEXT        |                |
+| key_hash        | TEXT        | unique         |
+| status          | TEXT        | active/revoked |
+| created_at      | TIMESTAMPTZ |                |
+
+## 4. Tabel konfigurasi
+
+### provider_accounts
+
+| Kolom                | Tipe  | Catatan          |
+| -------------------- | ----- | ---------------- |
+| id                   | UUID  | PK               |
+| organization_id      | UUID  | FK               |
+| provider_code        | TEXT  | alpha/beta       |
+| name                 | TEXT  |                  |
+| external_account_ref | TEXT  |                  |
+| config               | JSONB | format, endpoint |
+| status               | TEXT  | active/inactive  |
+
+Unique: `(organization_id, provider_code, external_account_ref)`.
+
+### bank_accounts
+
+| Kolom                 | Tipe    | Catatan         |
+| --------------------- | ------- | --------------- |
+| id                    | UUID    | PK              |
+| organization_id       | UUID    | FK              |
+| bank_name             | TEXT    |                 |
+| account_number_masked | TEXT    |                 |
+| currency              | CHAR(3) |                 |
+| status                | TEXT    | active/inactive |
+
+### fee_schedules
+
+| Kolom               | Tipe         | Catatan             |
+| ------------------- | ------------ | ------------------- |
+| id                  | UUID         | PK                  |
+| organization_id     | UUID         | FK                  |
+| provider_account_id | UUID         | FK                  |
+| version             | INT          |                     |
+| percentage          | NUMERIC(7,4) | contoh 0.0250       |
+| fixed_fee_minor     | BIGINT       |                     |
+| vat_rate            | NUMERIC(7,4) | contoh 0.11         |
+| withholding_rate    | NUMERIC(7,4) | contoh 0.00 di base |
+| withholding_basis   | TEXT         | gross/fee           |
+| effective_from      | DATE         |                     |
+| effective_to        | DATE         | nullable            |
+| status              | TEXT         | active/inactive     |
+
+Unique: `(provider_account_id, version)`.
+
+### reserve_policies
+
+| Kolom                   | Tipe         | Catatan                          |
+| ----------------------- | ------------ | -------------------------------- |
+| id                      | UUID         | PK                               |
+| organization_id         | UUID         | FK                               |
+| provider_account_id     | UUID         | FK                               |
+| version                 | INT          |                                  |
+| basis                   | TEXT         | gross/net                        |
+| rate                    | NUMERIC(7,4) |                                  |
+| release_delay_days      | INT          |                                  |
+| release_frequency       | TEXT         | daily/weekly/monthly             |
+| minimum_balance_minor   | BIGINT       |                                  |
+| allowed_negative_minor  | BIGINT       | batas saldo minus yang diizinkan |
+| early_release_on_refund | BOOLEAN      |                                  |
+| effective_from          | DATE         |                                  |
+| status                  | TEXT         | active/inactive                  |
+
+### expected_windows
+
+| Kolom               | Tipe | Catatan         |
+| ------------------- | ---- | --------------- |
+| id                  | UUID | PK              |
+| organization_id     | UUID | FK              |
+| provider_account_id | UUID | FK              |
+| payment_method      | TEXT | qris/va/card    |
+| version             | INT  |                 |
+| window_days         | INT  |                 |
+| effective_from      | DATE |                 |
+| effective_to        | DATE | nullable        |
+| status              | TEXT | active/inactive |
+
+Unique: `(provider_account_id, payment_method, version)`.
+Partial unique: satu window `active` per `(provider_account_id, payment_method)`.
+
+### matching_rules
+
+| Kolom           | Tipe   | Catatan                 |
+| --------------- | ------ | ----------------------- |
+| id              | UUID   | PK                      |
+| organization_id | UUID   | FK                      |
+| layer           | TEXT   | payment/settlement/bank |
+| name            | TEXT   |                         |
+| priority        | INT    |                         |
+| version         | INT    |                         |
+| conditions      | JSONB  | field/operator/value    |
+| match_type      | TEXT   | exact/group/candidate   |
+| tolerance_minor | BIGINT |                         |
+| status          | TEXT   | active/inactive         |
+
+## 5. Tabel pembayaran
+
+### expected_payments
+
+| Kolom                    | Tipe        | Catatan                                       |
+| ------------------------ | ----------- | --------------------------------------------- |
+| id                       | UUID        | PK                                            |
+| organization_id          | UUID        | FK                                            |
+| provider_account_id      | UUID        | FK                                            |
+| merchant_order_ref       | TEXT        | nullable                                      |
+| merchant_invoice_ref     | TEXT        | nullable                                      |
+| merchant_expected_ref    | TEXT        | nullable                                      |
+| expected_amount_minor    | BIGINT      |                                               |
+| currency                 | CHAR(3)     |                                               |
+| status                   | TEXT        | open/partially_paid/paid/overpaid/void        |
+| reconciliation_status    | TEXT        | unmatched/partially_matched/matched/exception |
+| amount_allocated_minor   | BIGINT      | cached                                        |
+| amount_unallocated_minor | BIGINT      | cached                                        |
+| due_at                   | TIMESTAMPTZ |                                               |
+| version                  | INT         | optimistic lock                               |
+| created_at               | TIMESTAMPTZ |                                               |
+
+Unique: `(organization_id, merchant_expected_ref)` jika tidak null.
+
+### payment_attempts
+
+| Kolom                  | Tipe        | Catatan                                             |
+| ---------------------- | ----------- | --------------------------------------------------- |
+| id                     | UUID        | PK                                                  |
+| organization_id        | UUID        | FK                                                  |
+| expected_payment_id    | UUID        | FK                                                  |
+| attempt_ref            | TEXT        | unik per org                                        |
+| provider_intent_ref    | TEXT        | pi*/pr*/psp\_                                       |
+| payment_method         | TEXT        |                                                     |
+| requested_amount_minor | BIGINT      |                                                     |
+| currency               | CHAR(3)     |                                                     |
+| status                 | TEXT        | initiated/pending/succeeded/failed/canceled/expired |
+| retry_of_attempt_id    | UUID        | nullable                                            |
+| created_at             | TIMESTAMPTZ |                                                     |
+| completed_at           | TIMESTAMPTZ | nullable                                            |
+
+Unique: `(organization_id, attempt_ref)`.
+
+### provider_transactions
+
+| Kolom                          | Tipe        | Catatan                                        |
+| ------------------------------ | ----------- | ---------------------------------------------- |
+| id                             | UUID        | PK                                             |
+| organization_id                | UUID        | FK                                             |
+| provider_account_id            | UUID        | FK                                             |
+| payment_attempt_id             | UUID        | nullable                                       |
+| provider_transaction_id        | TEXT        |                                                |
+| type                           | TEXT        | payment (refund/chargeback lewat Modification) |
+| amount_minor                   | BIGINT      |                                                |
+| currency                       | CHAR(3)     |                                                |
+| status_raw                     | TEXT        |                                                |
+| authorization_status           | TEXT        |                                                |
+| capture_status                 | TEXT        |                                                |
+| settlement_status              | TEXT        |                                                |
+| reconciliation_status          | TEXT        | unmatched/partially_matched/matched/exception  |
+| occurred_at                    | TIMESTAMPTZ |                                                |
+| settled_at                     | TIMESTAMPTZ | nullable                                       |
+| parent_provider_transaction_id | TEXT        | nullable                                       |
+| raw_source_id                  | UUID        | FK                                             |
+| version                        | INT         |                                                |
+
+Unique: `(provider_account_id, provider_transaction_id)`.
+Unique: `(payment_attempt_id)` jika tidak null (v1: satu attempt = satu transaksi).
+
+### modifications
+
+| Kolom                    | Tipe        | Catatan                                   |
+| ------------------------ | ----------- | ----------------------------------------- |
+| id                       | UUID        | PK                                        |
+| organization_id          | UUID        | FK                                        |
+| provider_account_id      | UUID        | FK                                        |
+| provider_transaction_id  | UUID        | FK                                        |
+| provider_modification_id | TEXT        |                                           |
+| type                     | TEXT        | capture/refund/cancel/reversal/chargeback |
+| amount_minor             | BIGINT      |                                           |
+| currency                 | CHAR(3)     |                                           |
+| status                   | TEXT        | pending/succeeded/failed/reversed         |
+| occurred_at              | TIMESTAMPTZ |                                           |
+| original_reference       | TEXT        |                                           |
+| raw_source_id            | UUID        | FK                                        |
+
+Unique: `(provider_account_id, provider_modification_id)`.
+
+### provider_events
+
+| Kolom                   | Tipe        | Catatan                                         |
+| ----------------------- | ----------- | ----------------------------------------------- |
+| id                      | UUID        | PK                                              |
+| organization_id         | UUID        | FK                                              |
+| provider_account_id     | UUID        | FK                                              |
+| provider_event_id       | TEXT        | nullable jika provider tidak memberi event ID   |
+| event_type              | TEXT        |                                                 |
+| provider_transaction_id | UUID        | nullable                                        |
+| payload                 | JSONB       |                                                 |
+| signature_valid         | BOOLEAN     |                                                 |
+| occurred_at             | TIMESTAMPTZ |                                                 |
+| received_at             | TIMESTAMPTZ |                                                 |
+| processed_at            | TIMESTAMPTZ | nullable                                        |
+| processing_status       | TEXT        | received/processed/duplicate/failed/quarantined |
+| delivery_count          | INT         | default 1                                       |
+| dedup_key               | TEXT        | event ID atau hash deterministik                |
+
+Unique: `(provider_account_id, dedup_key)`.
+Unique: `(provider_account_id, provider_event_id)` jika tidak null.
+Catatan: `dedup_key` wajib; jika event ID tidak ada, isi dengan hash `(object_id, event_type, occurred_at)` yang dinormalisasi.
+
+### allocations
+
+| Kolom                   | Tipe        | Catatan                                   |
+| ----------------------- | ----------- | ----------------------------------------- |
+| id                      | UUID        | PK                                        |
+| organization_id         | UUID        | FK                                        |
+| expected_payment_id     | UUID        | FK                                        |
+| provider_transaction_id | UUID        | FK                                        |
+| match_group_id          | UUID        | nullable                                  |
+| amount_minor            | BIGINT      |                                           |
+| rule_id                 | UUID        | nullable                                  |
+| rule_version            | INT         | nullable                                  |
+| evidence                | JSONB       |                                           |
+| actor_type              | TEXT        | system/user                               |
+| actor_id                | UUID        | nullable untuk system                     |
+| status                  | TEXT        | pending_approval/active/rejected/reversed |
+| created_at              | TIMESTAMPTZ |                                           |
+
+Unique: `(expected_payment_id, provider_transaction_id)`.
+
+### match_groups
+
+| Kolom           | Tipe        | Catatan                                                       |
+| --------------- | ----------- | ------------------------------------------------------------- |
+| id              | UUID        | PK                                                            |
+| organization_id | UUID        | FK                                                            |
+| run_id          | UUID        | FK                                                            |
+| layer           | TEXT        | payment/settlement/bank                                       |
+| status          | TEXT        | pending_approval/matched/partially_matched/exception/rejected |
+| rule_version    | INT         |                                                               |
+| evidence        | JSONB       | ringkasan evidence                                            |
+| created_at      | TIMESTAMPTZ |                                                               |
+
+Catatan: evidence detail disimpan di `allocations.evidence`; tidak ada tabel `match_evidence` terpisah di v1. `match_groups.evidence` menyimpan ringkasan untuk UI/audit.
+
+### candidate_matches
+
+| Kolom                 | Tipe         | Catatan                                                 |
+| --------------------- | ------------ | ------------------------------------------------------- |
+| id                    | UUID         | PK                                                      |
+| organization_id       | UUID         | FK                                                      |
+| run_id                | UUID         | FK                                                      |
+| layer                 | TEXT         | payment/settlement/bank                                 |
+| left_entity_type      | TEXT         | expected_payment/provider_transaction/payout/bank_entry |
+| left_entity_id        | UUID         |                                                         |
+| right_entity_type     | TEXT         | expected_payment/provider_transaction/payout/bank_entry |
+| right_entity_id       | UUID         |                                                         |
+| score                 | NUMERIC(5,2) |                                                         |
+| evidence              | JSONB        |                                                         |
+| rule_id               | UUID         | nullable                                                |
+| rule_version          | INT          | nullable                                                |
+| result_match_group_id | UUID         | nullable                                                |
+| result_allocation_id  | UUID         | nullable                                                |
+| status                | TEXT         | open/accepted/rejected/expired                          |
+| created_at            | TIMESTAMPTZ  |                                                         |
+
+Catatan: candidate tidak auto-match. Accept menghasilkan manual match yang mengikuti approval jika di atas threshold; reject menutup kandidat.
+
+### financial_entries
+
+| Kolom                   | Tipe        | Catatan                      |
+| ----------------------- | ----------- | ---------------------------- |
+| id                      | UUID        | PK                           |
+| organization_id         | UUID        | FK                           |
+| provider_account_id     | UUID        | FK                           |
+| provider_transaction_id | UUID        | nullable                     |
+| modification_id         | UUID        | nullable                     |
+| entry_type              | TEXT        | payment_credit/fee_debit/... |
+| direction               | TEXT        | in/out                       |
+| amount_minor            | BIGINT      |                              |
+| currency                | CHAR(3)     |                              |
+| occurred_at             | TIMESTAMPTZ |                              |
+| effective_date          | DATE        | GMT+7                        |
+| source                  | TEXT        | provider/report/manual       |
+| provenance              | JSONB       |                              |
+| status                  | TEXT        | active/reversed              |
+| created_at              | TIMESTAMPTZ |                              |
+
+## 6. Tabel reserve dan settlement
+
+### reserve_movements
+
+| Kolom               | Tipe    | Catatan                             |
+| ------------------- | ------- | ----------------------------------- |
+| id                  | UUID    | PK                                  |
+| organization_id     | UUID    | FK                                  |
+| provider_account_id | UUID    | FK                                  |
+| reserve_policy_id   | UUID    | FK                                  |
+| movement_type       | TEXT    | hold/release/application/adjustment |
+| amount_minor        | BIGINT  |                                     |
+| currency            | CHAR(3) |                                     |
+| effective_date      | DATE    |                                     |
+| release_eligible_at | DATE    | nullable                            |
+| status              | TEXT    | pending/settled/reversed            |
+| payout_id           | UUID    | nullable                            |
+| financial_entry_id  | UUID    | nullable                            |
+
+### settlement_batches
+
+| Kolom               | Tipe        | Catatan                                 |
+| ------------------- | ----------- | --------------------------------------- |
+| id                  | UUID        | PK                                      |
+| organization_id     | UUID        | FK                                      |
+| provider_account_id | UUID        | FK                                      |
+| batch_ref           | TEXT        | nullable untuk ledger-centric           |
+| period_start        | DATE        |                                         |
+| period_end          | DATE        |                                         |
+| currency            | CHAR(3)     |                                         |
+| gross_minor         | BIGINT      |                                         |
+| fee_minor           | BIGINT      |                                         |
+| tax_minor           | BIGINT      |                                         |
+| net_minor           | BIGINT      |                                         |
+| carry_forward_minor | BIGINT      | signed: + menambah payout, - mengurangi |
+| status              | TEXT        | open/settled/reversed                   |
+| occurred_at         | TIMESTAMPTZ |                                         |
+
+### settlement_lines
+
+| Kolom               | Tipe   | Catatan |
+| ------------------- | ------ | ------- |
+| id                  | UUID   | PK      |
+| organization_id     | UUID   | FK      |
+| settlement_batch_id | UUID   | FK      |
+| financial_entry_id  | UUID   | FK      |
+| amount_minor        | BIGINT |         |
+| type                | TEXT   |         |
+
+## 7. Tabel payout dan bank
+
+### payouts
+
+| Kolom                    | Tipe        | Catatan                                                                          |
+| ------------------------ | ----------- | -------------------------------------------------------------------------------- |
+| id                       | UUID        | PK                                                                               |
+| organization_id          | UUID        | FK                                                                               |
+| provider_account_id      | UUID        | FK                                                                               |
+| bank_account_id          | UUID        | FK                                                                               |
+| payout_ref               | TEXT        |                                                                                  |
+| amount_minor             | BIGINT      |                                                                                  |
+| carry_forward_minor      | BIGINT      | signed: + menambah payout, - mengurangi                                          |
+| currency                 | CHAR(3)     |                                                                                  |
+| status                   | TEXT        | expected/initiated/paid_out/awaiting_bank_credit/bank_credited/returned/mismatch |
+| allocation_status        | TEXT        | unallocated/partially_allocated/allocated                                        |
+| paid_at                  | TIMESTAMPTZ | nullable                                                                         |
+| allocated_amount_minor   | BIGINT      |                                                                                  |
+| unallocated_amount_minor | BIGINT      |                                                                                  |
+| raw_source_id            | UUID        | FK                                                                               |
+| created_at               | TIMESTAMPTZ |                                                                                  |
+
+Unique: `(provider_account_id, payout_ref)`.
+
+### payout_allocations
+
+| Kolom                   | Tipe        | Catatan         |
+| ----------------------- | ----------- | --------------- |
+| id                      | UUID        | PK              |
+| organization_id         | UUID        | FK              |
+| payout_id               | UUID        | FK              |
+| provider_transaction_id | UUID        | nullable        |
+| settlement_batch_id     | UUID        | nullable        |
+| amount_minor            | BIGINT      |                 |
+| run_id                  | UUID        | nullable        |
+| match_group_id          | UUID        | nullable        |
+| rule_id                 | UUID        | nullable        |
+| rule_version            | INT         | nullable        |
+| evidence                | JSONB       |                 |
+| actor_type              | TEXT        | system/user     |
+| actor_id                | UUID        | nullable        |
+| status                  | TEXT        | active/reversed |
+| created_at              | TIMESTAMPTZ |                 |
+
+### bank_statements
+
+| Kolom           | Tipe        | Catatan                                                |
+| --------------- | ----------- | ------------------------------------------------------ |
+| id              | UUID        | PK                                                     |
+| organization_id | UUID        | FK                                                     |
+| bank_account_id | UUID        | FK                                                     |
+| statement_ref   | TEXT        |                                                        |
+| period_start    | DATE        |                                                        |
+| period_end      | DATE        |                                                        |
+| checksum        | TEXT        |                                                        |
+| raw_source_id   | UUID        | FK                                                     |
+| import_batch_id | UUID        | FK                                                     |
+| status          | TEXT        | received/parsed/completed/completed_with_errors/failed |
+| imported_at     | TIMESTAMPTZ |                                                        |
+
+Unique: `(bank_account_id, checksum)`.
+
+### bank_statement_entries
+
+| Kolom             | Tipe    | Catatan                                             |
+| ----------------- | ------- | --------------------------------------------------- |
+| id                | UUID    | PK                                                  |
+| organization_id   | UUID    | FK                                                  |
+| bank_statement_id | UUID    | FK                                                  |
+| row_number        | INT     |                                                     |
+| value_date        | DATE    | nullable                                            |
+| booking_date      | DATE    | nullable                                            |
+| effective_date    | DATE    | NOT NULL; `value_date` atau fallback `booking_date` |
+| direction         | TEXT    | in/out                                              |
+| amount_minor      | BIGINT  |                                                     |
+| currency          | CHAR(3) |                                                     |
+| reference         | TEXT    |                                                     |
+| description       | TEXT    |                                                     |
+| balance_minor     | BIGINT  | nullable                                            |
+| row_hash          | TEXT    |                                                     |
+| raw_source_id     | UUID    | FK                                                  |
+| import_batch_id   | UUID    | FK                                                  |
+| raw_row_id        | TEXT    |                                                     |
+| status            | TEXT    | unmatched/matched/exception                         |
+
+Unique: `(bank_statement_id, row_number)`, `(bank_statement_id, row_hash)`.
+Check: minimal salah satu `value_date`/`booking_date` tidak null; `effective_date` wajib diisi saat ingestion.
+
+### bank_entries
+
+| Kolom              | Tipe        | Catatan                                                                                   |
+| ------------------ | ----------- | ----------------------------------------------------------------------------------------- |
+| id                 | UUID        | PK                                                                                        |
+| organization_id    | UUID        | FK                                                                                        |
+| bank_account_id    | UUID        | FK                                                                                        |
+| statement_entry_id | UUID        | nullable                                                                                  |
+| entry_type         | TEXT        | bank_credit/bank_fee_debit/bank_adjustment_debit/bank_adjustment_credit/bank_return_debit |
+| direction          | TEXT        | in/out                                                                                    |
+| amount_minor       | BIGINT      |                                                                                           |
+| currency           | CHAR(3)     |                                                                                           |
+| effective_date     | DATE        | tanggal efektif bank                                                                      |
+| reference          | TEXT        |                                                                                           |
+| provenance         | JSONB       |                                                                                           |
+| status             | TEXT        | active/reversed                                                                           |
+| created_at         | TIMESTAMPTZ |                                                                                           |
+
+Catatan: `bank_entries` adalah ledger bank-side, terpisah dari `financial_entries` provider. Ini tempat `bank_credit`, `bank_fee_debit`, `bank_return_debit`, dan `bank_adjustment_*`. `net_bank_credit = bank_credit - bank_fee_debit - bank_return_debit + bank_adjustment_credit - bank_adjustment_debit`.
+
+### bank_matches
+
+| Kolom           | Tipe   | Catatan         |
+| --------------- | ------ | --------------- |
+| id              | UUID   | PK              |
+| organization_id | UUID   | FK              |
+| bank_entry_id   | UUID   | FK              |
+| payout_id       | UUID   | FK              |
+| amount_minor    | BIGINT |                 |
+| run_id          | UUID   | nullable        |
+| match_group_id  | UUID   | nullable        |
+| rule_id         | UUID   | nullable        |
+| rule_version    | INT    | nullable        |
+| actor_type      | TEXT   | system/user     |
+| actor_id        | UUID   | nullable        |
+| status          | TEXT   | active/reversed |
+| evidence        | JSONB  |                 |
+
+Unique: `(bank_entry_id, payout_id)`.
+
+## 8. Tabel exception, period, audit
+
+### exception_cases
+
+| Kolom           | Tipe        | Catatan                                                           |
+| --------------- | ----------- | ----------------------------------------------------------------- |
+| id              | UUID        | PK                                                                |
+| organization_id | UUID        | FK                                                                |
+| layer           | TEXT        | payment/settlement/bank                                           |
+| type            | TEXT        |                                                                   |
+| reason_code     | TEXT        |                                                                   |
+| severity        | TEXT        | critical/high/medium/low                                          |
+| status          | TEXT        | open/assigned/in_review/pending_approval/resolved/closed/reopened |
+| entity_type     | TEXT        |                                                                   |
+| entity_id       | UUID        |                                                                   |
+| amount_minor    | BIGINT      | nullable                                                          |
+| currency        | CHAR(3)     |                                                                   |
+| assignee_id     | UUID        | nullable                                                          |
+| run_id          | UUID        | nullable                                                          |
+| opened_at       | TIMESTAMPTZ |                                                                   |
+| due_at          | TIMESTAMPTZ |                                                                   |
+| resolved_at     | TIMESTAMPTZ | nullable                                                          |
+| closed_at       | TIMESTAMPTZ | nullable                                                          |
+| resolution_type | TEXT        | nullable                                                          |
+| resolution_note | TEXT        | nullable                                                          |
+| evidence        | JSONB       |                                                                   |
+
+### exception_actions
+
+| Kolom           | Tipe        | Catatan     |
+| --------------- | ----------- | ----------- |
+| id              | UUID        | PK          |
+| organization_id | UUID        | FK          |
+| exception_id    | UUID        | FK          |
+| action          | TEXT        |             |
+| actor_type      | TEXT        | system/user |
+| actor_id        | UUID        | nullable    |
+| note            | TEXT        |             |
+| before          | JSONB       |             |
+| after           | JSONB       |             |
+| created_at      | TIMESTAMPTZ |             |
+
+### approvals
+
+| Kolom             | Tipe        | Catatan                              |
+| ----------------- | ----------- | ------------------------------------ |
+| id                | UUID        | PK                                   |
+| organization_id   | UUID        | FK                                   |
+| entity_type       | TEXT        | exception/manual_match/period_reopen |
+| entity_id         | UUID        |                                      |
+| requested_by_type | TEXT        | system/user                          |
+| requested_by      | UUID        | nullable                             |
+| approved_by_type  | TEXT        | system/user                          |
+| approved_by       | UUID        | nullable                             |
+| payload           | JSONB       | snapshot usulan/aksi                 |
+| status            | TEXT        | pending/approved/rejected            |
+| note              | TEXT        |                                      |
+| created_at        | TIMESTAMPTZ |                                      |
+| decided_at        | TIMESTAMPTZ | nullable                             |
+
+### periods
+
+| Kolom           | Tipe        | Catatan                                     |
+| --------------- | ----------- | ------------------------------------------- |
+| id              | UUID        | PK                                          |
+| organization_id | UUID        | FK                                          |
+| start_date      | DATE        |                                             |
+| end_date        | DATE        |                                             |
+| timezone        | TEXT        | GMT+7                                       |
+| status          | TEXT        | open/closing/closed/pending_reopen/reopened |
+| closed_at       | TIMESTAMPTZ | nullable                                    |
+| closed_by       | UUID        | nullable                                    |
+| reopened_at     | TIMESTAMPTZ | nullable                                    |
+| reopened_by     | UUID        | nullable                                    |
+| version         | INT         |                                             |
+
+Unique: `(organization_id, start_date, end_date)`.
+Exclusion: `EXCLUDE USING gist (organization_id WITH =, daterange(start_date, end_date, '[]') WITH &&)` dengan ekstensi `btree_gist`, untuk mencegah overlap parsial.
+
+### reconciliation_runs
+
+| Kolom               | Tipe         | Catatan                           |
+| ------------------- | ------------ | --------------------------------- |
+| id                  | UUID         | PK                                |
+| organization_id     | UUID         | FK                                |
+| period_id           | UUID         | FK                                |
+| run_number          | INT          |                                   |
+| layer               | TEXT         | all/payment/settlement/bank       |
+| rule_version        | INT          | versi rule utama (kompatibilitas) |
+| rule_set_hash       | TEXT         | hash set rule yang dipakai        |
+| input_snapshot_hash | TEXT         |                                   |
+| status              | TEXT         | queued/running/completed/failed   |
+| match_rate          | NUMERIC(5,2) |                                   |
+| exception_count     | INT          |                                   |
+| started_at          | TIMESTAMPTZ  |                                   |
+| finished_at         | TIMESTAMPTZ  | nullable                          |
+| triggered_by        | UUID         |                                   |
+
+### run_inputs
+
+| Kolom           | Tipe | Catatan |
+| --------------- | ---- | ------- |
+| id              | UUID | PK      |
+| organization_id | UUID | FK      |
+| run_id          | UUID | FK      |
+| source_type     | TEXT |         |
+| source_id       | UUID |         |
+| checksum        | TEXT |         |
+
+### run_rule_versions
+
+| Kolom           | Tipe        | Catatan |
+| --------------- | ----------- | ------- |
+| id              | UUID        | PK      |
+| organization_id | UUID        | FK      |
+| run_id          | UUID        | FK      |
+| rule_id         | UUID        | FK      |
+| rule_version    | INT         |         |
+| created_at      | TIMESTAMPTZ |         |
+
+Unique: `(run_id, rule_id)`.
+
+### audit_events
+
+| Kolom           | Tipe        | Catatan     |
+| --------------- | ----------- | ----------- |
+| id              | UUID        | PK          |
+| organization_id | UUID        | FK          |
+| actor_type      | TEXT        | system/user |
+| actor_id        | UUID        | nullable    |
+| action          | TEXT        |             |
+| entity_type     | TEXT        |             |
+| entity_id       | UUID        |             |
+| before          | JSONB       |             |
+| after           | JSONB       |             |
+| reason          | TEXT        |             |
+| request_id      | TEXT        |             |
+| created_at      | TIMESTAMPTZ |             |
+
+## 9. Tabel ingestion dan platform
+
+### raw_sources
+
+| Kolom           | Tipe        | Catatan          |
+| --------------- | ----------- | ---------------- |
+| id              | UUID        | PK               |
+| organization_id | UUID        | FK               |
+| source_type     | TEXT        | file/webhook/api |
+| source_id       | TEXT        |                  |
+| storage_uri     | TEXT        |                  |
+| checksum        | TEXT        |                  |
+| size_bytes      | BIGINT      |                  |
+| content_type    | TEXT        |                  |
+| received_at     | TIMESTAMPTZ |                  |
+
+### import_batches
+
+| Kolom                | Tipe        | Catatan                                                            |
+| -------------------- | ----------- | ------------------------------------------------------------------ |
+| id                   | UUID        | PK                                                                 |
+| organization_id      | UUID        | FK                                                                 |
+| source_type          | TEXT        |                                                                    |
+| provider_account_id  | UUID        | nullable                                                           |
+| bank_account_id      | UUID        | nullable                                                           |
+| filename             | TEXT        |                                                                    |
+| checksum             | TEXT        |                                                                    |
+| status               | TEXT        | received/parsing/validating/completed/completed_with_errors/failed |
+| total_rows           | INT         |                                                                    |
+| valid_rows           | INT         |                                                                    |
+| invalid_rows         | INT         |                                                                    |
+| supersedes_import_id | UUID        | nullable                                                           |
+| raw_source_id        | UUID        | FK                                                                 |
+| received_at          | TIMESTAMPTZ |                                                                    |
+| completed_at         | TIMESTAMPTZ | nullable                                                           |
+
+Unique: `(organization_id, source_type, checksum)`.
+
+### import_row_errors
+
+| Kolom           | Tipe | Catatan |
+| --------------- | ---- | ------- |
+| id              | UUID | PK      |
+| organization_id | UUID | FK      |
+| import_batch_id | UUID | FK      |
+| row_number      | INT  |         |
+| field           | TEXT |         |
+| raw_value       | TEXT |         |
+| error_code      | TEXT |         |
+| error_message   | TEXT |         |
+| row_hash        | TEXT |         |
+
+### idempotency_keys
+
+| Kolom           | Tipe        | Catatan |
+| --------------- | ----------- | ------- |
+| id              | UUID        | PK      |
+| organization_id | UUID        | FK      |
+| key             | TEXT        |         |
+| request_hash    | TEXT        |         |
+| response_status | INT         |         |
+| response_body   | JSONB       |         |
+| created_at      | TIMESTAMPTZ |         |
+| expires_at      | TIMESTAMPTZ |         |
+
+Unique: `(organization_id, key)`.
+
+### outbox_events
+
+| Kolom          | Tipe        | Catatan                  |
+| -------------- | ----------- | ------------------------ |
+| id             | UUID        | PK                       |
+| aggregate_type | TEXT        |                          |
+| aggregate_id   | UUID        |                          |
+| event_type     | TEXT        |                          |
+| payload        | JSONB       |                          |
+| status         | TEXT        | pending/published/failed |
+| created_at     | TIMESTAMPTZ |                          |
+| published_at   | TIMESTAMPTZ | nullable                 |
+| retry_count    | INT         |                          |
+
+## 10. Index penting
+
+- `expected_payments (organization_id, status)`
+- `expected_payments (provider_account_id, merchant_order_ref)`
+- `payment_attempts (expected_payment_id, created_at)`
+- `provider_transactions (provider_account_id, provider_transaction_id)` unique
+- `provider_events (provider_account_id, provider_event_id)` unique
+- `allocations (expected_payment_id, provider_transaction_id)` unique
+- `financial_entries (organization_id, effective_date)`
+- `financial_entries (provider_transaction_id)`
+- `reserve_movements (provider_account_id, status, release_eligible_at)`
+- `payouts (organization_id, status, paid_at)`
+- `bank_statement_entries (bank_statement_id, row_number)` unique
+- `exception_cases (organization_id, status, severity, due_at)`
+- `audit_events (organization_id, created_at)`
+- `outbox_events (status, created_at)`
+
+## 11. Invariant yang dijaga database/aplikasi
+
+1. `allocations.amount_minor > 0`.
+2. Total allocation per transaksi ≤ nominal transaksi.
+3. Total allocation per expected payment ≤ nominal, kecuali overpayment exception.
+4. `payout_allocations` total ≤ payout amount.
+5. `bank_matches` total ≤ bank entry amount.
+6. Reserve balance = holds - releases - applications + adjustments.
+7. `provider_transaction_id` unik per provider account.
+8. `dedup_key` unik per provider account; `provider_event_id` unik jika tidak null.
+9. Idempotency key unik per org.
+10. Tenant ID tidak boleh null.
+
+Invariant 2–6 bersifat agregat. Jaga di transaksi aplikasi dengan `SELECT ... FOR UPDATE` atau trigger/deferred constraint; bukan row-level CHECK.
+
+## 12. Retensi
+
+| Data             | Retensi                |
+| ---------------- | ---------------------- |
+| Raw source       | 1 tahun                |
+| Import row error | 1 tahun                |
+| Audit            | minimal 1 tahun        |
+| Financial record | selama demo/portofolio |
+| PII              | diredaksi              |
+
+## 13. Open questions
+
+- Trigger database vs aplikasi untuk invariant allocation.
+- Partisi tabel besar (financial_entries, provider_events).
+- Apakah `match_groups.evidence` perlu index JSONB.
+- Apakah `provider_intent_ref` perlu unique.
+- Strategi archive raw source.
