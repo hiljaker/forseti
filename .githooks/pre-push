@@ -1,0 +1,21 @@
+#!/usr/bin/env sh
+set -eu
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+
+if [ -f go.mod ]; then
+  echo "pre-push: go build"
+  go build ./...
+
+  echo "pre-push: go test"
+  go test ./...
+
+  echo "pre-push: go vet"
+  go vet ./...
+fi
+
+if [ -f dashboard/package.json ] && [ -d dashboard/node_modules ]; then
+  echo "pre-push: frontend check"
+  (cd dashboard && npm run lint --if-present && npm run typecheck --if-present)
+fi

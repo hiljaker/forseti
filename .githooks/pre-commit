@@ -1,0 +1,29 @@
+#!/usr/bin/env sh
+set -eu
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+
+echo "pre-commit: whitespace check"
+git diff --cached --check
+
+if [ -f go.mod ]; then
+  echo "pre-commit: gofmt"
+  unformatted=$(gofmt -l .)
+  if [ -n "$unformatted" ]; then
+    echo "gofmt needed:" >&2
+    echo "$unformatted" >&2
+    exit 1
+  fi
+
+  echo "pre-commit: go vet"
+  go vet ./...
+
+  echo "pre-commit: go test"
+  go test ./...
+fi
+
+if [ -f dashboard/package.json ] && [ -d dashboard/node_modules ]; then
+  echo "pre-commit: frontend lint"
+  (cd dashboard && npm run lint --if-present && npm run typecheck --if-present)
+fi

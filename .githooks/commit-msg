@@ -1,0 +1,20 @@
+#!/usr/bin/env sh
+set -eu
+
+msg_file=$1
+subject=$(head -n 1 "$msg_file")
+
+case "$subject" in
+  Merge*|Revert*|fixup!*|squash!*)
+    exit 0
+    ;;
+esac
+
+pattern='^(feat|fix|chore|docs|refactor|test|build|ci|perf|style)(\([A-Z][A-Z0-9]*-[0-9]+\))?: .+'
+
+if ! printf '%s\n' "$subject" | grep -Eq "$pattern"; then
+  echo "Invalid commit message: $subject" >&2
+  echo "Format: type(FST-123): subject" >&2
+  echo "Example: feat(FST-17): scaffold Go repo and module structure" >&2
+  exit 1
+fi
