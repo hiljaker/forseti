@@ -1,0 +1,18 @@
+# Binaries
+/bin/
+/dist/
+
+# Test/coverage
+coverage.out
+*.out
+*.test
+
+# Local env
+.env
+.env.*
+!.env.example
+
+# OS/editor
+.DS_Store
+.idea/
+.vscode/
