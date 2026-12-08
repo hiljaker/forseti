@@ -14,7 +14,7 @@ Panduan menjalankan, memantau, dan memulihkan FORSETI di environment demo/dev.
 - Go 1.26+.
 - Node.js 20+ (dashboard).
 - `make`, `psql`, `curl`.
-- Port bebas: 8080 (API), 3000 (dashboard), 5432 (Postgres), 5672/15672 (RabbitMQ), 9000/9001 (MinIO).
+- Port bebas: 8080 (API), 3000 (dashboard), 5432 (Postgres), 5672/15672 (RabbitMQ), 9000/9001 (MinIO), 4317/4318 (OTel), 9090 (Prometheus), 3001 (Grafana).
 
 ## 3. Environment variable
 
@@ -26,6 +26,17 @@ SHUTDOWN_TIMEOUT=10s
 
 DATABASE_URL=postgres://forseti:forseti@localhost:5432/forseti?sslmode=disable
 DB_MAX_CONNS=10
+
+RABBITMQ_URL=amqp://forseti:forseti@localhost:5672/
+
+S3_ENDPOINT=http://localhost:9000
+S3_BUCKET=forseti-raw
+S3_REGION=us-east-1
+S3_ACCESS_KEY=forseti
+S3_SECRET_KEY=forseti-secret
+
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+OTEL_EXPORTER_OTLP_HEADERS=
 
 POSTGRES_USER=forseti
 POSTGRES_PASSWORD=forseti
@@ -45,25 +56,35 @@ MINIO_BUCKET=forseti-raw
 
 API_HOST_PORT=8080
 
+PROMETHEUS_PORT=9090
+GRAFANA_PORT=3001
+GRAFANA_ADMIN_USER=admin
+GRAFANA_ADMIN_PASSWORD=admin
+OTEL_GRPC_PORT=4317
+OTEL_HTTP_PORT=4318
+
 # Opsional untuk test integrasi repository.
 TEST_DATABASE_URL=postgres://forseti:forseti@localhost:5432/forseti_test?sslmode=disable
 ```
 
-Config aplikasi membaca `APP_ENV`, `PORT`/`API_PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`, `DATABASE_URL`, dan `DB_MAX_CONNS`. Variabel infra dipakai Docker Compose. Di luar `production`, `DATABASE_URL` kosong memakai DSN lokal default; di `production` variabel itu wajib. Jangan commit secret asli.
+Config aplikasi membaca `APP_ENV`, `PORT`/`API_PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`, `DATABASE_URL`, `DB_MAX_CONNS`, `RABBITMQ_URL`, `S3_*`, dan `OTEL_EXPORTER_OTLP_*`. Variabel infra dipakai Docker Compose. Di luar `production`, `DATABASE_URL` kosong memakai DSN lokal default; di `production` variabel itu wajib. Jangan commit secret asli.
 
 ## 4. Services
 
 ```text
 api
 worker
-migrate        # one-shot, jalan sebelum api/worker
+migrate             # one-shot, jalan sebelum api/worker
 postgres
 rabbitmq
 minio
 minio-init
+otel-collector
+prometheus
+grafana
 ```
 
-Dashboard dan observability stack belum masuk Compose; menyusul di task frontend/observability.
+Dashboard frontend belum masuk Compose; menyusul di Sprint 12.
 
 ## 5. First-time setup
 
@@ -129,13 +150,13 @@ curl localhost:8080/healthz
 curl localhost:8080/readyz
 ```
 
-`readyz` memeriksa koneksi database. Respons sukses:
+`readyz` memeriksa database, RabbitMQ, dan object storage. Respons sukses:
 
 ```json
-{"status":"ok","checks":{"database":"ok"}}
+{"status":"ok","checks":{"database":"ok","queue":"ok","storage":"ok"}}
 ```
 
-Jika database tidak dapat dijangkau, status menjadi `503` dengan `database` bernilai `unavailable`.
+Jika salah satu dependency gagal atau belum dikonfigurasi, status menjadi `503`. Nilai check bisa `ok`, `unavailable`, atau `not configured`.
 
 ## 9. Insiden umum
 
@@ -228,11 +249,29 @@ Jika database tidak dapat dijangkau, status menjadi `503` dengan `database` bern
 
 ## 11. Observability
 
-- Log JSON dengan `request_id`, `run_id`, `import_id`, `event_id`.
-- Metric Prometheus.
-- Trace OTel.
-- Dashboard Grafana.
+- Log JSON dengan `request_id`, `run_id`, `import_id`, `event_id` (field run/import/event ditambahkan saat modul terkait tersedia).
+- Metric Prometheus: request count/latency dan reconciliation run.
+- Trace OTel: HTTP API, query DB, startup/stop worker.
+- Propagasi trace API → worker lewat queue menyusul saat consumer queue tersedia.
+- Dashboard Grafana: request rate, 5xx ratio, p95 latency, reconciliation runs.
 - Alert contoh: API error rate, queue depth, DLQ, run duration, exception aging.
+
+URL lokal:
+
+| Tool       | URL                     |
+| ---------- | ----------------------- |
+| Prometheus | `http://localhost:9090` |
+| Grafana    | `http://localhost:3001` |
+| OTel HTTP  | `http://localhost:4318` |
+
+Cek metric dan trace:
+
+```bash
+curl localhost:8080/metrics | grep forseti_http
+docker compose logs -f otel-collector
+```
+
+Grafana login default `admin` / `admin`.
 
 ## 12. Deployment
 
@@ -254,9 +293,10 @@ Prasyarat akun: Vercel, Render, Neon, CloudAMQP, Cloudflare, UptimeRobot, opsion
 3. Buat bucket R2; aktifkan CORS untuk origin Vercel; simpan endpoint/key.
 4. Deploy Render web service:
    - Dockerfile `deploy/docker/api.Dockerfile`.
+   - Env: `APP_ENV=production`, `DATABASE_URL`, `RABBITMQ_URL`, `S3_*`.
    - `RUN_WORKER=true`.
    - `PORT` dari Render.
-   - Health check `/healthz`.
+   - Health check `/healthz`; readiness `/readyz`.
    - Migration via `cmd/migrate`/pre-deploy.
 5. Deploy Vercel:
    - Root directory `dashboard`.

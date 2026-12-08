@@ -4,7 +4,7 @@ Payment reconciliation platform untuk proyek portofolio. Dokumentasi domain, req
 
 ## Status
 
-FST-27 selesai: CI GitHub Actions untuk lint, unit test, integration Postgres, sqlc drift, build binary, dan Docker image. Branch protection belum bisa ditegakkan pada repo private Free. Observability menyusul di FST-28.
+FST-28 selesai: structured JSON log, Prometheus metrics, OTel tracing, dan readiness DB/queue/storage. Sprint 1 selesai.
 
 ## Prasyarat
 
@@ -23,7 +23,9 @@ make up
 Atau jalankan service dari host:
 
 ```bash
-docker compose up -d postgres
+cp .env.example .env
+docker compose up -d postgres rabbitmq minio otel-collector
+set -a; . ./.env; set +a
 make migrate-up
 go run ./cmd/api
 go run ./cmd/worker
@@ -36,7 +38,7 @@ curl localhost:8080/healthz
 curl localhost:8080/readyz
 ```
 
-`/readyz` mengembalikan `503` jika database tidak dapat dijangkau.
+`/readyz` memeriksa database, RabbitMQ, dan object storage. Status `503` jika salah satu dependency gagal atau belum dikonfigurasi.
 
 ## Docker Compose
 
@@ -56,6 +58,10 @@ make down
 | RabbitMQ management |   `15672` |
 | MinIO API           |    `9000` |
 | MinIO console       |    `9001` |
+| OTel collector gRPC |    `4317` |
+| OTel collector HTTP |    `4318` |
+| Prometheus          |    `9090` |
+| Grafana             |    `3001` |
 
 `make up` membangun image API/worker/migrate, menjalankan migration, lalu menyalakan API dan worker setelah dependency sehat. Seed demo belum tersedia.
 
@@ -101,8 +107,39 @@ Tanpa `TEST_DATABASE_URL`, test integrasi di-skip.
 | `SHUTDOWN_TIMEOUT` | `10s`                                                             | Duration > 0                        |
 | `DATABASE_URL`     | DSN lokal `forseti` di `localhost:5432`                           | Wajib diisi saat `APP_ENV=production` |
 | `DB_MAX_CONNS`     | `10`                                                              | Integer > 0                         |
+| `RABBITMQ_URL`     | —                                                                 | URL `amqp://` atau `amqps://`       |
+| `S3_ENDPOINT`      | —                                                                 | URL S3-compatible                   |
+| `S3_BUCKET`        | —                                                                 | Nama bucket                         |
+| `S3_REGION`        | —                                                                 | `us-east-1` untuk MinIO, `auto` untuk R2 |
+| `S3_ACCESS_KEY`    | —                                                                 | Access key                          |
+| `S3_SECRET_KEY`    | —                                                                 | Secret key                          |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | —                                                      | URL OTLP HTTP collector             |
+| `OTEL_EXPORTER_OTLP_HEADERS`  | —                                                      | Header OTLP, mis. Grafana Cloud     |
 
-Contoh ada di [`.env.example`](.env.example). File `.env` tidak dimuat otomatis; gunakan shell atau Compose.
+`S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, dan `S3_SECRET_KEY` harus diisi bersama. Contoh ada di [`.env.example`](.env.example). File `.env` tidak dimuat otomatis; gunakan shell atau Compose.
+
+## Observability
+
+- Log JSON ke stdout dengan `request_id`, `service`, dan `env`.
+- Metric Prometheus di `GET /metrics`.
+- Trace OTel dikirim ke collector HTTP `localhost:4318`.
+- Readiness `GET /readyz` mencakup `database`, `queue`, dan `storage`.
+
+Propagasi trace API → worker lewat queue ditambahkan saat consumer queue tersedia.
+
+| Tool       | URL                     | Catatan              |
+| ---------- | ----------------------- | -------------------- |
+| Prometheus | `http://localhost:9090` | Scrape API tiap 15s  |
+| Grafana    | `http://localhost:3001` | `admin` / `admin`    |
+| OTel       | `localhost:4318`        | OTLP HTTP            |
+
+Cek trace di collector:
+
+```bash
+docker compose logs -f otel-collector
+```
+
+Di Render, isi `RABBITMQ_URL` dan `S3_*` agar readiness hijau. OTel ke Grafana Cloud opsional lewat `OTEL_EXPORTER_OTLP_ENDPOINT` dan `OTEL_EXPORTER_OTLP_HEADERS`.
 
 ## Error dan request ID
 
@@ -168,11 +205,14 @@ cmd/migrate                # migration up/down/status
 internal/app               # wiring API/worker
 internal/domain            # shared domain primitives
 internal/platform/config   # env config dan validasi
-internal/platform/database # connection pool dan migration runner
+internal/platform/database # connection pool, migration, DB tracing
+internal/platform/health   # readiness checker DB/queue/storage
+internal/platform/observability # logger, metrics, tracing
 internal/repository        # repository dan query sqlc
 internal/transport/http    # router, handler, error, request ID
 migrations/                # SQL migration + embed
 deploy/docker              # Dockerfile API/worker/migrate
+deploy/observability       # OTel collector, Prometheus, Grafana
 docker-compose.yml         # stack lokal
 docs/                      # dokumentasi proyek
 ```

@@ -20,7 +20,7 @@ func decodeError(t *testing.T, res *httptest.ResponseRecorder) ErrorResponse {
 }
 
 func TestNoRouteJSON(t *testing.T) {
-	router := NewRouter(nil)
+	router := NewRouter(RouterConfig{})
 	req := httptest.NewRequest(stdhttp.MethodGet, "/missing", nil)
 	res := httptest.NewRecorder()
 
@@ -43,7 +43,7 @@ func TestNoRouteJSON(t *testing.T) {
 }
 
 func TestNoMethodJSON(t *testing.T) {
-	router := NewRouter(nil)
+	router := NewRouter(RouterConfig{})
 	req := httptest.NewRequest(stdhttp.MethodPost, "/healthz", nil)
 	res := httptest.NewRecorder()
 
@@ -93,7 +93,7 @@ func TestAbortValidation(t *testing.T) {
 
 func TestRecoveryJSON(t *testing.T) {
 	router := gin.New()
-	router.Use(requestIDMiddleware(), recoveryMiddleware())
+	router.Use(requestIDMiddleware(), recoveryMiddleware(defaultLogger()))
 	router.GET("/panic", func(c *gin.Context) {
 		panic("boom")
 	})

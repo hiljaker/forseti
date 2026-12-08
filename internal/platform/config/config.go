@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -31,12 +33,20 @@ const (
 )
 
 type Config struct {
-	AppEnv          AppEnv
-	HTTPPort        int
-	LogLevel        LogLevel
-	ShutdownTimeout time.Duration
-	DatabaseURL     string
-	DBMaxConns      int32
+	AppEnv               AppEnv
+	HTTPPort             int
+	LogLevel             LogLevel
+	ShutdownTimeout      time.Duration
+	DatabaseURL          string
+	DBMaxConns           int32
+	RabbitMQURL          string
+	S3Endpoint           string
+	S3Bucket             string
+	S3Region             string
+	S3AccessKey          string
+	S3SecretKey          string
+	OTELExporterEndpoint string
+	OTELExporterHeaders  string
 }
 
 // Load membaca environment, menerapkan default, lalu memvalidasi hasilnya.
@@ -93,6 +103,15 @@ func Load() (Config, error) {
 		cfg.DBMaxConns = int32(maxConns)
 	}
 
+	cfg.RabbitMQURL = strings.TrimSpace(os.Getenv("RABBITMQ_URL"))
+	cfg.S3Endpoint = strings.TrimSpace(os.Getenv("S3_ENDPOINT"))
+	cfg.S3Bucket = strings.TrimSpace(os.Getenv("S3_BUCKET"))
+	cfg.S3Region = strings.TrimSpace(os.Getenv("S3_REGION"))
+	cfg.S3AccessKey = strings.TrimSpace(os.Getenv("S3_ACCESS_KEY"))
+	cfg.S3SecretKey = strings.TrimSpace(os.Getenv("S3_SECRET_KEY"))
+	cfg.OTELExporterEndpoint = strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
+	cfg.OTELExporterHeaders = strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"))
+
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -129,7 +148,55 @@ func (c Config) Validate() error {
 		return fmt.Errorf("DB_MAX_CONNS must be greater than zero: %d", c.DBMaxConns)
 	}
 
+	if c.RabbitMQURL != "" {
+		parsed, err := url.Parse(c.RabbitMQURL)
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "amqp" && parsed.Scheme != "amqps") {
+			return fmt.Errorf("RABBITMQ_URL must be an amqp or amqps URL")
+		}
+	}
+
+	s3Required := []string{c.S3Endpoint, c.S3Bucket, c.S3AccessKey, c.S3SecretKey}
+	s3Set := 0
+	for _, value := range s3Required {
+		if value != "" {
+			s3Set++
+		}
+	}
+	if s3Set > 0 && s3Set < len(s3Required) {
+		return fmt.Errorf("S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY, and S3_SECRET_KEY must be set together")
+	}
+	if c.S3Endpoint != "" {
+		parsed, err := url.Parse(c.S3Endpoint)
+		if err != nil || parsed.Host == "" {
+			return fmt.Errorf("S3_ENDPOINT must be a valid URL")
+		}
+	}
+
+	if c.OTELExporterEndpoint != "" {
+		parsed, err := url.Parse(c.OTELExporterEndpoint)
+		if err != nil || parsed.Host == "" {
+			return fmt.Errorf("OTEL_EXPORTER_OTLP_ENDPOINT must be a valid URL")
+		}
+	}
+
 	return nil
+}
+
+func (c Config) S3Configured() bool {
+	return c.S3Endpoint != "" && c.S3Bucket != "" && c.S3AccessKey != "" && c.S3SecretKey != ""
+}
+
+func (l LogLevel) SlogLevel() slog.Level {
+	switch l {
+	case LogLevelDebug:
+		return slog.LevelDebug
+	case LogLevelWarn:
+		return slog.LevelWarn
+	case LogLevelError:
+		return slog.LevelError
+	default:
+		return slog.LevelInfo
+	}
 }
 
 func (c Config) HTTPAddr() string {
