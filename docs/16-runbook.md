@@ -11,7 +11,7 @@ Panduan menjalankan, memantau, dan memulihkan FORSETI di environment demo/dev.
 ## 2. Prasyarat
 
 - Docker + Docker Compose.
-- Go 1.23+.
+- Go 1.26+.
 - Node.js 20+ (dashboard).
 - `make`, `psql`, `curl`.
 - Port bebas: 8080 (API), 3000 (dashboard), 5432 (Postgres), 5672/15672 (RabbitMQ), 9000/9001 (MinIO).
@@ -23,6 +23,9 @@ APP_ENV=development
 PORT=8080
 LOG_LEVEL=info
 SHUTDOWN_TIMEOUT=10s
+
+DATABASE_URL=postgres://forseti:forseti@localhost:5432/forseti?sslmode=disable
+DB_MAX_CONNS=10
 
 POSTGRES_USER=forseti
 POSTGRES_PASSWORD=forseti
@@ -41,15 +44,19 @@ MINIO_CONSOLE_PORT=9001
 MINIO_BUCKET=forseti-raw
 
 API_HOST_PORT=8080
+
+# Opsional untuk test integrasi repository.
+TEST_DATABASE_URL=postgres://forseti:forseti@localhost:5432/forseti_test?sslmode=disable
 ```
 
-Config aplikasi saat ini membaca `APP_ENV`, `PORT`/`API_PORT`, `LOG_LEVEL`, dan `SHUTDOWN_TIMEOUT`. Variabel infra dipakai Docker Compose. Jangan commit secret asli.
+Config aplikasi membaca `APP_ENV`, `PORT`/`API_PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`, `DATABASE_URL`, dan `DB_MAX_CONNS`. Variabel infra dipakai Docker Compose. Di luar `production`, `DATABASE_URL` kosong memakai DSN lokal default; di `production` variabel itu wajib. Jangan commit secret asli.
 
 ## 4. Services
 
 ```text
 api
 worker
+migrate        # one-shot, jalan sebelum api/worker
 postgres
 rabbitmq
 minio
@@ -74,13 +81,25 @@ curl localhost:8080/healthz
 curl localhost:8080/readyz
 ```
 
-Migration dan seed demo belum tersedia; menyusul di FST-19.
+Seed demo belum tersedia; rencana di FST-13.
 
 Catatan dashboard: folder `dashboard/` belum ada. Frontend menyusul di Sprint 12.
 
 ## 6. Migration
 
-Tool migration belum tersedia. FST-19 akan menambahkan `cmd/migrate` dan target Makefile.
+```bash
+make migrate-up
+make migrate-down      # rollback satu migration
+make migrate-status
+```
+
+Untuk rollback lebih dari satu langkah:
+
+```bash
+go run ./cmd/migrate down 2
+```
+
+Migration ditanam ke binary lewat `migrations/embed.go`. Menambah migration baru berarti menambah pasangan `.up.sql` dan `.down.sql`, lalu menjalankan `make sqlc` jika schema berubah.
 
 Aturan:
 
@@ -90,7 +109,7 @@ Aturan:
 
 ## 7. Seed demo
 
-Seed belum tersedia; rencana di FST-19/FST-13.
+Seed belum tersedia; rencana di FST-13.
 
 Target data:
 
@@ -110,7 +129,13 @@ curl localhost:8080/healthz
 curl localhost:8080/readyz
 ```
 
-Saat ini `readyz` masih static. Dependency check DB/queue/storage menyusul di FST-19/28.
+`readyz` memeriksa koneksi database. Respons sukses:
+
+```json
+{"status":"ok","checks":{"database":"ok"}}
+```
+
+Jika database tidak dapat dijangkau, status menjadi `503` dengan `database` bernilai `unavailable`.
 
 ## 9. Insiden umum
 

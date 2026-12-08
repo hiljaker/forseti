@@ -7,7 +7,7 @@ import (
 
 func clearEnv(t *testing.T) {
 	t.Helper()
-	for _, key := range []string{"APP_ENV", "PORT", "API_PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT"} {
+	for _, key := range []string{"APP_ENV", "PORT", "API_PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT", "DATABASE_URL", "DB_MAX_CONNS"} {
 		t.Setenv(key, "")
 	}
 }
@@ -32,6 +32,12 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.ShutdownTimeout != 10*time.Second {
 		t.Errorf("ShutdownTimeout = %s, want 10s", cfg.ShutdownTimeout)
 	}
+	if cfg.DatabaseURL != defaultDevelopmentDatabaseURL {
+		t.Errorf("DatabaseURL = %q, want %q", cfg.DatabaseURL, defaultDevelopmentDatabaseURL)
+	}
+	if cfg.DBMaxConns != defaultDBMaxConns {
+		t.Errorf("DBMaxConns = %d, want %d", cfg.DBMaxConns, defaultDBMaxConns)
+	}
 }
 
 func TestLoadOverrides(t *testing.T) {
@@ -40,6 +46,8 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("PORT", "9090")
 	t.Setenv("LOG_LEVEL", "WARN")
 	t.Setenv("SHUTDOWN_TIMEOUT", "5s")
+	t.Setenv("DATABASE_URL", "postgres://user:pass@db:5432/forseti?sslmode=require")
+	t.Setenv("DB_MAX_CONNS", "25")
 
 	cfg, err := Load()
 	if err != nil {
@@ -57,6 +65,12 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.ShutdownTimeout != 5*time.Second {
 		t.Errorf("ShutdownTimeout = %s, want 5s", cfg.ShutdownTimeout)
+	}
+	if cfg.DatabaseURL != "postgres://user:pass@db:5432/forseti?sslmode=require" {
+		t.Errorf("DatabaseURL = %q, want override", cfg.DatabaseURL)
+	}
+	if cfg.DBMaxConns != 25 {
+		t.Errorf("DBMaxConns = %d, want 25", cfg.DBMaxConns)
 	}
 }
 
@@ -100,6 +114,9 @@ func TestLoadInvalid(t *testing.T) {
 		{name: "log level", key: "LOG_LEVEL", value: "verbose"},
 		{name: "shutdown duration", key: "SHUTDOWN_TIMEOUT", value: "abc"},
 		{name: "shutdown zero", key: "SHUTDOWN_TIMEOUT", value: "0s"},
+		{name: "db max conns not number", key: "DB_MAX_CONNS", value: "abc"},
+		{name: "db max conns zero", key: "DB_MAX_CONNS", value: "0"},
+		{name: "db max conns negative", key: "DB_MAX_CONNS", value: "-1"},
 	}
 
 	for _, tt := range tests {
@@ -111,6 +128,15 @@ func TestLoadInvalid(t *testing.T) {
 				t.Fatal("Load() error = nil, want error")
 			}
 		})
+	}
+}
+
+func TestLoadProductionRequiresDatabaseURL(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("APP_ENV", "production")
+
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() error = nil, want error")
 	}
 }
 

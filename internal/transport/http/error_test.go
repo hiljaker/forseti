@@ -20,7 +20,7 @@ func decodeError(t *testing.T, res *httptest.ResponseRecorder) ErrorResponse {
 }
 
 func TestNoRouteJSON(t *testing.T) {
-	router := NewRouter()
+	router := NewRouter(nil)
 	req := httptest.NewRequest(stdhttp.MethodGet, "/missing", nil)
 	res := httptest.NewRecorder()
 
@@ -43,7 +43,7 @@ func TestNoRouteJSON(t *testing.T) {
 }
 
 func TestNoMethodJSON(t *testing.T) {
-	router := NewRouter()
+	router := NewRouter(nil)
 	req := httptest.NewRequest(stdhttp.MethodPost, "/healthz", nil)
 	res := httptest.NewRecorder()
 
