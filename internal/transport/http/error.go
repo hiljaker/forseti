@@ -1,7 +1,7 @@
 package httpserver
 
 import (
-	"log"
+	"log/slog"
 	stdhttp "net/http"
 
 	"github.com/gin-gonic/gin"
@@ -63,7 +63,7 @@ func handleNoMethod(c *gin.Context) {
 	Abort(c, stdhttp.StatusMethodNotAllowed, CodeMethodNotAllowed, "method not allowed")
 }
 
-func recoveryMiddleware() gin.HandlerFunc {
+func recoveryMiddleware(logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		defer func() {
 			recovered := recover()
@@ -71,7 +71,7 @@ func recoveryMiddleware() gin.HandlerFunc {
 				return
 			}
 
-			log.Printf("panic recovered: %v request_id=%s", recovered, RequestID(c))
+			logger.Error("panic recovered", "panic", recovered, "request_id", RequestID(c))
 			if !c.Writer.Written() {
 				AbortInternal(c)
 				return
