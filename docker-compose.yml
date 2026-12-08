@@ -1,0 +1,131 @@
+name: forseti
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-forseti}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-forseti}
+      POSTGRES_DB: ${POSTGRES_DB:-forseti}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-forseti}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-forseti}
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-forseti}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-forseti-secret}
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio-data:/data
+    restart: unless-stopped
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      - minio
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-forseti}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-forseti-secret}
+      MINIO_BUCKET: ${MINIO_BUCKET:-forseti-raw}
+    entrypoint: >
+      /bin/sh -c "
+      until mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD}; do
+        echo 'waiting for minio';
+        sleep 2;
+      done;
+      mc mb --ignore-existing local/$${MINIO_BUCKET};
+      "
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: deploy/docker/api.Dockerfile
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      PORT: "8080"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-10s}
+      DATABASE_URL: postgres://${POSTGRES_USER:-forseti}:${POSTGRES_PASSWORD:-forseti}@postgres:5432/${POSTGRES_DB:-forseti}?sslmode=disable
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-forseti}:${RABBITMQ_DEFAULT_PASS:-forseti}@rabbitmq:5672/
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: ${MINIO_BUCKET:-forseti-raw}
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:-forseti}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-forseti-secret}
+    ports:
+      - "${API_HOST_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    init: true
+    restart: on-failure
+    stop_grace_period: 15s
+
+  worker:
+    build:
+      context: .
+      dockerfile: deploy/docker/worker.Dockerfile
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-10s}
+      DATABASE_URL: postgres://${POSTGRES_USER:-forseti}:${POSTGRES_PASSWORD:-forseti}@postgres:5432/${POSTGRES_DB:-forseti}?sslmode=disable
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-forseti}:${RABBITMQ_DEFAULT_PASS:-forseti}@rabbitmq:5672/
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: ${MINIO_BUCKET:-forseti-raw}
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:-forseti}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-forseti-secret}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    init: true
+    restart: on-failure
+    stop_grace_period: 15s
+
+volumes:
+  postgres-data:
+  rabbitmq-data:
+  minio-data:

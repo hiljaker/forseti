@@ -4,13 +4,14 @@ Payment reconciliation platform untuk proyek portofolio. Dokumentasi domain, req
 
 ## Status
 
-FST-20 selesai: config, error model, dan request ID. Database, Compose, CI, dan observability menyusul di FST-18/19/27/28.
+FST-18 selesai: Docker Compose lokal untuk Postgres, RabbitMQ, MinIO, API, dan worker. Database/migration/sqlc, CI, dan observability menyusul di FST-19/27/28.
 
 ## Prasyarat
 
 - Go 1.26+
 - Make
 - Git
+- Docker + Docker Compose
 
 ## Cepat mulai
 
@@ -27,15 +28,36 @@ curl localhost:8080/healthz
 curl localhost:8080/readyz
 ```
 
+## Docker Compose
+
+```bash
+cp .env.example .env
+make up
+make ps
+make logs
+make down
+```
+
+| Service             | Host port |
+| ------------------- | --------: |
+| API                 |    `8080` |
+| Postgres            |    `5432` |
+| RabbitMQ AMQP       |    `5672` |
+| RabbitMQ management |   `15672` |
+| MinIO API           |    `9000` |
+| MinIO console       |    `9001` |
+
+`make up` membangun image API/worker dan menyalakan dependency. Migration dan seed demo belum tersedia; menyusul di FST-19.
+
 ## Konfigurasi
 
-| Env | Default | Nilai |
-|---|---|---|
-| `APP_ENV` | `development` | `development`, `test`, `production` |
-| `PORT` | `8080` | 1–65535 |
-| `API_PORT` | — | Fallback jika `PORT` kosong |
-| `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
-| `SHUTDOWN_TIMEOUT` | `10s` | Duration > 0 |
+| Env                | Default       | Nilai                               |
+| ------------------ | ------------- | ----------------------------------- |
+| `APP_ENV`          | `development` | `development`, `test`, `production` |
+| `PORT`             | `8080`        | 1–65535                             |
+| `API_PORT`         | —             | Fallback jika `PORT` kosong         |
+| `LOG_LEVEL`        | `info`        | `debug`, `info`, `warn`, `error`    |
+| `SHUTDOWN_TIMEOUT` | `10s`         | Duration > 0                        |
 
 Contoh ada di [`.env.example`](.env.example). File `.env` tidak dimuat otomatis; gunakan shell atau Compose.
 
@@ -82,6 +104,8 @@ internal/app               # wiring API/worker
 internal/domain            # shared domain primitives
 internal/platform/config   # env config dan validasi
 internal/transport/http    # router, handler, error, request ID
+deploy/docker              # Dockerfile API/worker
+docker-compose.yml         # stack lokal
 docs/                      # dokumentasi proyek
 ```
 

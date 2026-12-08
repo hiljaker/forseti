@@ -19,61 +19,68 @@ Panduan menjalankan, memantau, dan memulihkan FORSETI di environment demo/dev.
 ## 3. Environment variable
 
 ```env
-APP_ENV=dev
-API_PORT=8080
-DATABASE_URL=postgres://forseti:forseti@localhost:5432/forseti?sslmode=disable
-RABBITMQ_URL=amqp://forseti:forseti@localhost:5672/
-MINIO_ENDPOINT=localhost:9000
-MINIO_ACCESS_KEY=forseti
-MINIO_SECRET_KEY=forseti-secret
+APP_ENV=development
+PORT=8080
+LOG_LEVEL=info
+SHUTDOWN_TIMEOUT=10s
+
+POSTGRES_USER=forseti
+POSTGRES_PASSWORD=forseti
+POSTGRES_DB=forseti
+POSTGRES_PORT=5432
+
+RABBITMQ_DEFAULT_USER=forseti
+RABBITMQ_DEFAULT_PASS=forseti
+RABBITMQ_PORT=5672
+RABBITMQ_MANAGEMENT_PORT=15672
+
+MINIO_ROOT_USER=forseti
+MINIO_ROOT_PASSWORD=forseti-secret
+MINIO_PORT=9000
+MINIO_CONSOLE_PORT=9001
 MINIO_BUCKET=forseti-raw
-SESSION_SECRET=change-me
-OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+
+API_HOST_PORT=8080
 ```
 
-Jangan commit secret asli.
+Config aplikasi saat ini membaca `APP_ENV`, `PORT`/`API_PORT`, `LOG_LEVEL`, dan `SHUTDOWN_TIMEOUT`. Variabel infra dipakai Docker Compose. Jangan commit secret asli.
 
 ## 4. Services
 
-```yaml
-services:
-  api:
-  worker:
-  postgres:
-  rabbitmq:
-  minio:
-  dashboard:
-  prometheus:
-  grafana:
-  otel-collector:
+```text
+api
+worker
+postgres
+rabbitmq
+minio
+minio-init
 ```
+
+Dashboard dan observability stack belum masuk Compose; menyusul di task frontend/observability.
 
 ## 5. First-time setup
 
 ```bash
 cp .env.example .env
-docker compose up -d postgres rabbitmq minio
-make migrate-up
-make seed-demo
-make run-api
-make run-worker
+make up
+make ps
+make logs
 ```
 
-Dashboard:
+Health:
 
 ```bash
-cd dashboard
-npm install
-npm run dev
+curl localhost:8080/healthz
+curl localhost:8080/readyz
 ```
+
+Migration dan seed demo belum tersedia; menyusul di FST-19.
+
+Catatan dashboard: folder `dashboard/` belum ada. Frontend menyusul di Sprint 12.
 
 ## 6. Migration
 
-```bash
-make migrate-up
-make migrate-down
-make migrate-status
-```
+Tool migration belum tersedia. FST-19 akan menambahkan `cmd/migrate` dan target Makefile.
 
 Aturan:
 
@@ -82,6 +89,10 @@ Aturan:
 - Backup sebelum migration di data penting.
 
 ## 7. Seed demo
+
+Seed belum tersedia; rencana di FST-19/FST-13.
+
+Target data:
 
 - 1 organization.
 - 2 provider accounts (Alpha/Beta).
@@ -99,7 +110,7 @@ curl localhost:8080/healthz
 curl localhost:8080/readyz
 ```
 
-`readyz` memeriksa DB, queue, storage.
+Saat ini `readyz` masih static. Dependency check DB/queue/storage menyusul di FST-19/28.
 
 ## 9. Insiden umum
 
