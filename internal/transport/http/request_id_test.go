@@ -8,7 +8,7 @@ import (
 )
 
 func TestRequestIDProvided(t *testing.T) {
-	router := NewRouter()
+	router := NewRouter(nil)
 	req := httptest.NewRequest(stdhttp.MethodGet, "/healthz", nil)
 	req.Header.Set(requestIDHeader, "test-123")
 	res := httptest.NewRecorder()
@@ -21,7 +21,7 @@ func TestRequestIDProvided(t *testing.T) {
 }
 
 func TestRequestIDGenerated(t *testing.T) {
-	router := NewRouter()
+	router := NewRouter(nil)
 	req := httptest.NewRequest(stdhttp.MethodGet, "/healthz", nil)
 	res := httptest.NewRecorder()
 
@@ -37,7 +37,7 @@ func TestRequestIDGenerated(t *testing.T) {
 }
 
 func TestRequestIDInvalidReplaced(t *testing.T) {
-	router := NewRouter()
+	router := NewRouter(nil)
 	req := httptest.NewRequest(stdhttp.MethodGet, "/healthz", nil)
 	req.Header.Set(requestIDHeader, strings.Repeat("a", maxRequestIDLength+1))
 	res := httptest.NewRecorder()

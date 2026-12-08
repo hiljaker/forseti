@@ -25,11 +25,18 @@ const (
 	LogLevelError LogLevel = "error"
 )
 
+const (
+	defaultDevelopmentDatabaseURL = "postgres://forseti:forseti@localhost:5432/forseti?sslmode=disable"
+	defaultDBMaxConns             = 10
+)
+
 type Config struct {
 	AppEnv          AppEnv
 	HTTPPort        int
 	LogLevel        LogLevel
 	ShutdownTimeout time.Duration
+	DatabaseURL     string
+	DBMaxConns      int32
 }
 
 // Load membaca environment, menerapkan default, lalu memvalidasi hasilnya.
@@ -40,6 +47,7 @@ func Load() (Config, error) {
 		HTTPPort:        8080,
 		LogLevel:        LogLevelInfo,
 		ShutdownTimeout: 10 * time.Second,
+		DBMaxConns:      defaultDBMaxConns,
 	}
 
 	if value := strings.TrimSpace(os.Getenv("APP_ENV")); value != "" {
@@ -69,6 +77,22 @@ func Load() (Config, error) {
 		cfg.ShutdownTimeout = timeout
 	}
 
+	cfg.DatabaseURL = strings.TrimSpace(os.Getenv("DATABASE_URL"))
+	if cfg.DatabaseURL == "" {
+		if cfg.AppEnv == AppEnvProduction {
+			return Config{}, fmt.Errorf("DATABASE_URL is required when APP_ENV=production")
+		}
+		cfg.DatabaseURL = defaultDevelopmentDatabaseURL
+	}
+
+	if value := strings.TrimSpace(os.Getenv("DB_MAX_CONNS")); value != "" {
+		maxConns, err := strconv.ParseInt(value, 10, 32)
+		if err != nil {
+			return Config{}, fmt.Errorf("DB_MAX_CONNS must be an integer: %q", value)
+		}
+		cfg.DBMaxConns = int32(maxConns)
+	}
+
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -95,6 +119,14 @@ func (c Config) Validate() error {
 
 	if c.ShutdownTimeout <= 0 {
 		return fmt.Errorf("SHUTDOWN_TIMEOUT must be greater than zero: %s", c.ShutdownTimeout)
+	}
+
+	if c.DatabaseURL == "" {
+		return fmt.Errorf("DATABASE_URL is required")
+	}
+
+	if c.DBMaxConns < 1 {
+		return fmt.Errorf("DB_MAX_CONNS must be greater than zero: %d", c.DBMaxConns)
 	}
 
 	return nil

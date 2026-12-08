@@ -4,7 +4,7 @@ Payment reconciliation platform untuk proyek portofolio. Dokumentasi domain, req
 
 ## Status
 
-FST-18 selesai: Docker Compose lokal untuk Postgres, RabbitMQ, MinIO, API, dan worker. Database/migration/sqlc, CI, dan observability menyusul di FST-19/27/28.
+FST-19 selesai: schema PostgreSQL awal, migration reversible, sqlc, connection pool, dan readiness check database. CI dan observability menyusul di FST-27/28.
 
 ## Prasyarat
 
@@ -16,7 +16,15 @@ FST-18 selesai: Docker Compose lokal untuk Postgres, RabbitMQ, MinIO, API, dan w
 ## Cepat mulai
 
 ```bash
-go build ./...
+cp .env.example .env
+make up
+```
+
+Atau jalankan service dari host:
+
+```bash
+docker compose up -d postgres
+make migrate-up
 go run ./cmd/api
 go run ./cmd/worker
 ```
@@ -27,6 +35,8 @@ Health endpoint:
 curl localhost:8080/healthz
 curl localhost:8080/readyz
 ```
+
+`/readyz` mengembalikan `503` jika database tidak dapat dijangkau.
 
 ## Docker Compose
 
@@ -47,17 +57,50 @@ make down
 | MinIO API           |    `9000` |
 | MinIO console       |    `9001` |
 
-`make up` membangun image API/worker dan menyalakan dependency. Migration dan seed demo belum tersedia; menyusul di FST-19.
+`make up` membangun image API/worker/migrate, menjalankan migration, lalu menyalakan API dan worker setelah dependency sehat. Seed demo belum tersedia.
+
+## Database dan migration
+
+```bash
+make migrate-up       # terapkan semua migration
+make migrate-down     # rollback satu migration
+make migrate-status   # versi dan status dirty
+```
+
+Migration ada di [`migrations/`](migrations/) dan ditanam ke binary `cmd/migrate` lewat `embed`. Schema awal mencakup organizations, users, roles, user_roles, provider_accounts, dan bank_accounts.
+
+Query SQL ada di [`internal/repository/queries/`](internal/repository/queries/). Setelah mengubah query atau schema:
+
+```bash
+make sqlc
+```
+
+`make sqlc` membutuhkan binary `sqlc`:
+
+```bash
+go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest
+```
+
+Test integrasi repository memakai Postgres terpisah:
+
+```bash
+docker compose exec postgres createdb -U forseti forseti_test
+TEST_DATABASE_URL='postgres://forseti:forseti@localhost:5432/forseti_test?sslmode=disable' make test-integration
+```
+
+Tanpa `TEST_DATABASE_URL`, test integrasi di-skip.
 
 ## Konfigurasi
 
-| Env                | Default       | Nilai                               |
-| ------------------ | ------------- | ----------------------------------- |
-| `APP_ENV`          | `development` | `development`, `test`, `production` |
-| `PORT`             | `8080`        | 1–65535                             |
-| `API_PORT`         | —             | Fallback jika `PORT` kosong         |
-| `LOG_LEVEL`        | `info`        | `debug`, `info`, `warn`, `error`    |
-| `SHUTDOWN_TIMEOUT` | `10s`         | Duration > 0                        |
+| Env                | Default                                                           | Nilai                               |
+| ------------------ | ----------------------------------------------------------------- | ----------------------------------- |
+| `APP_ENV`          | `development`                                                     | `development`, `test`, `production` |
+| `PORT`             | `8080`                                                            | 1–65535                             |
+| `API_PORT`         | —                                                                 | Fallback jika `PORT` kosong         |
+| `LOG_LEVEL`        | `info`                                                            | `debug`, `info`, `warn`, `error`    |
+| `SHUTDOWN_TIMEOUT` | `10s`                                                             | Duration > 0                        |
+| `DATABASE_URL`     | DSN lokal `forseti` di `localhost:5432`                           | Wajib diisi saat `APP_ENV=production` |
+| `DB_MAX_CONNS`     | `10`                                                              | Integer > 0                         |
 
 Contoh ada di [`.env.example`](.env.example). File `.env` tidak dimuat otomatis; gunakan shell atau Compose.
 
@@ -88,8 +131,12 @@ curl -i -X POST localhost:8080/healthz
 ```bash
 make build
 make test
+make test-integration
 make vet
 make lint
+make sqlc
+make migrate-up
+make migrate-status
 make run-api
 make run-worker
 make hooks
@@ -100,11 +147,15 @@ make hooks
 ```text
 cmd/api                    # HTTP API
 cmd/worker                 # background worker
+cmd/migrate                # migration up/down/status
 internal/app               # wiring API/worker
 internal/domain            # shared domain primitives
 internal/platform/config   # env config dan validasi
+internal/platform/database # connection pool dan migration runner
+internal/repository        # repository dan query sqlc
 internal/transport/http    # router, handler, error, request ID
-deploy/docker              # Dockerfile API/worker
+migrations/                # SQL migration + embed
+deploy/docker              # Dockerfile API/worker/migrate
 docker-compose.yml         # stack lokal
 docs/                      # dokumentasi proyek
 ```

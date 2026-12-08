@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/hiljaker/forseti/internal/app"
 	"github.com/hiljaker/forseti/internal/platform/config"
+	"github.com/hiljaker/forseti/internal/platform/database"
 )
 
 func main() {
@@ -24,11 +25,17 @@ func main() {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
-	addr := cfg.HTTPAddr()
-	server := app.NewAPI(addr)
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	pool, err := database.Open(ctx, cfg.DatabaseURL, cfg.DBMaxConns)
+	if err != nil {
+		log.Fatalf("database: %v", err)
+	}
+	defer pool.Close()
+
+	addr := cfg.HTTPAddr()
+	server := app.NewAPI(addr, pool)
 
 	go func() {
 		log.Printf("api listening on %s (env=%s)", addr, cfg.AppEnv)

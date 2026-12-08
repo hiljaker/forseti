@@ -8,11 +8,11 @@ import (
 )
 
 // NewAPI menyiapkan HTTP server API. Dependency wiring akan ditambahkan
-// bertahap saat database, auth, dan module lain tersedia.
-func NewAPI(addr string) *http.Server {
+// bertahap saat auth dan module lain tersedia.
+func NewAPI(addr string, db transport.DBPinger) *http.Server {
 	return &http.Server{
 		Addr:              addr,
-		Handler:           transport.NewRouter(),
+		Handler:           transport.NewRouter(db),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
