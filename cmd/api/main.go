@@ -8,20 +8,30 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/hiljaker/forseti/internal/app"
+	"github.com/hiljaker/forseti/internal/platform/config"
 )
 
 func main() {
-	addr := ":" + port()
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("config: %v", err)
+	}
+
+	if cfg.AppEnv == config.AppEnvProduction {
+		gin.SetMode(gin.ReleaseMode)
+	}
+
+	addr := cfg.HTTPAddr()
 	server := app.NewAPI(addr)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	go func() {
-		log.Printf("api listening on %s", addr)
+		log.Printf("api listening on %s (env=%s)", addr, cfg.AppEnv)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("api server: %v", err)
 		}
@@ -30,20 +40,10 @@ func main() {
 	<-ctx.Done()
 	log.Println("api shutting down")
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
 
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		log.Printf("api shutdown: %v", err)
 	}
-}
-
-func port() string {
-	if value := os.Getenv("PORT"); value != "" {
-		return value
-	}
-	if value := os.Getenv("API_PORT"); value != "" {
-		return value
-	}
-	return "8080"
 }

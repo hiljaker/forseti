@@ -1,0 +1,84 @@
+package httpserver
+
+import (
+	"log"
+	stdhttp "net/http"
+
+	"github.com/gin-gonic/gin"
+)
+
+const (
+	CodeValidation       = "VALIDATION_ERROR"
+	CodeNotFound         = "NOT_FOUND"
+	CodeMethodNotAllowed = "METHOD_NOT_ALLOWED"
+	CodeInternal         = "INTERNAL_ERROR"
+)
+
+type FieldError struct {
+	Field   string `json:"field"`
+	Message string `json:"message"`
+}
+
+type ErrorBody struct {
+	Code        string       `json:"code"`
+	Message     string       `json:"message"`
+	FieldErrors []FieldError `json:"field_errors,omitempty"`
+	RequestID   string       `json:"request_id"`
+}
+
+type ErrorResponse struct {
+	Error ErrorBody `json:"error"`
+}
+
+func Abort(c *gin.Context, status int, code, message string) {
+	c.AbortWithStatusJSON(status, ErrorResponse{
+		Error: ErrorBody{
+			Code:      code,
+			Message:   message,
+			RequestID: RequestID(c),
+		},
+	})
+}
+
+func AbortValidation(c *gin.Context, fields []FieldError) {
+	c.AbortWithStatusJSON(stdhttp.StatusBadRequest, ErrorResponse{
+		Error: ErrorBody{
+			Code:        CodeValidation,
+			Message:     "request validation failed",
+			FieldErrors: fields,
+			RequestID:   RequestID(c),
+		},
+	})
+}
+
+func AbortInternal(c *gin.Context) {
+	Abort(c, stdhttp.StatusInternalServerError, CodeInternal, "internal server error")
+}
+
+func handleNoRoute(c *gin.Context) {
+	Abort(c, stdhttp.StatusNotFound, CodeNotFound, "route not found")
+}
+
+func handleNoMethod(c *gin.Context) {
+	Abort(c, stdhttp.StatusMethodNotAllowed, CodeMethodNotAllowed, "method not allowed")
+}
+
+func recoveryMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		defer func() {
+			recovered := recover()
+			if recovered == nil {
+				return
+			}
+
+			log.Printf("panic recovered: %v request_id=%s", recovered, RequestID(c))
+			if !c.Writer.Written() {
+				AbortInternal(c)
+				return
+			}
+			c.Abort()
+		}()
+
+		c.Next()
+	}
+}
