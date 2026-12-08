@@ -135,6 +135,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Validate Compose config
+        run: docker compose config >/dev/null
       - name: Build binaries
         run: |
           mkdir -p dist

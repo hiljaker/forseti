@@ -1,13 +1,20 @@
 package config
 
 import (
+	"log/slog"
 	"testing"
 	"time"
 )
 
 func clearEnv(t *testing.T) {
 	t.Helper()
-	for _, key := range []string{"APP_ENV", "PORT", "API_PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT", "DATABASE_URL", "DB_MAX_CONNS"} {
+	for _, key := range []string{
+		"APP_ENV", "PORT", "API_PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT",
+		"DATABASE_URL", "DB_MAX_CONNS",
+		"RABBITMQ_URL",
+		"S3_ENDPOINT", "S3_BUCKET", "S3_REGION", "S3_ACCESS_KEY", "S3_SECRET_KEY",
+		"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS",
+	} {
 		t.Setenv(key, "")
 	}
 }
@@ -38,6 +45,15 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.DBMaxConns != defaultDBMaxConns {
 		t.Errorf("DBMaxConns = %d, want %d", cfg.DBMaxConns, defaultDBMaxConns)
 	}
+	if cfg.S3Configured() {
+		t.Error("S3Configured() = true, want false")
+	}
+	if cfg.RabbitMQURL != "" {
+		t.Errorf("RabbitMQURL = %q, want empty", cfg.RabbitMQURL)
+	}
+	if cfg.OTELExporterEndpoint != "" {
+		t.Errorf("OTELExporterEndpoint = %q, want empty", cfg.OTELExporterEndpoint)
+	}
 }
 
 func TestLoadOverrides(t *testing.T) {
@@ -48,6 +64,14 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("SHUTDOWN_TIMEOUT", "5s")
 	t.Setenv("DATABASE_URL", "postgres://user:pass@db:5432/forseti?sslmode=require")
 	t.Setenv("DB_MAX_CONNS", "25")
+	t.Setenv("RABBITMQ_URL", "amqps://user:pass@rabbit.example.test/vhost")
+	t.Setenv("S3_ENDPOINT", "https://account.r2.cloudflarestorage.com")
+	t.Setenv("S3_BUCKET", "forseti-raw")
+	t.Setenv("S3_REGION", "auto")
+	t.Setenv("S3_ACCESS_KEY", "access-key")
+	t.Setenv("S3_SECRET_KEY", "secret-key")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://otlp.example.test/otlp")
+	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Bearer token")
 
 	cfg, err := Load()
 	if err != nil {
@@ -71,6 +95,21 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.DBMaxConns != 25 {
 		t.Errorf("DBMaxConns = %d, want 25", cfg.DBMaxConns)
+	}
+	if cfg.RabbitMQURL != "amqps://user:pass@rabbit.example.test/vhost" {
+		t.Errorf("RabbitMQURL = %q, want override", cfg.RabbitMQURL)
+	}
+	if !cfg.S3Configured() {
+		t.Error("S3Configured() = false, want true")
+	}
+	if cfg.S3Region != "auto" {
+		t.Errorf("S3Region = %q, want auto", cfg.S3Region)
+	}
+	if cfg.OTELExporterEndpoint != "https://otlp.example.test/otlp" {
+		t.Errorf("OTELExporterEndpoint = %q, want override", cfg.OTELExporterEndpoint)
+	}
+	if cfg.OTELExporterHeaders != "Authorization=Bearer token" {
+		t.Errorf("OTELExporterHeaders = %q, want override", cfg.OTELExporterHeaders)
 	}
 }
 
@@ -117,6 +156,9 @@ func TestLoadInvalid(t *testing.T) {
 		{name: "db max conns not number", key: "DB_MAX_CONNS", value: "abc"},
 		{name: "db max conns zero", key: "DB_MAX_CONNS", value: "0"},
 		{name: "db max conns negative", key: "DB_MAX_CONNS", value: "-1"},
+		{name: "rabbitmq scheme", key: "RABBITMQ_URL", value: "http://rabbit.example.test"},
+		{name: "s3 endpoint invalid", key: "S3_ENDPOINT", value: "not-a-url"},
+		{name: "otel endpoint invalid", key: "OTEL_EXPORTER_OTLP_ENDPOINT", value: "not-a-url"},
 	}
 
 	for _, tt := range tests {
@@ -137,6 +179,30 @@ func TestLoadProductionRequiresDatabaseURL(t *testing.T) {
 
 	if _, err := Load(); err == nil {
 		t.Fatal("Load() error = nil, want error")
+	}
+}
+
+func TestLoadPartialS3Config(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("S3_ENDPOINT", "https://account.r2.cloudflarestorage.com")
+
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() error = nil, want error")
+	}
+}
+
+func TestSlogLevel(t *testing.T) {
+	tests := map[LogLevel]slog.Level{
+		LogLevelDebug: slog.LevelDebug,
+		LogLevelInfo:  slog.LevelInfo,
+		LogLevelWarn:  slog.LevelWarn,
+		LogLevelError: slog.LevelError,
+	}
+
+	for level, want := range tests {
+		if got := level.SlogLevel(); got != want {
+			t.Errorf("%q.SlogLevel() = %s, want %s", level, got, want)
+		}
 	}
 }
 

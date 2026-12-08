@@ -7,18 +7,25 @@ import (
 	stdhttp "net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/hiljaker/forseti/internal/platform/health"
 )
 
-type stubPinger struct {
-	err error
+type stubChecker struct {
+	name string
+	err  error
 }
 
-func (s stubPinger) Ping(context.Context) error {
+func (s stubChecker) Name() string {
+	return s.name
+}
+
+func (s stubChecker) Check(context.Context) error {
 	return s.err
 }
 
 func TestHealthEndpoint(t *testing.T) {
-	router := NewRouter(stubPinger{})
+	router := NewRouter(RouterConfig{})
 
 	req := httptest.NewRequest(stdhttp.MethodGet, "/healthz", nil)
 	res := httptest.NewRecorder()
@@ -31,34 +38,58 @@ func TestHealthEndpoint(t *testing.T) {
 
 func TestReadinessEndpoint(t *testing.T) {
 	tests := []struct {
-		name     string
-		db       DBPinger
-		wantCode int
-		wantDB   string
+		name       string
+		checkers   []health.Checker
+		wantCode   int
+		wantChecks map[string]string
 	}{
 		{
-			name:     "database ready",
-			db:       stubPinger{},
+			name: "all ready",
+			checkers: []health.Checker{
+				stubChecker{name: "database"},
+				stubChecker{name: "queue"},
+				stubChecker{name: "storage"},
+			},
 			wantCode: stdhttp.StatusOK,
-			wantDB:   "ok",
+			wantChecks: map[string]string{
+				"database": "ok",
+				"queue":    "ok",
+				"storage":  "ok",
+			},
 		},
 		{
-			name:     "database unavailable",
-			db:       stubPinger{err: errors.New("connection refused")},
+			name: "database unavailable",
+			checkers: []health.Checker{
+				stubChecker{name: "database", err: errors.New("connection refused")},
+				stubChecker{name: "queue"},
+				stubChecker{name: "storage"},
+			},
 			wantCode: stdhttp.StatusServiceUnavailable,
-			wantDB:   "unavailable",
+			wantChecks: map[string]string{
+				"database": "unavailable",
+				"queue":    "ok",
+				"storage":  "ok",
+			},
 		},
 		{
-			name:     "database not configured",
-			db:       nil,
+			name: "queue not configured",
+			checkers: []health.Checker{
+				stubChecker{name: "database"},
+				stubChecker{name: "queue", err: health.ErrNotConfigured},
+				stubChecker{name: "storage"},
+			},
 			wantCode: stdhttp.StatusServiceUnavailable,
-			wantDB:   "not configured",
+			wantChecks: map[string]string{
+				"database": "ok",
+				"queue":    "not configured",
+				"storage":  "ok",
+			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			router := NewRouter(tt.db)
+			router := NewRouter(RouterConfig{Checkers: tt.checkers})
 
 			req := httptest.NewRequest(stdhttp.MethodGet, "/readyz", nil)
 			res := httptest.NewRecorder()
@@ -69,8 +100,10 @@ func TestReadinessEndpoint(t *testing.T) {
 			}
 
 			body := decodeReadiness(t, res)
-			if body.Checks["database"] != tt.wantDB {
-				t.Errorf("database check = %q, want %q", body.Checks["database"], tt.wantDB)
+			for name, want := range tt.wantChecks {
+				if body.Checks[name] != want {
+					t.Errorf("check %q = %q, want %q", name, body.Checks[name], want)
+				}
 			}
 		})
 	}

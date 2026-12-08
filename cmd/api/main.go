@@ -3,23 +3,40 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/hiljaker/forseti/internal/app"
 	"github.com/hiljaker/forseti/internal/platform/config"
 	"github.com/hiljaker/forseti/internal/platform/database"
+	"github.com/hiljaker/forseti/internal/platform/health"
+	"github.com/hiljaker/forseti/internal/platform/observability"
 )
 
+const tracingShutdownTimeout = 5 * time.Second
+
 func main() {
+	bootstrap := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	if err := run(); err != nil {
+		bootstrap.Error("api stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
 	cfg, err := config.Load()
 	if err != nil {
-		log.Fatalf("config: %v", err)
+		return fmt.Errorf("config: %w", err)
 	}
+
+	logger := observability.NewLogger(os.Stdout, cfg.LogLevel.SlogLevel(), observability.ServiceAPI, string(cfg.AppEnv))
+	slog.SetDefault(logger)
 
 	if cfg.AppEnv == config.AppEnvProduction {
 		gin.SetMode(gin.ReleaseMode)
@@ -28,29 +45,79 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	shutdownTracing, err := observability.SetupTracing(
+		ctx,
+		cfg.OTELExporterEndpoint,
+		cfg.OTELExporterHeaders,
+		observability.ServiceAPI,
+		string(cfg.AppEnv),
+	)
+	if err != nil {
+		logger.Warn("tracing disabled", "error", err)
+		shutdownTracing = func(context.Context) error { return nil }
+	}
+	defer shutdownTraces(logger, shutdownTracing)
+
 	pool, err := database.Open(ctx, cfg.DatabaseURL, cfg.DBMaxConns)
 	if err != nil {
-		log.Fatalf("database: %v", err)
+		return fmt.Errorf("database: %w", err)
 	}
 	defer pool.Close()
 
-	addr := cfg.HTTPAddr()
-	server := app.NewAPI(addr, pool)
+	storageChecker, err := health.NewS3(
+		cfg.S3Endpoint,
+		cfg.S3Bucket,
+		cfg.S3Region,
+		cfg.S3AccessKey,
+		cfg.S3SecretKey,
+	)
+	if err != nil {
+		return fmt.Errorf("storage checker: %w", err)
+	}
 
+	checkers := []health.Checker{
+		health.NewDB(pool),
+		health.NewAMQP(cfg.RabbitMQURL),
+		storageChecker,
+	}
+
+	addr := cfg.HTTPAddr()
+	server := app.NewAPI(addr, app.APIDependencies{
+		Logger:   logger,
+		Metrics:  observability.NewMetrics(),
+		Checkers: checkers,
+	})
+
+	serverErr := make(chan error, 1)
 	go func() {
-		log.Printf("api listening on %s (env=%s)", addr, cfg.AppEnv)
-		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("api server: %v", err)
-		}
+		logger.Info("api listening", "addr", addr)
+		serverErr <- server.ListenAndServe()
 	}()
 
-	<-ctx.Done()
-	log.Println("api shutting down")
+	select {
+	case <-ctx.Done():
+		logger.Info("api shutting down")
+	case err := <-serverErr:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("api server: %w", err)
+		}
+	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
 
 	if err := server.Shutdown(shutdownCtx); err != nil {
-		log.Printf("api shutdown: %v", err)
+		logger.Error("api shutdown failed", "error", err)
+	}
+
+	return nil
+}
+
+func shutdownTraces(logger *slog.Logger, shutdown func(context.Context) error) {
+	ctx, cancel := context.WithTimeout(context.Background(), tracingShutdownTimeout)
+	defer cancel()
+
+	if err := shutdown(ctx); err != nil {
+		logger.Error("tracing shutdown failed", "error", err)
 	}
 }

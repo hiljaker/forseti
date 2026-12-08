@@ -2,18 +2,17 @@ package httpserver
 
 import (
 	"context"
-	"log"
+	"errors"
+	"log/slog"
 	stdhttp "net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/hiljaker/forseti/internal/platform/health"
 )
 
 const readinessTimeout = 2 * time.Second
-
-type DBPinger interface {
-	Ping(ctx context.Context) error
-}
 
 type readinessResponse struct {
 	Status string            `json:"status"`
@@ -24,31 +23,30 @@ func handleHealth(c *gin.Context) {
 	c.JSON(stdhttp.StatusOK, gin.H{"status": "ok"})
 }
 
-func handleReady(db DBPinger) gin.HandlerFunc {
+func handleReady(checkers []health.Checker, logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if db == nil {
-			c.JSON(stdhttp.StatusServiceUnavailable, readinessResponse{
-				Status: "unavailable",
-				Checks: map[string]string{"database": "not configured"},
-			})
-			return
-		}
-
 		ctx, cancel := context.WithTimeout(c.Request.Context(), readinessTimeout)
 		defer cancel()
 
-		if err := db.Ping(ctx); err != nil {
-			log.Printf("readyz: database ping failed: %v request_id=%s", err, RequestID(c))
+		report := health.CheckAll(ctx, checkers)
+		if !report.OK {
+			for name, err := range report.Errors {
+				if err == nil || errors.Is(err, health.ErrNotConfigured) {
+					continue
+				}
+				logger.Warn("readiness check failed", "check", name, "error", err, "request_id", RequestID(c))
+			}
+
 			c.JSON(stdhttp.StatusServiceUnavailable, readinessResponse{
 				Status: "unavailable",
-				Checks: map[string]string{"database": "unavailable"},
+				Checks: report.Checks,
 			})
 			return
 		}
 
 		c.JSON(stdhttp.StatusOK, readinessResponse{
 			Status: "ok",
-			Checks: map[string]string{"database": "ok"},
+			Checks: report.Checks,
 		})
 	}
 }

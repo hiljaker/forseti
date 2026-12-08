@@ -1,21 +1,38 @@
 package app
 
 import (
+	"log/slog"
 	"net/http"
 	"time"
 
+	"github.com/hiljaker/forseti/internal/platform/health"
+	"github.com/hiljaker/forseti/internal/platform/observability"
 	transport "github.com/hiljaker/forseti/internal/transport/http"
 )
 
+type APIDependencies struct {
+	Logger   *slog.Logger
+	Metrics  *observability.Metrics
+	Checkers []health.Checker
+}
+
 // NewAPI menyiapkan HTTP server API. Dependency wiring akan ditambahkan
 // bertahap saat auth dan module lain tersedia.
-func NewAPI(addr string, db transport.DBPinger) *http.Server {
-	return &http.Server{
-		Addr:              addr,
-		Handler:           transport.NewRouter(db),
+func NewAPI(addr string, deps APIDependencies) *http.Server {
+	server := &http.Server{
+		Addr: addr,
+		Handler: transport.NewRouter(transport.RouterConfig{
+			Logger:   deps.Logger,
+			Metrics:  deps.Metrics,
+			Checkers: deps.Checkers,
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
+	if deps.Logger != nil {
+		server.ErrorLog = slog.NewLogLogger(deps.Logger.Handler(), slog.LevelError)
+	}
+	return server
 }
