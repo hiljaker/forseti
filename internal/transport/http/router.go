@@ -6,7 +6,11 @@ import "github.com/gin-gonic/gin"
 // setelah module identity/config/ingestion tersedia.
 func NewRouter() *gin.Engine {
 	router := gin.New()
-	router.Use(gin.Logger(), gin.Recovery())
+	router.HandleMethodNotAllowed = true
+	router.Use(requestIDMiddleware(), gin.Logger(), recoveryMiddleware())
+
+	router.NoRoute(handleNoRoute)
+	router.NoMethod(handleNoMethod)
 
 	router.GET("/healthz", handleHealth)
 	router.GET("/readyz", handleReady)

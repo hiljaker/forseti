@@ -8,7 +8,7 @@ import (
 )
 
 // NewAPI menyiapkan HTTP server API. Dependency wiring akan ditambahkan
-// bertahap saat config, database, auth, dan module lain tersedia.
+// bertahap saat database, auth, dan module lain tersedia.
 func NewAPI(addr string) *http.Server {
 	return &http.Server{
 		Addr:              addr,
