@@ -133,7 +133,10 @@ make build
 make test
 make test-integration
 make vet
+make fmt
+make fmt-check
 make lint
+make ci
 make sqlc
 make migrate-up
 make migrate-status
@@ -141,6 +144,20 @@ make run-api
 make run-worker
 make hooks
 ```
+
+`make lint` memeriksa format tanpa mengubah file. Gunakan `make fmt` untuk merapikan kode. `make ci` menjalankan gate lokal tanpa Postgres; integration test tetap lewat `make test-integration` dengan `TEST_DATABASE_URL`.
+
+## CI
+
+Workflow ada di [`.github/workflows/ci.yml`](.github/workflows/ci.yml) dan berjalan untuk PR/push ke `main`:
+
+- **Lint** — `gofmt` check, `go vet`, `golangci-lint`.
+- **SQLC** — `sqlc generate` dan gagal jika generated code berubah.
+- **Unit tests** — `go test -race` plus artifact coverage.
+- **Integration tests** — Postgres 16 service, migration up/down, test repository.
+- **Build** — binary API/worker/migrate, artifact build, dan validasi tiga Dockerfile.
+
+Setelah workflow pertama berjalan, aktifkan branch protection `main` dan jadikan job `Lint`, `SQLC`, `Unit tests`, `Integration tests`, dan `Build` sebagai required status checks.
 
 ## Struktur
 

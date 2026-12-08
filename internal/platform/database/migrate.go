@@ -23,7 +23,9 @@ func MigrateUp(databaseURL string) error {
 	if err != nil {
 		return err
 	}
-	defer m.Close()
+	defer func() {
+		_, _ = m.Close()
+	}()
 
 	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		return fmt.Errorf("migrate up: %w", err)
@@ -40,7 +42,9 @@ func MigrateDown(databaseURL string, steps int) error {
 	if err != nil {
 		return err
 	}
-	defer m.Close()
+	defer func() {
+		_, _ = m.Close()
+	}()
 
 	if err := m.Steps(-steps); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		return fmt.Errorf("migrate down: %w", err)
@@ -53,7 +57,9 @@ func MigrateStatus(databaseURL string) (MigrationStatus, error) {
 	if err != nil {
 		return MigrationStatus{}, err
 	}
-	defer m.Close()
+	defer func() {
+		_, _ = m.Close()
+	}()
 
 	version, dirty, err := m.Version()
 	if errors.Is(err, migrate.ErrNilVersion) {

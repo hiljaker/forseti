@@ -1,4 +1,4 @@
-.PHONY: build test test-integration vet fmt lint run-api run-worker tidy hooks sqlc migrate-up migrate-down migrate-status up down logs ps compose-config docker-build
+.PHONY: build test test-integration vet fmt fmt-check lint ci run-api run-worker tidy hooks sqlc migrate-up migrate-down migrate-status up down logs ps compose-config docker-build
 
 build:
 	go build ./...
@@ -15,7 +15,17 @@ vet:
 fmt:
 	gofmt -w .
 
-lint: fmt vet test
+fmt-check:
+	@unformatted="$$(gofmt -l .)"; \
+	if [ -n "$$unformatted" ]; then \
+		echo "gofmt needed:"; \
+		echo "$$unformatted"; \
+		exit 1; \
+	fi
+
+lint: fmt-check vet test
+
+ci: fmt-check vet test build
 
 run-api:
 	go run ./cmd/api
