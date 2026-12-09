@@ -12,6 +12,7 @@ const (
 	CodeNotFound         = "NOT_FOUND"
 	CodeMethodNotAllowed = "METHOD_NOT_ALLOWED"
 	CodeUnauthorized     = "UNAUTHORIZED"
+	CodeForbidden        = "FORBIDDEN"
 	CodeInternal         = "INTERNAL_ERROR"
 )
 
@@ -58,6 +59,10 @@ func AbortInternal(c *gin.Context) {
 
 func AbortUnauthorized(c *gin.Context) {
 	Abort(c, stdhttp.StatusUnauthorized, CodeUnauthorized, "unauthorized")
+}
+
+func AbortForbidden(c *gin.Context) {
+	Abort(c, stdhttp.StatusForbidden, CodeForbidden, "forbidden")
 }
 
 func handleNoRoute(c *gin.Context) {

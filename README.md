@@ -4,7 +4,7 @@ Payment reconciliation platform untuk proyek portofolio. Dokumentasi domain, req
 
 ## Status
 
-Sprint 1 selesai: foundation, PostgreSQL/migration/sqlc, Docker Compose, CI, dan observability baseline. Sprint 2 berjalan: FST-32 seed identity dan FST-30 login/session/logout/me. RBAC menyusul.
+Sprint 1 selesai: foundation, PostgreSQL/migration/sqlc, Docker Compose, CI, dan observability baseline. Sprint 2 berjalan: FST-32 seed identity, FST-30 login/session/logout/me, dan FST-35 RBAC middleware. Permission matrix mengikuti [`docs/09-prd.md`](docs/09-prd.md#7-permission-matrix); tenant scoping dan config menyusul.
 
 ## Prasyarat
 
@@ -129,25 +129,25 @@ Session disimpan di database; cookie `forseti_session` hanya berisi token acak, 
 
 ## Konfigurasi
 
-| Env                | Default                                                           | Nilai                               |
-| ------------------ | ----------------------------------------------------------------- | ----------------------------------- |
-| `APP_ENV`          | `development`                                                     | `development`, `test`, `production` |
-| `PORT`             | `8080`                                                            | 1–65535                             |
-| `API_PORT`         | —                                                                 | Fallback jika `PORT` kosong         |
-| `LOG_LEVEL`        | `info`                                                            | `debug`, `info`, `warn`, `error`    |
-| `SHUTDOWN_TIMEOUT` | `10s`                                                             | Duration > 0                        |
-| `SESSION_TTL`      | `24h`                                                             | Duration > 0                        |
-| `DATABASE_URL`     | DSN lokal `forseti` di `localhost:5432`                           | Wajib diisi saat `APP_ENV=production` |
-| `MIGRATE_DATABASE_URL` | fallback ke `DATABASE_URL`                                     | URL Postgres untuk `cmd/migrate`    |
-| `DB_MAX_CONNS`     | `10`                                                              | Integer > 0                         |
-| `RABBITMQ_URL`     | —                                                                 | URL `amqp://` atau `amqps://`       |
-| `S3_ENDPOINT`      | —                                                                 | URL S3-compatible                   |
-| `S3_BUCKET`        | —                                                                 | Nama bucket                         |
-| `S3_REGION`        | —                                                                 | `us-east-1` untuk MinIO, `auto` untuk R2 |
-| `S3_ACCESS_KEY`    | —                                                                 | Access key                          |
-| `S3_SECRET_KEY`    | —                                                                 | Secret key                          |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | —                                                      | URL OTLP HTTP collector             |
-| `OTEL_EXPORTER_OTLP_HEADERS`  | —                                                      | Header OTLP, mis. Grafana Cloud     |
+| Env                           | Default                                 | Nilai                                    |
+| ----------------------------- | --------------------------------------- | ---------------------------------------- |
+| `APP_ENV`                     | `development`                           | `development`, `test`, `production`      |
+| `PORT`                        | `8080`                                  | 1–65535                                  |
+| `API_PORT`                    | —                                       | Fallback jika `PORT` kosong              |
+| `LOG_LEVEL`                   | `info`                                  | `debug`, `info`, `warn`, `error`         |
+| `SHUTDOWN_TIMEOUT`            | `10s`                                   | Duration > 0                             |
+| `SESSION_TTL`                 | `24h`                                   | Duration > 0                             |
+| `DATABASE_URL`                | DSN lokal `forseti` di `localhost:5432` | Wajib diisi saat `APP_ENV=production`    |
+| `MIGRATE_DATABASE_URL`        | fallback ke `DATABASE_URL`              | URL Postgres untuk `cmd/migrate`         |
+| `DB_MAX_CONNS`                | `10`                                    | Integer > 0                              |
+| `RABBITMQ_URL`                | —                                       | URL `amqp://` atau `amqps://`            |
+| `S3_ENDPOINT`                 | —                                       | URL S3-compatible                        |
+| `S3_BUCKET`                   | —                                       | Nama bucket                              |
+| `S3_REGION`                   | —                                       | `us-east-1` untuk MinIO, `auto` untuk R2 |
+| `S3_ACCESS_KEY`               | —                                       | Access key                               |
+| `S3_SECRET_KEY`               | —                                       | Secret key                               |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | —                                       | URL OTLP HTTP collector                  |
+| `OTEL_EXPORTER_OTLP_HEADERS`  | —                                       | Header OTLP, mis. Grafana Cloud          |
 
 `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, dan `S3_SECRET_KEY` harus diisi bersama. Contoh ada di [`.env.example`](.env.example). File `.env` tidak dimuat otomatis; gunakan shell atau Compose.
 
@@ -160,11 +160,11 @@ Session disimpan di database; cookie `forseti_session` hanya berisi token acak, 
 
 Propagasi trace API → worker lewat queue ditambahkan saat consumer queue tersedia.
 
-| Tool       | URL                     | Catatan              |
-| ---------- | ----------------------- | -------------------- |
-| Prometheus | `http://localhost:9090` | Scrape API tiap 15s  |
-| Grafana    | `http://localhost:3001` | `admin` / `admin`    |
-| OTel       | `localhost:4318`        | OTLP HTTP            |
+| Tool       | URL                     | Catatan             |
+| ---------- | ----------------------- | ------------------- |
+| Prometheus | `http://localhost:9090` | Scrape API tiap 15s |
+| Grafana    | `http://localhost:3001` | `admin` / `admin`   |
+| OTel       | `localhost:4318`        | OTLP HTTP           |
 
 Cek trace di collector:
 
