@@ -8,10 +8,12 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hiljaker/forseti/internal/auth"
 	"github.com/hiljaker/forseti/internal/domain"
 	"github.com/hiljaker/forseti/internal/platform/database"
 	"github.com/hiljaker/forseti/internal/repository"
@@ -254,7 +256,6 @@ func TestProviderAndBankAccounts(t *testing.T) {
 func TestSeedDemo(t *testing.T) {
 	repo := newTestRepository(t)
 	ctx := context.Background()
-
 	expectedUsers := 0
 	for _, organization := range seed.DemoOrganizations {
 		expectedUsers += len(organization.Users)
@@ -309,5 +310,108 @@ func TestSeedDemo(t *testing.T) {
 	}
 	if len(roles) != 1 || roles[0].Name != domain.RoleAnalyst {
 		t.Errorf("roles = %v, want analyst", roles)
+	}
+}
+
+func TestSessionLifecycle(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{
+		Name: "PT Session",
+		Slug: "org-" + uuid.NewString(),
+	})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	user, err := repo.CreateUser(ctx, repository.CreateUserParams{
+		OrganizationID: org.ID,
+		Email:          "session-" + uuid.NewString() + "@example.test",
+		PasswordHash:   "hash",
+		Name:           "Session User",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser() error = %v", err)
+	}
+
+	session, err := repo.CreateSession(ctx, repository.CreateSessionParams{
+		OrganizationID: org.ID,
+		UserID:         user.ID,
+		TokenHash:      "session-" + uuid.NewString(),
+		ExpiresAt:      time.Now().Add(time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("CreateSession() error = %v", err)
+	}
+	if session.ID == uuid.Nil {
+		t.Error("CreateSession() returned nil id")
+	}
+	if session.ExpiresAt.IsZero() {
+		t.Error("CreateSession() returned zero expires_at")
+	}
+
+	loaded, err := repo.GetSessionByTokenHash(ctx, session.TokenHash)
+	if err != nil {
+		t.Fatalf("GetSessionByTokenHash() error = %v", err)
+	}
+	if loaded.ID != session.ID || loaded.UserID != user.ID || loaded.OrganizationID != org.ID {
+		t.Errorf("session = %+v, want id=%s user=%s org=%s", loaded, session.ID, user.ID, org.ID)
+	}
+
+	if err := repo.RevokeSession(ctx, session.TokenHash); err != nil {
+		t.Fatalf("RevokeSession() error = %v", err)
+	}
+	if _, err := repo.GetSessionByTokenHash(ctx, session.TokenHash); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("GetSessionByTokenHash(revoked) error = %v, want ErrNotFound", err)
+	}
+
+	expiredHash := "expired-" + uuid.NewString()
+	if _, err := repo.CreateSession(ctx, repository.CreateSessionParams{
+		OrganizationID: org.ID,
+		UserID:         user.ID,
+		TokenHash:      expiredHash,
+		ExpiresAt:      time.Now().Add(-time.Minute),
+	}); err != nil {
+		t.Fatalf("CreateSession(expired) error = %v", err)
+	}
+	if _, err := repo.GetSessionByTokenHash(ctx, expiredHash); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("GetSessionByTokenHash(expired) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestAuthLoginMultiOrg(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+
+	if _, err := seed.Run(ctx, repo, "demo-password"); err != nil {
+		t.Fatalf("seed.Run() error = %v", err)
+	}
+
+	service := auth.NewService(repo, time.Hour)
+	nus, err := service.Login(ctx, auth.LoginInput{
+		OrganizationSlug: "nus",
+		Email:            "analyst@example.test",
+		Password:         "demo-password",
+	})
+	if err != nil {
+		t.Fatalf("Login(nus) error = %v", err)
+	}
+	acme, err := service.Login(ctx, auth.LoginInput{
+		OrganizationSlug: "acme",
+		Email:            "analyst@example.test",
+		Password:         "demo-password",
+	})
+	if err != nil {
+		t.Fatalf("Login(acme) error = %v", err)
+	}
+
+	if nus.Organization.Slug != "nus" || acme.Organization.Slug != "acme" {
+		t.Errorf("organization slugs = %q, %q; want nus, acme", nus.Organization.Slug, acme.Organization.Slug)
+	}
+	if nus.User.ID == acme.User.ID {
+		t.Error("same email in different organizations returned the same user")
+	}
+	if nus.Token == "" || acme.Token == "" || nus.Token == acme.Token {
+		t.Error("session tokens are empty or duplicated")
 	}
 }

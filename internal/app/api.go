@@ -11,9 +11,11 @@ import (
 )
 
 type APIDependencies struct {
-	Logger   *slog.Logger
-	Metrics  *observability.Metrics
-	Checkers []health.Checker
+	Logger              *slog.Logger
+	Metrics             *observability.Metrics
+	Checkers            []health.Checker
+	Auth                transport.AuthService
+	SessionCookieSecure bool
 }
 
 // NewAPI menyiapkan HTTP server API. Dependency wiring akan ditambahkan
@@ -22,9 +24,11 @@ func NewAPI(addr string, deps APIDependencies) *http.Server {
 	server := &http.Server{
 		Addr: addr,
 		Handler: transport.NewRouter(transport.RouterConfig{
-			Logger:   deps.Logger,
-			Metrics:  deps.Metrics,
-			Checkers: deps.Checkers,
+			Logger:              deps.Logger,
+			Metrics:             deps.Metrics,
+			Checkers:            deps.Checkers,
+			Auth:                deps.Auth,
+			SessionCookieSecure: deps.SessionCookieSecure,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,

@@ -1,0 +1,233 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/hiljaker/forseti/internal/domain"
+	"github.com/hiljaker/forseti/internal/platform/password"
+	"github.com/hiljaker/forseti/internal/repository"
+)
+
+type fakeStore struct {
+	organizationsBySlug map[string]domain.Organization
+	organizationsByID   map[uuid.UUID]domain.Organization
+	usersByEmail        map[string]domain.User
+	usersByID           map[uuid.UUID]domain.User
+	roles               map[uuid.UUID][]domain.Role
+	sessions            map[string]domain.Session
+}
+
+func newFakeStore(t *testing.T) *fakeStore {
+	t.Helper()
+
+	hash, err := password.Hash("demo-password")
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+
+	nus := domain.Organization{ID: uuid.New(), Name: "Nusantara Demo", Slug: "nus", Status: domain.OrganizationStatusActive}
+	acme := domain.Organization{ID: uuid.New(), Name: "Acme Demo", Slug: "acme", Status: domain.OrganizationStatusActive}
+	analystRole := domain.Role{ID: uuid.New(), Name: domain.RoleAnalyst}
+
+	nusAnalyst := domain.User{ID: uuid.New(), OrganizationID: nus.ID, Email: "analyst@example.test", PasswordHash: hash, Name: "Nusantara Analyst", Status: domain.UserStatusActive}
+	acmeAnalyst := domain.User{ID: uuid.New(), OrganizationID: acme.ID, Email: "analyst@example.test", PasswordHash: hash, Name: "Acme Analyst", Status: domain.UserStatusActive}
+
+	return &fakeStore{
+		organizationsBySlug: map[string]domain.Organization{"nus": nus, "acme": acme},
+		organizationsByID:   map[uuid.UUID]domain.Organization{nus.ID: nus, acme.ID: acme},
+		usersByEmail: map[string]domain.User{
+			userEmailKey(nus.ID, nusAnalyst.Email):   nusAnalyst,
+			userEmailKey(acme.ID, acmeAnalyst.Email): acmeAnalyst,
+		},
+		usersByID: map[uuid.UUID]domain.User{
+			nusAnalyst.ID:  nusAnalyst,
+			acmeAnalyst.ID: acmeAnalyst,
+		},
+		roles: map[uuid.UUID][]domain.Role{
+			nusAnalyst.ID:  {analystRole},
+			acmeAnalyst.ID: {analystRole},
+		},
+		sessions: make(map[string]domain.Session),
+	}
+}
+
+func userEmailKey(organizationID uuid.UUID, email string) string {
+	return organizationID.String() + "|" + email
+}
+
+func (s *fakeStore) GetOrganizationBySlug(_ context.Context, slug string) (domain.Organization, error) {
+	organization, ok := s.organizationsBySlug[slug]
+	if !ok {
+		return domain.Organization{}, repository.ErrNotFound
+	}
+	return organization, nil
+}
+
+func (s *fakeStore) GetOrganizationByID(_ context.Context, id uuid.UUID) (domain.Organization, error) {
+	organization, ok := s.organizationsByID[id]
+	if !ok {
+		return domain.Organization{}, repository.ErrNotFound
+	}
+	return organization, nil
+}
+
+func (s *fakeStore) GetUserByEmail(_ context.Context, organizationID uuid.UUID, email string) (domain.User, error) {
+	user, ok := s.usersByEmail[userEmailKey(organizationID, email)]
+	if !ok {
+		return domain.User{}, repository.ErrNotFound
+	}
+	return user, nil
+}
+
+func (s *fakeStore) GetUserByID(_ context.Context, organizationID, userID uuid.UUID) (domain.User, error) {
+	user, ok := s.usersByID[userID]
+	if !ok || user.OrganizationID != organizationID {
+		return domain.User{}, repository.ErrNotFound
+	}
+	return user, nil
+}
+
+func (s *fakeStore) ListRolesByUser(_ context.Context, userID uuid.UUID) ([]domain.Role, error) {
+	return s.roles[userID], nil
+}
+
+func (s *fakeStore) CreateSession(_ context.Context, params repository.CreateSessionParams) (domain.Session, error) {
+	session := domain.Session{
+		ID:             uuid.New(),
+		OrganizationID: params.OrganizationID,
+		UserID:         params.UserID,
+		TokenHash:      params.TokenHash,
+		CreatedAt:      time.Now(),
+		ExpiresAt:      params.ExpiresAt,
+	}
+	s.sessions[params.TokenHash] = session
+	return session, nil
+}
+
+func (s *fakeStore) GetSessionByTokenHash(_ context.Context, tokenHash string) (domain.Session, error) {
+	session, ok := s.sessions[tokenHash]
+	if !ok {
+		return domain.Session{}, repository.ErrNotFound
+	}
+	return session, nil
+}
+
+func (s *fakeStore) RevokeSession(_ context.Context, tokenHash string) error {
+	delete(s.sessions, tokenHash)
+	return nil
+}
+
+func TestLoginMultiOrg(t *testing.T) {
+	store := newFakeStore(t)
+	service := NewService(store, time.Hour)
+	ctx := context.Background()
+
+	nus, err := service.Login(ctx, LoginInput{
+		OrganizationSlug: "nus",
+		Email:            "analyst@example.test",
+		Password:         "demo-password",
+	})
+	if err != nil {
+		t.Fatalf("Login(nus) error = %v", err)
+	}
+	if nus.Organization.Slug != "nus" || nus.User.Name != "Nusantara Analyst" {
+		t.Errorf("Login(nus) returned wrong identity: %+v", nus)
+	}
+	if nus.Token == "" {
+		t.Error("Login(nus) token is empty")
+	}
+	if _, ok := store.sessions[hashToken(nus.Token)]; !ok {
+		t.Error("Login(nus) did not store a session")
+	}
+
+	acme, err := service.Login(ctx, LoginInput{
+		OrganizationSlug: "acme",
+		Email:            "analyst@example.test",
+		Password:         "demo-password",
+	})
+	if err != nil {
+		t.Fatalf("Login(acme) error = %v", err)
+	}
+	if acme.Organization.Slug != "acme" || acme.User.Name != "Acme Analyst" {
+		t.Errorf("Login(acme) returned wrong identity: %+v", acme)
+	}
+	if acme.User.ID == nus.User.ID {
+		t.Error("same email in different organizations returned the same user")
+	}
+}
+
+func TestLoginInvalidCredentials(t *testing.T) {
+	store := newFakeStore(t)
+	service := NewService(store, time.Hour)
+	ctx := context.Background()
+
+	tests := []LoginInput{
+		{OrganizationSlug: "nus", Email: "analyst@example.test", Password: "wrong"},
+		{OrganizationSlug: "unknown", Email: "analyst@example.test", Password: "demo-password"},
+		{OrganizationSlug: "nus", Email: "unknown@example.test", Password: "demo-password"},
+	}
+
+	for _, input := range tests {
+		if _, err := service.Login(ctx, input); !errors.Is(err, ErrInvalidCredentials) {
+			t.Errorf("Login(%+v) error = %v, want ErrInvalidCredentials", input, err)
+		}
+	}
+
+	for id, user := range store.usersByID {
+		user.Status = domain.UserStatusDisabled
+		store.usersByID[id] = user
+		store.usersByEmail[userEmailKey(user.OrganizationID, user.Email)] = user
+	}
+	if _, err := service.Login(ctx, LoginInput{
+		OrganizationSlug: "nus",
+		Email:            "analyst@example.test",
+		Password:         "demo-password",
+	}); !errors.Is(err, ErrInvalidCredentials) {
+		t.Errorf("Login(disabled) error = %v, want ErrInvalidCredentials", err)
+	}
+}
+
+func TestAuthenticateAndLogout(t *testing.T) {
+	store := newFakeStore(t)
+	service := NewService(store, time.Hour)
+	ctx := context.Background()
+
+	login, err := service.Login(ctx, LoginInput{
+		OrganizationSlug: "nus",
+		Email:            "analyst@example.test",
+		Password:         "demo-password",
+	})
+	if err != nil {
+		t.Fatalf("Login() error = %v", err)
+	}
+
+	principal, err := service.Authenticate(ctx, login.Token)
+	if err != nil {
+		t.Fatalf("Authenticate() error = %v", err)
+	}
+	if principal.User.ID != login.User.ID || principal.Organization.ID != login.Organization.ID {
+		t.Errorf("Authenticate() returned wrong principal: %+v", principal)
+	}
+
+	if _, err := service.Authenticate(ctx, "unknown-token"); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("Authenticate(unknown) error = %v, want ErrUnauthorized", err)
+	}
+	if _, err := service.Authenticate(ctx, ""); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("Authenticate(empty) error = %v, want ErrUnauthorized", err)
+	}
+
+	if err := service.Logout(ctx, login.Token); err != nil {
+		t.Fatalf("Logout() error = %v", err)
+	}
+	if _, err := service.Authenticate(ctx, login.Token); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("Authenticate(after logout) error = %v, want ErrUnauthorized", err)
+	}
+	if err := service.Logout(ctx, ""); err != nil {
+		t.Errorf("Logout(empty) error = %v, want nil", err)
+	}
+}

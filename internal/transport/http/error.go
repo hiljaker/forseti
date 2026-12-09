@@ -11,6 +11,7 @@ const (
 	CodeValidation       = "VALIDATION_ERROR"
 	CodeNotFound         = "NOT_FOUND"
 	CodeMethodNotAllowed = "METHOD_NOT_ALLOWED"
+	CodeUnauthorized     = "UNAUTHORIZED"
 	CodeInternal         = "INTERNAL_ERROR"
 )
 
@@ -53,6 +54,10 @@ func AbortValidation(c *gin.Context, fields []FieldError) {
 
 func AbortInternal(c *gin.Context) {
 	Abort(c, stdhttp.StatusInternalServerError, CodeInternal, "internal server error")
+}
+
+func AbortUnauthorized(c *gin.Context) {
+	Abort(c, stdhttp.StatusUnauthorized, CodeUnauthorized, "unauthorized")
 }
 
 func handleNoRoute(c *gin.Context) {

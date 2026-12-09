@@ -9,7 +9,7 @@ import (
 func clearEnv(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
-		"APP_ENV", "PORT", "API_PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT",
+		"APP_ENV", "PORT", "API_PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT", "SESSION_TTL",
 		"DATABASE_URL", "DB_MAX_CONNS",
 		"MIGRATE_DATABASE_URL",
 		"RABBITMQ_URL",
@@ -40,6 +40,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.ShutdownTimeout != 10*time.Second {
 		t.Errorf("ShutdownTimeout = %s, want 10s", cfg.ShutdownTimeout)
 	}
+	if cfg.SessionTTL != defaultSessionTTL {
+		t.Errorf("SessionTTL = %s, want %s", cfg.SessionTTL, defaultSessionTTL)
+	}
 	if cfg.DatabaseURL != defaultDevelopmentDatabaseURL {
 		t.Errorf("DatabaseURL = %q, want %q", cfg.DatabaseURL, defaultDevelopmentDatabaseURL)
 	}
@@ -66,6 +69,7 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("PORT", "9090")
 	t.Setenv("LOG_LEVEL", "WARN")
 	t.Setenv("SHUTDOWN_TIMEOUT", "5s")
+	t.Setenv("SESSION_TTL", "12h")
 	t.Setenv("DATABASE_URL", "postgres://user:pass@db:5432/forseti?sslmode=require")
 	t.Setenv("MIGRATE_DATABASE_URL", "postgres://user:pass@db-direct:5432/forseti?sslmode=require")
 	t.Setenv("DB_MAX_CONNS", "25")
@@ -94,6 +98,9 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.ShutdownTimeout != 5*time.Second {
 		t.Errorf("ShutdownTimeout = %s, want 5s", cfg.ShutdownTimeout)
+	}
+	if cfg.SessionTTL != 12*time.Hour {
+		t.Errorf("SessionTTL = %s, want 12h", cfg.SessionTTL)
 	}
 	if cfg.DatabaseURL != "postgres://user:pass@db:5432/forseti?sslmode=require" {
 		t.Errorf("DatabaseURL = %q, want override", cfg.DatabaseURL)
@@ -161,6 +168,9 @@ func TestLoadInvalid(t *testing.T) {
 		{name: "log level", key: "LOG_LEVEL", value: "verbose"},
 		{name: "shutdown duration", key: "SHUTDOWN_TIMEOUT", value: "abc"},
 		{name: "shutdown zero", key: "SHUTDOWN_TIMEOUT", value: "0s"},
+		{name: "session ttl duration", key: "SESSION_TTL", value: "abc"},
+		{name: "session ttl zero", key: "SESSION_TTL", value: "0s"},
+		{name: "session ttl negative", key: "SESSION_TTL", value: "-1h"},
 		{name: "db max conns not number", key: "DB_MAX_CONNS", value: "abc"},
 		{name: "db max conns zero", key: "DB_MAX_CONNS", value: "0"},
 		{name: "db max conns negative", key: "DB_MAX_CONNS", value: "-1"},

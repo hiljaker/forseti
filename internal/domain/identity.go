@@ -50,3 +50,12 @@ type Role struct {
 	ID   uuid.UUID
 	Name RoleName
 }
+
+type Session struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	UserID         uuid.UUID
+	TokenHash      string
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+}

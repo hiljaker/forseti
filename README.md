@@ -4,7 +4,7 @@ Payment reconciliation platform untuk proyek portofolio. Dokumentasi domain, req
 
 ## Status
 
-Sprint 1 selesai: foundation, PostgreSQL/migration/sqlc, Docker Compose, CI, dan observability baseline. Sprint 2 berjalan: FST-32 seed identity (2 organization, 6 user, role). Login/RBAC menyusul.
+Sprint 1 selesai: foundation, PostgreSQL/migration/sqlc, Docker Compose, CI, dan observability baseline. Sprint 2 berjalan: FST-32 seed identity dan FST-30 login/session/logout/me. RBAC menyusul.
 
 ## Prasyarat
 
@@ -112,6 +112,21 @@ Seed membuat dua organisasi (`nus`, `acme`), masing-masing tiga user (`analyst@e
 
 Password default `forseti-demo`; override dengan `SEED_PASSWORD`. Seed idempotent: organisasi/user yang sudah ada tidak dibuat ulang dan password user lama tidak ditimpa. Jalankan migration sebelum seed. `SEED_PASSWORD` hanya dibaca oleh `cmd/seed`.
 
+## Auth
+
+```bash
+curl -i -c /tmp/forseti.cookies \
+  -H 'Content-Type: application/json' \
+  -d '{"organization_slug":"nus","email":"analyst@example.test","password":"forseti-demo"}' \
+  localhost:8080/v1/auth/login
+
+curl -s -b /tmp/forseti.cookies localhost:8080/v1/me
+
+curl -i -b /tmp/forseti.cookies -X POST localhost:8080/v1/auth/logout
+```
+
+Session disimpan di database; cookie `forseti_session` hanya berisi token acak, `HttpOnly`, `SameSite=Lax`, dan `Secure` saat `APP_ENV=production`.
+
 ## Konfigurasi
 
 | Env                | Default                                                           | Nilai                               |
@@ -121,6 +136,7 @@ Password default `forseti-demo`; override dengan `SEED_PASSWORD`. Seed idempoten
 | `API_PORT`         | —                                                                 | Fallback jika `PORT` kosong         |
 | `LOG_LEVEL`        | `info`                                                            | `debug`, `info`, `warn`, `error`    |
 | `SHUTDOWN_TIMEOUT` | `10s`                                                             | Duration > 0                        |
+| `SESSION_TTL`      | `24h`                                                             | Duration > 0                        |
 | `DATABASE_URL`     | DSN lokal `forseti` di `localhost:5432`                           | Wajib diisi saat `APP_ENV=production` |
 | `MIGRATE_DATABASE_URL` | fallback ke `DATABASE_URL`                                     | URL Postgres untuk `cmd/migrate`    |
 | `DB_MAX_CONNS`     | `10`                                                              | Integer > 0                         |
