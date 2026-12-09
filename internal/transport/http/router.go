@@ -3,10 +3,12 @@ package httpserver
 import (
 	"io"
 	"log/slog"
+	"net/http"
 
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 
+	"github.com/hiljaker/forseti/internal/authz"
 	"github.com/hiljaker/forseti/internal/platform/health"
 	"github.com/hiljaker/forseti/internal/platform/observability"
 )
@@ -52,10 +54,14 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 
 	if cfg.Auth != nil {
 		v1 := router.Group("/v1")
+
 		authRoutes := v1.Group("/auth")
 		authRoutes.POST("/login", handleLogin(cfg.Auth, cfg.SessionCookieSecure, logger))
 		authRoutes.POST("/logout", handleLogout(cfg.Auth, cfg.SessionCookieSecure, logger))
-		v1.GET("/me", requireAuth(cfg.Auth, logger), handleMe)
+
+		protected := v1.Group("")
+		protected.Use(requireAuth(cfg.Auth, logger))
+		protect(protected, http.MethodGet, "/me", authz.PermissionProfileRead, handleMe, logger)
 	}
 
 	return router
