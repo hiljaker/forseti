@@ -24,11 +24,11 @@ func main() {
 
 	switch action {
 	case "up":
-		err = database.MigrateUp(cfg.DatabaseURL)
+		err = database.MigrateUp(cfg.MigrateDatabaseURL)
 	case "down":
-		err = runDown(cfg.DatabaseURL)
+		err = runDown(cfg.MigrateDatabaseURL)
 	case "status":
-		err = printStatus(cfg.DatabaseURL)
+		err = printStatus(cfg.MigrateDatabaseURL)
 	default:
 		usage()
 	}

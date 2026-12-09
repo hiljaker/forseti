@@ -27,6 +27,9 @@ SHUTDOWN_TIMEOUT=10s
 DATABASE_URL=postgres://forseti:forseti@localhost:5432/forseti?sslmode=disable
 DB_MAX_CONNS=10
 
+# Opsional; kosong = DATABASE_URL. Isi direct URL Neon untuk migration.
+MIGRATE_DATABASE_URL=
+
 RABBITMQ_URL=amqp://forseti:forseti@localhost:5672/
 
 S3_ENDPOINT=http://localhost:9000
@@ -67,7 +70,7 @@ OTEL_HTTP_PORT=4318
 TEST_DATABASE_URL=postgres://forseti:forseti@localhost:5432/forseti_test?sslmode=disable
 ```
 
-Config aplikasi membaca `APP_ENV`, `PORT`/`API_PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`, `DATABASE_URL`, `DB_MAX_CONNS`, `RABBITMQ_URL`, `S3_*`, dan `OTEL_EXPORTER_OTLP_*`. Variabel infra dipakai Docker Compose. Di luar `production`, `DATABASE_URL` kosong memakai DSN lokal default; di `production` variabel itu wajib. Jangan commit secret asli.
+Config aplikasi membaca `APP_ENV`, `PORT`/`API_PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`, `DATABASE_URL`, `DB_MAX_CONNS`, `RABBITMQ_URL`, `S3_*`, dan `OTEL_EXPORTER_OTLP_*`. `cmd/migrate` memakai `MIGRATE_DATABASE_URL`, dengan fallback ke `DATABASE_URL`. Variabel infra dipakai Docker Compose. Di luar `production`, `DATABASE_URL` kosong memakai DSN lokal default; di `production` variabel itu wajib. Jangan commit secret asli.
 
 ## 4. Services
 
@@ -120,6 +123,14 @@ Untuk rollback lebih dari satu langkah:
 go run ./cmd/migrate down 2
 ```
 
+`cmd/migrate` memakai `MIGRATE_DATABASE_URL` jika diisi. Kalau kosong, nilainya fallback ke `DATABASE_URL`.
+
+Untuk Neon, jalankan migration dengan direct connection:
+
+```bash
+MIGRATE_DATABASE_URL='postgres://...direct.../forseti?sslmode=require' make migrate-up
+```
+
 Migration ditanam ke binary lewat `migrations/embed.go`. Menambah migration baru berarti menambah pasangan `.up.sql` dan `.down.sql`, lalu menjalankan `make sqlc` jika schema berubah.
 
 Aturan:
@@ -130,18 +141,21 @@ Aturan:
 
 ## 7. Seed demo
 
-Seed belum tersedia; rencana di FST-13.
+```bash
+make migrate-up
+make seed-demo
+```
 
-Target data:
+Seed saat ini membuat identity demo:
 
-- 1 organization.
-- 2 provider accounts (Alpha/Beta).
-- 1 bank account.
-- Fee schedule dan reserve policy.
-- Expected payments.
-- Provider reports.
-- Bank statements.
-- Beberapa exception sengaja dibuat.
+- organization `nus` dan `acme`;
+- user `analyst@example.test`, `supervisor@example.test`, `admin@example.test` di masing-masing organization;
+- role Analyst/Supervisor/Admin untuk tiap user;
+- password default `forseti-demo`, override dengan `SEED_PASSWORD`.
+
+Email sama di dua organization dipakai untuk menguji login multi-org. Seed idempotent dan tidak menimpa password user yang sudah ada.
+
+Data domain lain (provider account, bank account, fee schedule, expected payment, report, bank statement, exception) menyusul di sprint terkait.
 
 ## 8. Health check
 
@@ -288,7 +302,7 @@ Grafana login default `admin` / `admin`.
 
 Prasyarat akun: Vercel, Render, Neon, CloudAMQP, Cloudflare, UptimeRobot, opsional Grafana Cloud.
 
-1. Buat Neon Postgres; simpan `DATABASE_URL` dengan `sslmode=require`.
+1. Buat Neon Postgres; simpan `DATABASE_URL` pooled dan `MIGRATE_DATABASE_URL` direct dengan `sslmode=require`.
 2. Buat CloudAMQP RabbitMQ; simpan `RABBITMQ_URL` (`amqps`).
 3. Buat bucket R2; aktifkan CORS untuk origin Vercel; simpan endpoint/key.
 4. Deploy Render web service:

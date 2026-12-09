@@ -38,6 +38,7 @@ type Config struct {
 	LogLevel             LogLevel
 	ShutdownTimeout      time.Duration
 	DatabaseURL          string
+	MigrateDatabaseURL   string
 	DBMaxConns           int32
 	RabbitMQURL          string
 	S3Endpoint           string
@@ -95,6 +96,11 @@ func Load() (Config, error) {
 		cfg.DatabaseURL = defaultDevelopmentDatabaseURL
 	}
 
+	cfg.MigrateDatabaseURL = strings.TrimSpace(os.Getenv("MIGRATE_DATABASE_URL"))
+	if cfg.MigrateDatabaseURL == "" {
+		cfg.MigrateDatabaseURL = cfg.DatabaseURL
+	}
+
 	if value := strings.TrimSpace(os.Getenv("DB_MAX_CONNS")); value != "" {
 		maxConns, err := strconv.ParseInt(value, 10, 32)
 		if err != nil {
@@ -142,6 +148,10 @@ func (c Config) Validate() error {
 
 	if c.DatabaseURL == "" {
 		return fmt.Errorf("DATABASE_URL is required")
+	}
+
+	if c.MigrateDatabaseURL == "" {
+		return fmt.Errorf("MIGRATE_DATABASE_URL is required")
 	}
 
 	if c.DBMaxConns < 1 {

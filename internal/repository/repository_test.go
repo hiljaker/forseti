@@ -15,6 +15,7 @@ import (
 	"github.com/hiljaker/forseti/internal/domain"
 	"github.com/hiljaker/forseti/internal/platform/database"
 	"github.com/hiljaker/forseti/internal/repository"
+	"github.com/hiljaker/forseti/internal/seed"
 )
 
 var testPool *pgxpool.Pool
@@ -247,5 +248,66 @@ func TestProviderAndBankAccounts(t *testing.T) {
 	}
 	if _, err := repo.GetBankAccount(ctx, otherOrg.ID, bank.ID); !errors.Is(err, repository.ErrNotFound) {
 		t.Errorf("GetBankAccount(other org) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestSeedDemo(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+
+	expectedUsers := 0
+	for _, organization := range seed.DemoOrganizations {
+		expectedUsers += len(organization.Users)
+	}
+
+	first, err := seed.Run(ctx, repo, "demo-password")
+	if err != nil {
+		t.Fatalf("seed.Run(first) error = %v", err)
+	}
+	if first.OrganizationsCreated != len(seed.DemoOrganizations) {
+		t.Errorf("OrganizationsCreated = %d, want %d", first.OrganizationsCreated, len(seed.DemoOrganizations))
+	}
+	if first.UsersCreated != expectedUsers {
+		t.Errorf("UsersCreated = %d, want %d", first.UsersCreated, expectedUsers)
+	}
+
+	second, err := seed.Run(ctx, repo, "demo-password")
+	if err != nil {
+		t.Fatalf("seed.Run(second) error = %v", err)
+	}
+	if second.OrganizationsCreated != 0 || second.UsersCreated != 0 {
+		t.Errorf("second run created organizations=%d users=%d, want 0 and 0", second.OrganizationsCreated, second.UsersCreated)
+	}
+	if second.ExistingUsers != expectedUsers {
+		t.Errorf("ExistingUsers = %d, want %d", second.ExistingUsers, expectedUsers)
+	}
+
+	nus, err := repo.GetOrganizationBySlug(ctx, "nus")
+	if err != nil {
+		t.Fatalf("GetOrganizationBySlug(nus) error = %v", err)
+	}
+	acme, err := repo.GetOrganizationBySlug(ctx, "acme")
+	if err != nil {
+		t.Fatalf("GetOrganizationBySlug(acme) error = %v", err)
+	}
+
+	nusAnalyst, err := repo.GetUserByEmail(ctx, nus.ID, "analyst@example.test")
+	if err != nil {
+		t.Fatalf("GetUserByEmail(nus) error = %v", err)
+	}
+	acmeAnalyst, err := repo.GetUserByEmail(ctx, acme.ID, "analyst@example.test")
+	if err != nil {
+		t.Fatalf("GetUserByEmail(acme) error = %v", err)
+	}
+	if nusAnalyst.ID == acmeAnalyst.ID {
+		t.Error("same email in different organizations returned the same user")
+	}
+
+	roles, err := repo.ListRolesByUser(ctx, nusAnalyst.ID)
+	if err != nil {
+		t.Fatalf("ListRolesByUser() error = %v", err)
+	}
+	if len(roles) != 1 || roles[0].Name != domain.RoleAnalyst {
+		t.Errorf("roles = %v, want analyst", roles)
 	}
 }

@@ -4,7 +4,7 @@ Payment reconciliation platform untuk proyek portofolio. Dokumentasi domain, req
 
 ## Status
 
-FST-28 selesai: structured JSON log, Prometheus metrics, OTel tracing, dan readiness DB/queue/storage. Sprint 1 selesai.
+Sprint 1 selesai: foundation, PostgreSQL/migration/sqlc, Docker Compose, CI, dan observability baseline. Sprint 2 berjalan: FST-32 seed identity (2 organization, 6 user, role). Login/RBAC menyusul.
 
 ## Prasyarat
 
@@ -75,6 +75,12 @@ make migrate-status   # versi dan status dirty
 
 Migration ada di [`migrations/`](migrations/) dan ditanam ke binary `cmd/migrate` lewat `embed`. Schema awal mencakup organizations, users, roles, user_roles, provider_accounts, dan bank_accounts.
 
+`cmd/migrate` memakai `MIGRATE_DATABASE_URL` jika diisi; kalau kosong, fallback ke `DATABASE_URL`. Untuk Neon, pakai direct connection untuk migration dan pooled connection untuk runtime:
+
+```bash
+MIGRATE_DATABASE_URL='postgres://...direct.../forseti?sslmode=require' make migrate-up
+```
+
 Query SQL ada di [`internal/repository/queries/`](internal/repository/queries/). Setelah mengubah query atau schema:
 
 ```bash
@@ -96,6 +102,16 @@ TEST_DATABASE_URL='postgres://forseti:forseti@localhost:5432/forseti_test?sslmod
 
 Tanpa `TEST_DATABASE_URL`, test integrasi di-skip.
 
+## Seed demo
+
+```bash
+make seed-demo
+```
+
+Seed membuat dua organisasi (`nus`, `acme`), masing-masing tiga user (`analyst@example.test`, `supervisor@example.test`, `admin@example.test`) dengan role Analyst/Supervisor/Admin. Email yang sama sengaja dipakai di kedua organisasi untuk menguji login multi-org.
+
+Password default `forseti-demo`; override dengan `SEED_PASSWORD`. Seed idempotent: organisasi/user yang sudah ada tidak dibuat ulang dan password user lama tidak ditimpa. Jalankan migration sebelum seed. `SEED_PASSWORD` hanya dibaca oleh `cmd/seed`.
+
 ## Konfigurasi
 
 | Env                | Default                                                           | Nilai                               |
@@ -106,6 +122,7 @@ Tanpa `TEST_DATABASE_URL`, test integrasi di-skip.
 | `LOG_LEVEL`        | `info`                                                            | `debug`, `info`, `warn`, `error`    |
 | `SHUTDOWN_TIMEOUT` | `10s`                                                             | Duration > 0                        |
 | `DATABASE_URL`     | DSN lokal `forseti` di `localhost:5432`                           | Wajib diisi saat `APP_ENV=production` |
+| `MIGRATE_DATABASE_URL` | fallback ke `DATABASE_URL`                                     | URL Postgres untuk `cmd/migrate`    |
 | `DB_MAX_CONNS`     | `10`                                                              | Integer > 0                         |
 | `RABBITMQ_URL`     | —                                                                 | URL `amqp://` atau `amqps://`       |
 | `S3_ENDPOINT`      | —                                                                 | URL S3-compatible                   |
@@ -177,6 +194,7 @@ make ci
 make sqlc
 make migrate-up
 make migrate-status
+make seed-demo
 make run-api
 make run-worker
 make hooks
@@ -202,13 +220,16 @@ Setelah workflow pertama berjalan, aktifkan branch protection `main` dan jadikan
 cmd/api                    # HTTP API
 cmd/worker                 # background worker
 cmd/migrate                # migration up/down/status
+cmd/seed                   # demo identity seed
 internal/app               # wiring API/worker
 internal/domain            # shared domain primitives
 internal/platform/config   # env config dan validasi
 internal/platform/database # connection pool, migration, DB tracing
 internal/platform/health   # readiness checker DB/queue/storage
 internal/platform/observability # logger, metrics, tracing
+internal/platform/password # bcrypt hash/verify
 internal/repository        # repository dan query sqlc
+internal/seed              # demo identity seed
 internal/transport/http    # router, handler, error, request ID
 migrations/                # SQL migration + embed
 deploy/docker              # Dockerfile API/worker/migrate
