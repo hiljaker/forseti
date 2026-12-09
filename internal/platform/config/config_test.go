@@ -11,6 +11,7 @@ func clearEnv(t *testing.T) {
 	for _, key := range []string{
 		"APP_ENV", "PORT", "API_PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT",
 		"DATABASE_URL", "DB_MAX_CONNS",
+		"MIGRATE_DATABASE_URL",
 		"RABBITMQ_URL",
 		"S3_ENDPOINT", "S3_BUCKET", "S3_REGION", "S3_ACCESS_KEY", "S3_SECRET_KEY",
 		"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS",
@@ -42,6 +43,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.DatabaseURL != defaultDevelopmentDatabaseURL {
 		t.Errorf("DatabaseURL = %q, want %q", cfg.DatabaseURL, defaultDevelopmentDatabaseURL)
 	}
+	if cfg.MigrateDatabaseURL != defaultDevelopmentDatabaseURL {
+		t.Errorf("MigrateDatabaseURL = %q, want fallback %q", cfg.MigrateDatabaseURL, defaultDevelopmentDatabaseURL)
+	}
 	if cfg.DBMaxConns != defaultDBMaxConns {
 		t.Errorf("DBMaxConns = %d, want %d", cfg.DBMaxConns, defaultDBMaxConns)
 	}
@@ -63,6 +67,7 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("LOG_LEVEL", "WARN")
 	t.Setenv("SHUTDOWN_TIMEOUT", "5s")
 	t.Setenv("DATABASE_URL", "postgres://user:pass@db:5432/forseti?sslmode=require")
+	t.Setenv("MIGRATE_DATABASE_URL", "postgres://user:pass@db-direct:5432/forseti?sslmode=require")
 	t.Setenv("DB_MAX_CONNS", "25")
 	t.Setenv("RABBITMQ_URL", "amqps://user:pass@rabbit.example.test/vhost")
 	t.Setenv("S3_ENDPOINT", "https://account.r2.cloudflarestorage.com")
@@ -92,6 +97,9 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.DatabaseURL != "postgres://user:pass@db:5432/forseti?sslmode=require" {
 		t.Errorf("DatabaseURL = %q, want override", cfg.DatabaseURL)
+	}
+	if cfg.MigrateDatabaseURL != "postgres://user:pass@db-direct:5432/forseti?sslmode=require" {
+		t.Errorf("MigrateDatabaseURL = %q, want override", cfg.MigrateDatabaseURL)
 	}
 	if cfg.DBMaxConns != 25 {
 		t.Errorf("DBMaxConns = %d, want 25", cfg.DBMaxConns)
@@ -170,6 +178,19 @@ func TestLoadInvalid(t *testing.T) {
 				t.Fatal("Load() error = nil, want error")
 			}
 		})
+	}
+}
+
+func TestLoadMigrateDatabaseURLFallback(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("DATABASE_URL", "postgres://user:pass@pooler:5432/forseti?sslmode=require")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.MigrateDatabaseURL != cfg.DatabaseURL {
+		t.Errorf("MigrateDatabaseURL = %q, want %q", cfg.MigrateDatabaseURL, cfg.DatabaseURL)
 	}
 }
 
