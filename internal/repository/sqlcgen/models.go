@@ -41,6 +41,16 @@ type Role struct {
 	Name string
 }
 
+type Session struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	UserID         uuid.UUID
+	TokenHash      string
+	CreatedAt      pgtype.Timestamptz
+	ExpiresAt      pgtype.Timestamptz
+	RevokedAt      pgtype.Timestamptz
+}
+
 type User struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID

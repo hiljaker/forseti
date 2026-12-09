@@ -105,6 +105,20 @@ Unique: `slug`.
 | status          | TEXT        | active/revoked |
 | created_at      | TIMESTAMPTZ |                |
 
+### sessions
+
+| Kolom           | Tipe        | Catatan                          |
+| --------------- | ----------- | -------------------------------- |
+| id              | UUID        | PK                               |
+| organization_id | UUID        | FK; tenant scope                 |
+| user_id         | UUID        | FK                               |
+| token_hash      | TEXT        | unique; hash token, bukan token  |
+| created_at      | TIMESTAMPTZ |                                  |
+| expires_at      | TIMESTAMPTZ |                                  |
+| revoked_at      | TIMESTAMPTZ | nullable; logout/revocation      |
+
+Session aktif adalah `revoked_at IS NULL AND expires_at > now()`. Cookie berisi token asli; database hanya menyimpan hash.
+
 ## 4. Tabel konfigurasi
 
 ### provider_accounts

@@ -12,9 +12,11 @@ import (
 )
 
 type RouterConfig struct {
-	Logger   *slog.Logger
-	Metrics  *observability.Metrics
-	Checkers []health.Checker
+	Logger              *slog.Logger
+	Metrics             *observability.Metrics
+	Checkers            []health.Checker
+	Auth                AuthService
+	SessionCookieSecure bool
 }
 
 // NewRouter menyiapkan router HTTP. Handler bisnis akan ditambahkan bertahap
@@ -47,6 +49,14 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 	router.GET("/healthz", handleHealth)
 	router.GET("/readyz", handleReady(cfg.Checkers, logger))
 	router.GET("/metrics", gin.WrapH(metrics.Handler()))
+
+	if cfg.Auth != nil {
+		v1 := router.Group("/v1")
+		authRoutes := v1.Group("/auth")
+		authRoutes.POST("/login", handleLogin(cfg.Auth, cfg.SessionCookieSecure, logger))
+		authRoutes.POST("/logout", handleLogout(cfg.Auth, cfg.SessionCookieSecure, logger))
+		v1.GET("/me", requireAuth(cfg.Auth, logger), handleMe)
+	}
 
 	return router
 }

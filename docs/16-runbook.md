@@ -23,6 +23,7 @@ APP_ENV=development
 PORT=8080
 LOG_LEVEL=info
 SHUTDOWN_TIMEOUT=10s
+SESSION_TTL=24h
 
 DATABASE_URL=postgres://forseti:forseti@localhost:5432/forseti?sslmode=disable
 DB_MAX_CONNS=10
@@ -70,7 +71,7 @@ OTEL_HTTP_PORT=4318
 TEST_DATABASE_URL=postgres://forseti:forseti@localhost:5432/forseti_test?sslmode=disable
 ```
 
-Config aplikasi membaca `APP_ENV`, `PORT`/`API_PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`, `DATABASE_URL`, `DB_MAX_CONNS`, `RABBITMQ_URL`, `S3_*`, dan `OTEL_EXPORTER_OTLP_*`. `cmd/migrate` memakai `MIGRATE_DATABASE_URL`, dengan fallback ke `DATABASE_URL`. Variabel infra dipakai Docker Compose. Di luar `production`, `DATABASE_URL` kosong memakai DSN lokal default; di `production` variabel itu wajib. Jangan commit secret asli.
+Config aplikasi membaca `APP_ENV`, `PORT`/`API_PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`, `SESSION_TTL`, `DATABASE_URL`, `DB_MAX_CONNS`, `RABBITMQ_URL`, `S3_*`, dan `OTEL_EXPORTER_OTLP_*`. `cmd/migrate` memakai `MIGRATE_DATABASE_URL`, dengan fallback ke `DATABASE_URL`. Variabel infra dipakai Docker Compose. Di luar `production`, `DATABASE_URL` kosong memakai DSN lokal default; di `production` variabel itu wajib. Jangan commit secret asli.
 
 ## 4. Services
 
@@ -156,6 +157,21 @@ Seed saat ini membuat identity demo:
 Email sama di dua organization dipakai untuk menguji login multi-org. Seed idempotent dan tidak menimpa password user yang sudah ada.
 
 Data domain lain (provider account, bank account, fee schedule, expected payment, report, bank statement, exception) menyusul di sprint terkait.
+
+### 7.1 Auth smoke test
+
+```bash
+curl -i -c /tmp/forseti.cookies \
+  -H 'Content-Type: application/json' \
+  -d '{"organization_slug":"nus","email":"analyst@example.test","password":"forseti-demo"}' \
+  localhost:8080/v1/auth/login
+
+curl -s -b /tmp/forseti.cookies localhost:8080/v1/me
+
+curl -i -b /tmp/forseti.cookies -X POST localhost:8080/v1/auth/logout
+```
+
+Cookie `forseti_session` bersifat `HttpOnly`, `SameSite=Lax`, dan `Secure` saat `APP_ENV=production`.
 
 ## 8. Health check
 
