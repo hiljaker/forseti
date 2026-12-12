@@ -19,9 +19,7 @@ func ParseRate(raw string) (Rate, bool) {
 	if value == "" {
 		return "", false
 	}
-	if strings.HasPrefix(value, "+") {
-		value = strings.TrimPrefix(value, "+")
-	}
+	value = strings.TrimPrefix(value, "+")
 	if strings.HasPrefix(value, "-") {
 		return "", false
 	}

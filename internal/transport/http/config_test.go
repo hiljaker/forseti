@@ -28,7 +28,6 @@ type fakeConfigurationService struct {
 	matchingRule    domain.MatchingRule
 	err             error
 
-	lastFeeCreate     repository.CreateFeeScheduleParams
 	lastFeeInput      configuration.CreateFeeScheduleInput
 	lastFeeUpdate     configuration.UpdateFeeScheduleInput
 	lastReserveInput  configuration.CreateReservePolicyInput
