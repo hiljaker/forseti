@@ -292,3 +292,83 @@ func TestPaymentStatusDictionary(t *testing.T) {
 		t.Errorf("capture statuses = %d, want 6", count)
 	}
 }
+
+func TestAllocationRuleCrossOrganization(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+
+	orgA, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Rule A", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization(A) error = %v", err)
+	}
+	orgB, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Rule B", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization(B) error = %v", err)
+	}
+	tenantA, _ := repository.NewTenant(orgA.ID)
+	tenantB, _ := repository.NewTenant(orgB.ID)
+	accountB := newProviderAccount(t, repo, tenantB)
+
+	ruleA, err := repo.CreateMatchingRule(ctx, repository.CreateMatchingRuleParams{
+		Tenant:         tenantA,
+		Layer:          domain.RuleLayerPayment,
+		Name:           "org-a-rule",
+		Priority:       4,
+		Conditions:     []byte(`[]`),
+		MatchType:      domain.MatchTypeExact,
+		ToleranceMinor: 0,
+		Audit:          testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateMatchingRule(A) error = %v", err)
+	}
+
+	expectedB, err := repo.CreateExpectedPayment(ctx, repository.CreateExpectedPaymentParams{
+		Tenant:              tenantB,
+		ProviderAccountID:   accountB.ID,
+		ExpectedAmountMinor: 100000,
+		Currency:            "IDR",
+		DueAt:               time.Now().UTC().Add(time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("CreateExpectedPayment(B) error = %v", err)
+	}
+	attemptB, err := repo.CreatePaymentAttempt(ctx, repository.CreatePaymentAttemptParams{
+		Tenant:               tenantB,
+		ExpectedPaymentID:    expectedB.ID,
+		AttemptRef:           "b-attempt",
+		PaymentMethod:        "va",
+		RequestedAmountMinor: 100000,
+		Currency:             "IDR",
+	})
+	if err != nil {
+		t.Fatalf("CreatePaymentAttempt(B) error = %v", err)
+	}
+	transactionB, err := repo.CreateProviderTransaction(ctx, repository.CreateProviderTransactionParams{
+		Tenant:                tenantB,
+		ProviderAccountID:     accountB.ID,
+		PaymentAttemptID:      &attemptB.ID,
+		ProviderTransactionID: "b-transaction",
+		AmountMinor:           100000,
+		Currency:              "IDR",
+		StatusRaw:             "SUCCEEDED",
+		OccurredAt:            time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatalf("CreateProviderTransaction(B) error = %v", err)
+	}
+
+	ruleVersion := ruleA.Version
+	_, err = repo.CreateAllocation(ctx, repository.CreateAllocationParams{
+		Tenant:                tenantB,
+		ExpectedPaymentID:     expectedB.ID,
+		ProviderTransactionID: transactionB.ID,
+		AmountMinor:           100000,
+		RuleID:                &ruleA.ID,
+		RuleVersion:           &ruleVersion,
+		ActorType:             domain.ActorTypeSystem,
+	})
+	if !errors.Is(err, repository.ErrInvalidReference) {
+		t.Errorf("cross-org rule allocation error = %v, want ErrInvalidReference", err)
+	}
+}
