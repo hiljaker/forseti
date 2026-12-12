@@ -12,6 +12,7 @@ Sprint 1 selesai: foundation, PostgreSQL/migration/sqlc, Docker Compose, CI, dan
 - Make
 - Git
 - Docker + Docker Compose
+- `golangci-lint` v2.15.0 untuk `make lint`/`make ci` (`make install-golangci-lint`)
 
 ## Cepat mulai
 
@@ -222,6 +223,8 @@ make test-integration
 make vet
 make fmt
 make fmt-check
+make install-golangci-lint
+make golangci-lint
 make lint
 make ci
 make sqlc
@@ -233,7 +236,7 @@ make run-worker
 make hooks
 ```
 
-`make lint` memeriksa format tanpa mengubah file. Gunakan `make fmt` untuk merapikan kode. `make ci` menjalankan gate lokal tanpa Postgres; integration test tetap lewat `make test-integration` dengan `TEST_DATABASE_URL`.
+`make lint` memeriksa format, vet, golangci-lint, dan unit test tanpa mengubah file. Gunakan `make fmt` untuk merapikan kode. `make ci` menjalankan gate lokal yang sama plus build, tanpa Postgres; integration test tetap lewat `make test-integration` dengan `TEST_DATABASE_URL`.
 
 ## CI
 
