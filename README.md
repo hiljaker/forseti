@@ -154,6 +154,7 @@ Aksi API key tercatat di audit sebagai actor `system`. Audit event immutable dan
 | `DATABASE_URL`                | DSN lokal `forseti` di `localhost:5432` | Wajib diisi saat `APP_ENV=production`     |
 | `MIGRATE_DATABASE_URL`        | fallback ke `DATABASE_URL`              | URL Postgres untuk `cmd/migrate`          |
 | `DB_MAX_CONNS`                | `10`                                    | Integer > 0                               |
+| `IMPORT_MAX_BYTES`            | `104857600`                             | Integer > 0; batas upload file import     |
 | `RABBITMQ_URL`                | —                                       | URL `amqp://` atau `amqps://`             |
 | `S3_ENDPOINT`                 | —                                       | URL S3-compatible                         |
 | `S3_BUCKET`                   | —                                       | Nama bucket                               |

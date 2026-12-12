@@ -809,6 +809,13 @@ Unique: `(organization_id, source_type, checksum)`.
 
 Unique: `(organization_id, key)`.
 
+Catatan implementasi Sprint 4:
+
+- `raw_sources` immutable lewat trigger database; koreksi selalu membuat raw source baru.
+- `import_batches` unik per `(organization_id, source_type, checksum)`.
+- Upload API menulis `raw_sources`, `import_batches`, dan `outbox_events` dalam satu transaksi.
+- `provider_transactions.raw_source_id` dan `modifications.raw_source_id` mereferensikan `raw_sources`.
+
 ### outbox_events
 
 | Kolom          | Tipe        | Catatan                  |

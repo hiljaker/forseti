@@ -245,9 +245,13 @@ Response `202`:
 ```json
 {
   "import_id": "imp_01H...",
-  "status": "received"
+  "status": "received",
+  "duplicate": false,
+  "checksum": "..."
 }
 ```
+
+Upload bersifat async: API menyimpan raw source, import batch, dan outbox event; worker memproses parser. File dengan checksum sama mengembalikan import lama dengan `duplicate: true`. Status import: `received`, `parsing`, `validating`, `completed`, `completed_with_errors`, `failed`. Error baris tersedia di `GET /v1/imports/{id}/errors`.
 
 ### 4.5 Webhook
 

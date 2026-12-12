@@ -17,11 +17,13 @@ import (
 	"github.com/hiljaker/forseti/internal/audit"
 	"github.com/hiljaker/forseti/internal/auth"
 	"github.com/hiljaker/forseti/internal/configuration"
+	"github.com/hiljaker/forseti/internal/ingestion"
 	"github.com/hiljaker/forseti/internal/organization"
 	"github.com/hiljaker/forseti/internal/platform/config"
 	"github.com/hiljaker/forseti/internal/platform/database"
 	"github.com/hiljaker/forseti/internal/platform/health"
 	"github.com/hiljaker/forseti/internal/platform/observability"
+	"github.com/hiljaker/forseti/internal/platform/storage"
 	"github.com/hiljaker/forseti/internal/repository"
 )
 
@@ -81,6 +83,17 @@ func run() error {
 		return fmt.Errorf("storage checker: %w", err)
 	}
 
+	objectStore, err := storage.NewS3(
+		cfg.S3Endpoint,
+		cfg.S3Bucket,
+		cfg.S3Region,
+		cfg.S3AccessKey,
+		cfg.S3SecretKey,
+	)
+	if err != nil {
+		return fmt.Errorf("storage client: %w", err)
+	}
+
 	checkers := []health.Checker{
 		health.NewDB(pool),
 		health.NewAMQP(cfg.RabbitMQURL),
@@ -99,6 +112,8 @@ func run() error {
 		APIKeys:             authService,
 		Audit:               audit.NewService(repo),
 		Configuration:       configuration.NewService(repo),
+		Imports:             ingestion.NewService(repo, objectStore, cfg.ImportMaxBytes),
+		ImportMaxBytes:      cfg.ImportMaxBytes,
 		Accounts:            accounts.NewService(repo),
 		Organizations:       organization.NewService(repo),
 		SessionCookieSecure: cfg.AppEnv == config.AppEnvProduction,

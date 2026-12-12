@@ -10,7 +10,7 @@ func clearEnv(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
 		"APP_ENV", "PORT", "API_PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT", "SESSION_TTL",
-		"DATABASE_URL", "DB_MAX_CONNS",
+		"DATABASE_URL", "DB_MAX_CONNS", "IMPORT_MAX_BYTES",
 		"MIGRATE_DATABASE_URL",
 		"RABBITMQ_URL",
 		"S3_ENDPOINT", "S3_BUCKET", "S3_REGION", "S3_ACCESS_KEY", "S3_SECRET_KEY",
@@ -52,6 +52,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.DBMaxConns != defaultDBMaxConns {
 		t.Errorf("DBMaxConns = %d, want %d", cfg.DBMaxConns, defaultDBMaxConns)
 	}
+	if cfg.ImportMaxBytes != defaultImportMaxBytes {
+		t.Errorf("ImportMaxBytes = %d, want %d", cfg.ImportMaxBytes, defaultImportMaxBytes)
+	}
 	if cfg.S3Configured() {
 		t.Error("S3Configured() = true, want false")
 	}
@@ -73,6 +76,7 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://user:pass@db:5432/forseti?sslmode=require")
 	t.Setenv("MIGRATE_DATABASE_URL", "postgres://user:pass@db-direct:5432/forseti?sslmode=require")
 	t.Setenv("DB_MAX_CONNS", "25")
+	t.Setenv("IMPORT_MAX_BYTES", "1048576")
 	t.Setenv("RABBITMQ_URL", "amqps://user:pass@rabbit.example.test/vhost")
 	t.Setenv("S3_ENDPOINT", "https://account.r2.cloudflarestorage.com")
 	t.Setenv("S3_BUCKET", "forseti-raw")
@@ -110,6 +114,9 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.DBMaxConns != 25 {
 		t.Errorf("DBMaxConns = %d, want 25", cfg.DBMaxConns)
+	}
+	if cfg.ImportMaxBytes != 1048576 {
+		t.Errorf("ImportMaxBytes = %d, want 1048576", cfg.ImportMaxBytes)
 	}
 	if cfg.RabbitMQURL != "amqps://user:pass@rabbit.example.test/vhost" {
 		t.Errorf("RabbitMQURL = %q, want override", cfg.RabbitMQURL)
@@ -174,6 +181,9 @@ func TestLoadInvalid(t *testing.T) {
 		{name: "db max conns not number", key: "DB_MAX_CONNS", value: "abc"},
 		{name: "db max conns zero", key: "DB_MAX_CONNS", value: "0"},
 		{name: "db max conns negative", key: "DB_MAX_CONNS", value: "-1"},
+		{name: "import max bytes not number", key: "IMPORT_MAX_BYTES", value: "abc"},
+		{name: "import max bytes zero", key: "IMPORT_MAX_BYTES", value: "0"},
+		{name: "import max bytes negative", key: "IMPORT_MAX_BYTES", value: "-1"},
 		{name: "rabbitmq scheme", key: "RABBITMQ_URL", value: "http://rabbit.example.test"},
 		{name: "s3 endpoint invalid", key: "S3_ENDPOINT", value: "not-a-url"},
 		{name: "otel endpoint invalid", key: "OTEL_EXPORTER_OTLP_ENDPOINT", value: "not-a-url"},
