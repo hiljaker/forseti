@@ -345,3 +345,92 @@ func TestMatchingRuleVersioning(t *testing.T) {
 		t.Errorf("rules = %d, want 2", len(rules))
 	}
 }
+
+func TestConfigurationCrossOrganizationAllResources(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+
+	orgA, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "All A", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization(A) error = %v", err)
+	}
+	orgB, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "All B", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization(B) error = %v", err)
+	}
+	tenantA, _ := repository.NewTenant(orgA.ID)
+	tenantB, _ := repository.NewTenant(orgB.ID)
+	accountA := newProviderAccount(t, repo, tenantA)
+
+	reserve, err := repo.CreateReservePolicy(ctx, repository.CreateReservePolicyParams{
+		Tenant:            tenantA,
+		ProviderAccountID: accountA.ID,
+		Basis:             domain.ReserveBasisGross,
+		Rate:              "0.0500",
+		ReleaseDelayDays:  90,
+		ReleaseFrequency:  domain.ReleaseFrequencyMonthly,
+		EffectiveFrom:     dateOnly(0),
+		Audit:             testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateReservePolicy() error = %v", err)
+	}
+	window, err := repo.CreateExpectedWindow(ctx, repository.CreateExpectedWindowParams{
+		Tenant:            tenantA,
+		ProviderAccountID: accountA.ID,
+		PaymentMethod:     "va",
+		WindowDays:        2,
+		EffectiveFrom:     dateOnly(0),
+		Audit:             testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateExpectedWindow() error = %v", err)
+	}
+	rule, err := repo.CreateMatchingRule(ctx, repository.CreateMatchingRuleParams{
+		Tenant:         tenantA,
+		Layer:          domain.RuleLayerPayment,
+		Name:           "cross-org-rule",
+		Priority:       3,
+		Conditions:     []byte(`[]`),
+		MatchType:      domain.MatchTypeExact,
+		ToleranceMinor: 0,
+		Audit:          testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateMatchingRule() error = %v", err)
+	}
+
+	if _, err := repo.GetReservePolicy(ctx, tenantB, reserve.ID); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("GetReservePolicy(cross-org) error = %v, want ErrNotFound", err)
+	}
+	if _, err := repo.GetExpectedWindow(ctx, tenantB, window.ID); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("GetExpectedWindow(cross-org) error = %v, want ErrNotFound", err)
+	}
+	if _, err := repo.GetMatchingRule(ctx, tenantB, rule.ID); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("GetMatchingRule(cross-org) error = %v, want ErrNotFound", err)
+	}
+
+	reserves, err := repo.ListReservePoliciesByProvider(ctx, tenantB, accountA.ID)
+	if err != nil || len(reserves) != 0 {
+		t.Errorf("cross-org reserves = %d, %v, want 0", len(reserves), err)
+	}
+	windows, err := repo.ListExpectedWindows(ctx, repository.ListExpectedWindowsParams{Tenant: tenantB, ProviderAccountID: &accountA.ID})
+	if err != nil || len(windows) != 0 {
+		t.Errorf("cross-org windows = %d, %v, want 0", len(windows), err)
+	}
+	rules, err := repo.ListMatchingRules(ctx, repository.ListMatchingRulesParams{Tenant: tenantB})
+	if err != nil || len(rules) != 0 {
+		t.Errorf("cross-org rules = %d, %v, want 0", len(rules), err)
+	}
+
+	inactive := domain.ConfigStatusInactive
+	if _, err := repo.UpdateReservePolicyStatus(ctx, repository.UpdateReservePolicyStatusParams{Tenant: tenantB, ID: reserve.ID, Status: inactive, Audit: testAuditInfo()}); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("UpdateReservePolicyStatus(cross-org) error = %v, want ErrNotFound", err)
+	}
+	if _, err := repo.UpdateExpectedWindowMetadata(ctx, repository.UpdateExpectedWindowMetadataParams{Tenant: tenantB, ID: window.ID, Status: inactive, Audit: testAuditInfo()}); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("UpdateExpectedWindowMetadata(cross-org) error = %v, want ErrNotFound", err)
+	}
+	if _, err := repo.UpdateMatchingRuleStatus(ctx, repository.UpdateMatchingRuleStatusParams{Tenant: tenantB, ID: rule.ID, Status: inactive, Audit: testAuditInfo()}); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("UpdateMatchingRuleStatus(cross-org) error = %v, want ErrNotFound", err)
+	}
+}

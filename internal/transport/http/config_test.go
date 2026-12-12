@@ -3,6 +3,7 @@ package httpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -298,6 +299,227 @@ func TestWindowAndRulePermissions(t *testing.T) {
 
 			if response.Code != test.wantStatus {
 				t.Fatalf("status = %d, want %d; body=%s", response.Code, test.wantStatus, response.Body.String())
+			}
+		})
+	}
+}
+
+func TestReservePolicyPermissions(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	providerID := uuid.New()
+	policyID := uuid.New()
+	service := &fakeConfigurationService{
+		reservePolicies: []domain.ReservePolicy{{ID: policyID, ProviderAccountID: providerID, Version: 1, Rate: "0.0500", Status: domain.ConfigStatusActive}},
+		reservePolicy:   domain.ReservePolicy{ID: policyID, ProviderAccountID: providerID, Version: 1, Rate: "0.0500", Status: domain.ConfigStatusActive},
+	}
+
+	tests := []struct {
+		name       string
+		role       domain.RoleName
+		method     string
+		path       string
+		body       string
+		wantStatus int
+	}{
+		{name: "analyst can list", role: domain.RoleAnalyst, method: http.MethodGet, path: "/v1/provider-accounts/" + providerID.String() + "/reserve-policies", wantStatus: http.StatusOK},
+		{name: "analyst cannot create", role: domain.RoleAnalyst, method: http.MethodPost, path: "/v1/provider-accounts/" + providerID.String() + "/reserve-policies", body: `{"rate":0.05,"effective_from":"2026-12-12"}`, wantStatus: http.StatusForbidden},
+		{name: "supervisor cannot create", role: domain.RoleSupervisor, method: http.MethodPost, path: "/v1/provider-accounts/" + providerID.String() + "/reserve-policies", body: `{"rate":0.05,"effective_from":"2026-12-12"}`, wantStatus: http.StatusForbidden},
+		{name: "admin can create", role: domain.RoleAdmin, method: http.MethodPost, path: "/v1/provider-accounts/" + providerID.String() + "/reserve-policies", body: `{"rate":0.05,"effective_from":"2026-12-12"}`, wantStatus: http.StatusCreated},
+		{name: "admin can patch", role: domain.RoleAdmin, method: http.MethodPatch, path: "/v1/reserve-policies/" + policyID.String(), body: `{"status":"inactive"}`, wantStatus: http.StatusOK},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			router := NewRouter(RouterConfig{
+				Auth:          &fakeAuthService{principal: principalWithRoles(test.role)},
+				Configuration: service,
+			})
+			request := authenticatedRequest(test.method, test.path, test.body)
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+
+			if response.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", response.Code, test.wantStatus, response.Body.String())
+			}
+		})
+	}
+}
+
+func TestConfigurationContractResponses(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	providerID := uuid.New()
+	service := &fakeConfigurationService{
+		reservePolicies: []domain.ReservePolicy{{
+			ID:                   uuid.New(),
+			ProviderAccountID:    providerID,
+			Version:              2,
+			Basis:                domain.ReserveBasisGross,
+			Rate:                 "0.0500",
+			ReleaseDelayDays:     90,
+			ReleaseFrequency:     domain.ReleaseFrequencyMonthly,
+			MinimumBalanceMinor:  0,
+			AllowedNegativeMinor: 1000,
+			EarlyReleaseOnRefund: false,
+			EffectiveFrom:        time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC),
+			Status:               domain.ConfigStatusActive,
+			CreatedAt:            time.Now().UTC(),
+		}},
+		expectedWindows: []domain.ExpectedWindow{{
+			ID:                uuid.New(),
+			ProviderAccountID: providerID,
+			PaymentMethod:     "va",
+			Version:           1,
+			WindowDays:        2,
+			EffectiveFrom:     time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC),
+			Status:            domain.ConfigStatusActive,
+			CreatedAt:         time.Now().UTC(),
+		}},
+		matchingRules: []domain.MatchingRule{{
+			ID:             uuid.New(),
+			Layer:          domain.RuleLayerPayment,
+			Name:           "reference",
+			Priority:       1,
+			Version:        1,
+			Conditions:     []byte(`[{"field":"merchant_order_ref","operator":"eq","value":"ORD-1"}]`),
+			MatchType:      domain.MatchTypeExact,
+			ToleranceMinor: 0,
+			Status:         domain.ConfigStatusActive,
+			CreatedAt:      time.Now().UTC(),
+		}},
+	}
+	router := NewRouter(RouterConfig{
+		Auth:          &fakeAuthService{principal: principalWithRoles(domain.RoleAnalyst)},
+		Configuration: service,
+	})
+
+	t.Run("reserve policy", func(t *testing.T) {
+		request := authenticatedRequest(http.MethodGet, "/v1/provider-accounts/"+providerID.String()+"/reserve-policies", "")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d; body=%s", response.Code, response.Body.String())
+		}
+		var body struct {
+			Data []reservePolicyResponse `json:"data"`
+		}
+		if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if len(body.Data) != 1 || string(body.Data[0].Rate) != "0.0500" || body.Data[0].ReleaseDelayDays != 90 {
+			t.Errorf("data = %+v", body.Data)
+		}
+	})
+
+	t.Run("expected window", func(t *testing.T) {
+		request := authenticatedRequest(http.MethodGet, "/v1/expected-windows?provider_account_id="+providerID.String()+"&payment_method=va", "")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d; body=%s", response.Code, response.Body.String())
+		}
+		var body struct {
+			Data []expectedWindowResponse `json:"data"`
+		}
+		if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if len(body.Data) != 1 || body.Data[0].PaymentMethod != "va" || body.Data[0].WindowDays != 2 {
+			t.Errorf("data = %+v", body.Data)
+		}
+	})
+
+	t.Run("matching rule", func(t *testing.T) {
+		request := authenticatedRequest(http.MethodGet, "/v1/rules?layer=payment", "")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d; body=%s", response.Code, response.Body.String())
+		}
+		var body struct {
+			Data []matchingRuleResponse `json:"data"`
+		}
+		if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if len(body.Data) != 1 || body.Data[0].Layer != "payment" || string(body.Data[0].Conditions) == "" {
+			t.Errorf("data = %+v", body.Data)
+		}
+	})
+}
+
+func TestConfigurationErrorContract(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	id := uuid.NewString()
+
+	tests := []struct {
+		name       string
+		err        error
+		method     string
+		path       string
+		body       string
+		wantStatus int
+		wantCode   string
+	}{
+		{
+			name:       "validation",
+			err:        &configuration.ValidationError{Fields: []configuration.FieldError{{Field: "rate", Message: "invalid"}}},
+			method:     http.MethodPatch,
+			path:       "/v1/reserve-policies/" + id,
+			body:       `{"status":"inactive"}`,
+			wantStatus: http.StatusBadRequest,
+			wantCode:   CodeValidation,
+		},
+		{
+			name:       "not found",
+			err:        repository.ErrNotFound,
+			method:     http.MethodPatch,
+			path:       "/v1/rules/" + id,
+			body:       `{"status":"inactive"}`,
+			wantStatus: http.StatusNotFound,
+			wantCode:   CodeNotFound,
+		},
+		{
+			name:       "duplicate",
+			err:        repository.ErrConflict,
+			method:     http.MethodPost,
+			path:       "/v1/expected-windows",
+			body:       `{"provider_account_id":"` + id + `","payment_method":"va","window_days":2,"effective_from":"2026-12-12"}`,
+			wantStatus: http.StatusConflict,
+			wantCode:   CodeDuplicate,
+		},
+		{
+			name:       "internal",
+			err:        errors.New("boom"),
+			method:     http.MethodGet,
+			path:       "/v1/rules",
+			wantStatus: http.StatusInternalServerError,
+			wantCode:   CodeInternal,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			service := &fakeConfigurationService{err: test.err}
+			router := NewRouter(RouterConfig{
+				Auth:          &fakeAuthService{principal: principalWithRoles(domain.RoleAdmin)},
+				Configuration: service,
+			})
+			request := authenticatedRequest(test.method, test.path, test.body)
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+
+			if response.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", response.Code, test.wantStatus, response.Body.String())
+			}
+			var body ErrorResponse
+			if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+				t.Fatalf("decode response: %v", err)
+			}
+			if body.Error.Code != test.wantCode {
+				t.Errorf("code = %q, want %q", body.Error.Code, test.wantCode)
+			}
+			if body.Error.RequestID == "" {
+				t.Error("request_id is empty")
 			}
 		})
 	}
