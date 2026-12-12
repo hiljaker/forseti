@@ -12,10 +12,10 @@ import (
 )
 
 type CreateSessionParams struct {
-	OrganizationID uuid.UUID
-	UserID         uuid.UUID
-	TokenHash      string
-	ExpiresAt      time.Time
+	Tenant    Tenant
+	UserID    uuid.UUID
+	TokenHash string
+	ExpiresAt time.Time
 }
 
 func (r *Repository) CreateSession(ctx context.Context, params CreateSessionParams) (domain.Session, error) {
@@ -26,7 +26,7 @@ func (r *Repository) CreateSession(ctx context.Context, params CreateSessionPara
 
 	row, err := r.queries.CreateSession(ctx, sqlcgen.CreateSessionParams{
 		ID:             id,
-		OrganizationID: params.OrganizationID,
+		OrganizationID: params.Tenant.OrganizationID(),
 		UserID:         params.UserID,
 		TokenHash:      params.TokenHash,
 		ExpiresAt:      pgtype.Timestamptz{Time: params.ExpiresAt, Valid: true},

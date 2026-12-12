@@ -17,9 +17,9 @@ const DefaultPassword = "forseti-demo"
 type Store interface {
 	GetOrganizationBySlug(ctx context.Context, slug string) (domain.Organization, error)
 	CreateOrganization(ctx context.Context, params repository.CreateOrganizationParams) (domain.Organization, error)
-	GetUserByEmail(ctx context.Context, organizationID uuid.UUID, email string) (domain.User, error)
+	GetUserByEmail(ctx context.Context, tenant repository.Tenant, email string) (domain.User, error)
 	CreateUser(ctx context.Context, params repository.CreateUserParams) (domain.User, error)
-	AssignRole(ctx context.Context, userID uuid.UUID, roleName domain.RoleName) error
+	AssignRole(ctx context.Context, tenant repository.Tenant, userID uuid.UUID, roleName domain.RoleName) error
 }
 
 type UserSpec struct {
@@ -88,15 +88,20 @@ func Run(ctx context.Context, store Store, plainPassword string) (Result, error)
 			return result, fmt.Errorf("get organization %q: %w", organizationSpec.Slug, err)
 		}
 
+		tenant, err := repository.NewTenant(organization.ID)
+		if err != nil {
+			return result, fmt.Errorf("create tenant %q: %w", organizationSpec.Slug, err)
+		}
+
 		for _, userSpec := range organizationSpec.Users {
-			user, err := store.GetUserByEmail(ctx, organization.ID, userSpec.Email)
+			user, err := store.GetUserByEmail(ctx, tenant, userSpec.Email)
 			switch {
 			case errors.Is(err, repository.ErrNotFound):
 				user, err = store.CreateUser(ctx, repository.CreateUserParams{
-					OrganizationID: organization.ID,
-					Email:          userSpec.Email,
-					PasswordHash:   passwordHash,
-					Name:           userSpec.Name,
+					Tenant:       tenant,
+					Email:        userSpec.Email,
+					PasswordHash: passwordHash,
+					Name:         userSpec.Name,
 				})
 				if err != nil {
 					return result, fmt.Errorf("create user %q in %q: %w", userSpec.Email, organizationSpec.Slug, err)
@@ -108,7 +113,7 @@ func Run(ctx context.Context, store Store, plainPassword string) (Result, error)
 				result.ExistingUsers++
 			}
 
-			if err := store.AssignRole(ctx, user.ID, userSpec.Role); err != nil {
+			if err := store.AssignRole(ctx, tenant, user.ID, userSpec.Role); err != nil {
 				return result, fmt.Errorf("assign role %q to %q in %q: %w", userSpec.Role, userSpec.Email, organizationSpec.Slug, err)
 			}
 		}

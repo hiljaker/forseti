@@ -50,10 +50,10 @@ func (r *Repository) GetOrganizationBySlug(ctx context.Context, slug string) (do
 }
 
 type CreateUserParams struct {
-	OrganizationID uuid.UUID
-	Email          string
-	PasswordHash   string
-	Name           string
+	Tenant       Tenant
+	Email        string
+	PasswordHash string
+	Name         string
 }
 
 func (r *Repository) CreateUser(ctx context.Context, params CreateUserParams) (domain.User, error) {
@@ -64,7 +64,7 @@ func (r *Repository) CreateUser(ctx context.Context, params CreateUserParams) (d
 
 	row, err := r.queries.CreateUser(ctx, sqlcgen.CreateUserParams{
 		ID:             id,
-		OrganizationID: params.OrganizationID,
+		OrganizationID: params.Tenant.OrganizationID(),
 		Email:          params.Email,
 		PasswordHash:   params.PasswordHash,
 		Name:           params.Name,
@@ -77,10 +77,10 @@ func (r *Repository) CreateUser(ctx context.Context, params CreateUserParams) (d
 	return userFromRow(row), nil
 }
 
-func (r *Repository) GetUserByID(ctx context.Context, organizationID, userID uuid.UUID) (domain.User, error) {
+func (r *Repository) GetUserByID(ctx context.Context, tenant Tenant, userID uuid.UUID) (domain.User, error) {
 	row, err := r.queries.GetUserByID(ctx, sqlcgen.GetUserByIDParams{
 		ID:             userID,
-		OrganizationID: organizationID,
+		OrganizationID: tenant.OrganizationID(),
 	})
 	if err != nil {
 		return domain.User{}, mapError(err)
@@ -88,9 +88,9 @@ func (r *Repository) GetUserByID(ctx context.Context, organizationID, userID uui
 	return userFromRow(row), nil
 }
 
-func (r *Repository) GetUserByEmail(ctx context.Context, organizationID uuid.UUID, email string) (domain.User, error) {
+func (r *Repository) GetUserByEmail(ctx context.Context, tenant Tenant, email string) (domain.User, error) {
 	row, err := r.queries.GetUserByEmail(ctx, sqlcgen.GetUserByEmailParams{
-		OrganizationID: organizationID,
+		OrganizationID: tenant.OrganizationID(),
 		Email:          email,
 	})
 	if err != nil {
@@ -99,7 +99,12 @@ func (r *Repository) GetUserByEmail(ctx context.Context, organizationID uuid.UUI
 	return userFromRow(row), nil
 }
 
-func (r *Repository) AssignRole(ctx context.Context, userID uuid.UUID, roleName domain.RoleName) error {
+func (r *Repository) AssignRole(ctx context.Context, tenant Tenant, userID uuid.UUID, roleName domain.RoleName) error {
+	// Pastikan user benar-benar milik tenant sebelum role global di-assign.
+	if _, err := r.GetUserByID(ctx, tenant, userID); err != nil {
+		return err
+	}
+
 	role, err := r.queries.GetRoleByName(ctx, string(roleName))
 	if err != nil {
 		return mapError(err)
@@ -115,8 +120,11 @@ func (r *Repository) AssignRole(ctx context.Context, userID uuid.UUID, roleName 
 	return nil
 }
 
-func (r *Repository) ListRolesByUser(ctx context.Context, userID uuid.UUID) ([]domain.Role, error) {
-	rows, err := r.queries.ListRolesByUser(ctx, userID)
+func (r *Repository) ListRolesByUser(ctx context.Context, tenant Tenant, userID uuid.UUID) ([]domain.Role, error) {
+	rows, err := r.queries.ListRolesByUser(ctx, sqlcgen.ListRolesByUserParams{
+		UserID:         userID,
+		OrganizationID: tenant.OrganizationID(),
+	})
 	if err != nil {
 		return nil, mapError(err)
 	}
