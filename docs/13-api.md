@@ -131,6 +131,57 @@ Production: browser memakai Vercel `/api/proxy` same-origin. Cookie `forseti_ses
 | POST   | `/v1/provider-accounts/{id}/reserve-policies` | admin |
 | PATCH  | `/v1/reserve-policies/{id}`                   | admin |
 
+Fee schedule dan reserve policy versioned. POST selalu membuat versi baru; response memuat `version`. PATCH hanya menerima `status` dan, untuk fee schedule, `effective_to`. Perubahan rate atau nilai finansial lain harus lewat POST versi baru dan akan ditolak `409 STATE_CONFLICT` jika dikirim ke PATCH.
+
+Contoh fee schedule:
+
+```json
+POST /v1/provider-accounts/pa_01H.../fee-schedules
+{
+  "percentage": 0.025,
+  "fixed_fee_minor": 0,
+  "vat_rate": 0.11,
+  "withholding_rate": 0,
+  "withholding_basis": "gross",
+  "effective_from": "2026-12-12"
+}
+```
+
+Response `201`:
+
+```json
+{
+  "id": "fee_01H...",
+  "provider_account_id": "pa_01H...",
+  "version": 1,
+  "percentage": 0.0250,
+  "fixed_fee_minor": 0,
+  "vat_rate": 0.1100,
+  "withholding_rate": 0.0000,
+  "withholding_basis": "gross",
+  "effective_from": "2026-12-12",
+  "effective_to": null,
+  "status": "active",
+  "created_at": "2026-12-12T07:15:00Z"
+}
+```
+
+Versi baru menutup `effective_to` versi lama ke sehari sebelum `effective_from` versi baru. Rentang active tidak boleh overlap. Untuk reserve policy, versi baru menonaktifkan versi lama dan `effective_from` harus hari ini (GMT+7) karena hanya satu policy yang boleh active.
+
+```json
+POST /v1/provider-accounts/pa_01H.../reserve-policies
+{
+  "basis": "gross",
+  "rate": 0.05,
+  "release_delay_days": 90,
+  "release_frequency": "monthly",
+  "minimum_balance_minor": 0,
+  "allowed_negative_minor": 0,
+  "early_release_on_refund": false,
+  "effective_from": "2026-12-12"
+}
+```
+
 ### 4.3 Expected payments
 
 | Method | Path                              | Role               |

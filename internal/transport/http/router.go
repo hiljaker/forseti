@@ -20,6 +20,7 @@ type RouterConfig struct {
 	Auth                AuthService
 	APIKeys             APIKeyService
 	Audit               AuditService
+	Configuration       ConfigurationService
 	Accounts            AccountService
 	Organizations       OrganizationService
 	SessionCookieSecure bool
@@ -75,6 +76,16 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 
 		if cfg.Audit != nil {
 			protect(protected, http.MethodGet, "/audit-events", authz.PermissionAuditRead, handleListAuditEvents(cfg.Audit, logger), logger)
+		}
+
+		if cfg.Configuration != nil {
+			protect(protected, http.MethodGet, "/provider-accounts/:id/fee-schedules", authz.PermissionConfigRead, handleListFeeSchedules(cfg.Configuration, logger), logger)
+			protect(protected, http.MethodPost, "/provider-accounts/:id/fee-schedules", authz.PermissionConfigProviderWrite, handleCreateFeeSchedule(cfg.Configuration, logger), logger)
+			protect(protected, http.MethodPatch, "/fee-schedules/:id", authz.PermissionConfigProviderWrite, handleUpdateFeeSchedule(cfg.Configuration, logger), logger)
+
+			protect(protected, http.MethodGet, "/provider-accounts/:id/reserve-policies", authz.PermissionConfigRead, handleListReservePolicies(cfg.Configuration, logger), logger)
+			protect(protected, http.MethodPost, "/provider-accounts/:id/reserve-policies", authz.PermissionConfigProviderWrite, handleCreateReservePolicy(cfg.Configuration, logger), logger)
+			protect(protected, http.MethodPatch, "/reserve-policies/:id", authz.PermissionConfigProviderWrite, handleUpdateReservePolicy(cfg.Configuration, logger), logger)
 		}
 
 		if cfg.Accounts != nil {

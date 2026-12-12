@@ -168,8 +168,9 @@ Unique: `(organization_id, bank_name, account_number_masked)`.
 | effective_from      | DATE         |                     |
 | effective_to        | DATE         | nullable            |
 | status              | TEXT         | active/inactive     |
+| created_at          | TIMESTAMPTZ  |                     |
 
-Unique: `(provider_account_id, version)`.
+Unique: `(provider_account_id, version)`. Rentang `effective_from`/`effective_to` untuk versi active tidak boleh overlap. Versi baru otomatis menutup `effective_to` versi lama yang open-ended.
 
 ### reserve_policies
 
@@ -188,6 +189,9 @@ Unique: `(provider_account_id, version)`.
 | early_release_on_refund | BOOLEAN      |                                  |
 | effective_from          | DATE         |                                  |
 | status                  | TEXT         | active/inactive                  |
+| created_at              | TIMESTAMPTZ  |                                  |
+
+Partial unique: satu policy `active` per `provider_account_id`. Versi baru menonaktifkan versi lama. `effective_from` versi baru harus hari ini (GMT+7) karena tidak ada `effective_to`.
 
 ### expected_windows
 

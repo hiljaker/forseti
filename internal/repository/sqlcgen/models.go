@@ -44,6 +44,22 @@ type BankAccount struct {
 	Status              string
 }
 
+type FeeSchedule struct {
+	ID                uuid.UUID
+	OrganizationID    uuid.UUID
+	ProviderAccountID uuid.UUID
+	Version           int32
+	Percentage        pgtype.Numeric
+	FixedFeeMinor     int64
+	VatRate           pgtype.Numeric
+	WithholdingRate   pgtype.Numeric
+	WithholdingBasis  string
+	EffectiveFrom     pgtype.Date
+	EffectiveTo       pgtype.Date
+	Status            string
+	CreatedAt         pgtype.Timestamptz
+}
+
 type Organization struct {
 	ID        uuid.UUID
 	Name      string
@@ -60,6 +76,23 @@ type ProviderAccount struct {
 	ExternalAccountRef string
 	Config             []byte
 	Status             string
+}
+
+type ReservePolicy struct {
+	ID                   uuid.UUID
+	OrganizationID       uuid.UUID
+	ProviderAccountID    uuid.UUID
+	Version              int32
+	Basis                string
+	Rate                 pgtype.Numeric
+	ReleaseDelayDays     int32
+	ReleaseFrequency     string
+	MinimumBalanceMinor  int64
+	AllowedNegativeMinor int64
+	EarlyReleaseOnRefund bool
+	EffectiveFrom        pgtype.Date
+	Status               string
+	CreatedAt            pgtype.Timestamptz
 }
 
 type Role struct {

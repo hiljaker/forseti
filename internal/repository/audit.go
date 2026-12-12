@@ -17,6 +17,8 @@ const (
 	auditEntityProviderAccount = "provider_account"
 	auditEntityBankAccount     = "bank_account"
 	auditEntityAPIKey          = "api_key"
+	auditEntityFeeSchedule     = "fee_schedule"
+	auditEntityReservePolicy   = "reserve_policy"
 
 	auditActionOrganizationCreate    = "organization.create"
 	auditActionOrganizationUpdate    = "organization.update"
@@ -26,6 +28,10 @@ const (
 	auditActionBankAccountUpdate     = "bank_account.update"
 	auditActionAPIKeyCreate          = "api_key.create"
 	auditActionAPIKeyRevoke          = "api_key.revoke"
+	auditActionFeeScheduleCreate     = "fee_schedule.create"
+	auditActionFeeScheduleUpdate     = "fee_schedule.update"
+	auditActionReservePolicyCreate   = "reserve_policy.create"
+	auditActionReservePolicyUpdate   = "reserve_policy.update"
 )
 
 // AuditInfo adalah aktor yang menulis audit event.

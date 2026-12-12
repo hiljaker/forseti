@@ -16,6 +16,7 @@ import (
 	"github.com/hiljaker/forseti/internal/app"
 	"github.com/hiljaker/forseti/internal/audit"
 	"github.com/hiljaker/forseti/internal/auth"
+	"github.com/hiljaker/forseti/internal/configuration"
 	"github.com/hiljaker/forseti/internal/organization"
 	"github.com/hiljaker/forseti/internal/platform/config"
 	"github.com/hiljaker/forseti/internal/platform/database"
@@ -97,6 +98,7 @@ func run() error {
 		Auth:                authService,
 		APIKeys:             authService,
 		Audit:               audit.NewService(repo),
+		Configuration:       configuration.NewService(repo),
 		Accounts:            accounts.NewService(repo),
 		Organizations:       organization.NewService(repo),
 		SessionCookieSecure: cfg.AppEnv == config.AppEnvProduction,
