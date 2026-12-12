@@ -14,12 +14,16 @@ import (
 
 const closeOpenFeeSchedules = `-- name: CloseOpenFeeSchedules :exec
 UPDATE fee_schedules
-SET effective_to = $1::date - 1
+SET effective_to = GREATEST(effective_from, $1::date - 1),
+    status = CASE
+        WHEN effective_from >= $1::date THEN 'inactive'
+        ELSE status
+    END
 WHERE organization_id = $2
   AND provider_account_id = $3
   AND effective_to IS NULL
   AND status = 'active'
-  AND effective_from < $1::date
+  AND effective_from <= $1::date
 `
 
 type CloseOpenFeeSchedulesParams struct {

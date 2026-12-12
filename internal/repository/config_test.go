@@ -103,7 +103,7 @@ func TestFeeScheduleVersioning(t *testing.T) {
 		VATRate:           "0.1100",
 		WithholdingRate:   "0.0000",
 		WithholdingBasis:  domain.WithholdingBasisGross,
-		EffectiveFrom:     dateOnly(1),
+		EffectiveFrom:     dateOnly(0),
 		Audit:             testAuditInfo(),
 	})
 	if !errors.Is(err, repository.ErrConflict) {
@@ -432,5 +432,59 @@ func TestConfigurationCrossOrganizationAllResources(t *testing.T) {
 	}
 	if _, err := repo.UpdateMatchingRuleStatus(ctx, repository.UpdateMatchingRuleStatusParams{Tenant: tenantB, ID: rule.ID, Status: inactive, Audit: testAuditInfo()}); !errors.Is(err, repository.ErrNotFound) {
 		t.Errorf("UpdateMatchingRuleStatus(cross-org) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestFeeScheduleSameDayReplacement(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Same Day Fee", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	tenant, _ := repository.NewTenant(org.ID)
+	account := newProviderAccount(t, repo, tenant)
+
+	first, err := repo.CreateFeeSchedule(ctx, repository.CreateFeeScheduleParams{
+		Tenant:            tenant,
+		ProviderAccountID: account.ID,
+		Percentage:        "0.0250",
+		VATRate:           "0.0000",
+		WithholdingRate:   "0.0000",
+		WithholdingBasis:  domain.WithholdingBasisGross,
+		EffectiveFrom:     dateOnly(0),
+		Audit:             testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateFeeSchedule(first) error = %v", err)
+	}
+
+	second, err := repo.CreateFeeSchedule(ctx, repository.CreateFeeScheduleParams{
+		Tenant:            tenant,
+		ProviderAccountID: account.ID,
+		Percentage:        "0.0300",
+		VATRate:           "0.0000",
+		WithholdingRate:   "0.0000",
+		WithholdingBasis:  domain.WithholdingBasisGross,
+		EffectiveFrom:     dateOnly(0),
+		Audit:             testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateFeeSchedule(second same day) error = %v", err)
+	}
+	if second.Version != 2 {
+		t.Errorf("Version = %d, want 2", second.Version)
+	}
+
+	first, err = repo.GetFeeSchedule(ctx, tenant, first.ID)
+	if err != nil {
+		t.Fatalf("GetFeeSchedule(first) error = %v", err)
+	}
+	if first.Status != domain.ConfigStatusInactive {
+		t.Errorf("first Status = %q, want inactive", first.Status)
+	}
+	if first.EffectiveTo == nil || !first.EffectiveTo.Equal(dateOnly(0)) {
+		t.Errorf("first EffectiveTo = %v, want %v", first.EffectiveTo, dateOnly(0))
 	}
 }

@@ -10,12 +10,16 @@ WHERE organization_id = $1 AND provider_account_id = $2;
 
 -- name: CloseOpenFeeSchedules :exec
 UPDATE fee_schedules
-SET effective_to = sqlc.arg('effective_from')::date - 1
+SET effective_to = GREATEST(effective_from, sqlc.arg('effective_from')::date - 1),
+    status = CASE
+        WHEN effective_from >= sqlc.arg('effective_from')::date THEN 'inactive'
+        ELSE status
+    END
 WHERE organization_id = sqlc.arg('organization_id')
   AND provider_account_id = sqlc.arg('provider_account_id')
   AND effective_to IS NULL
   AND status = 'active'
-  AND effective_from < sqlc.arg('effective_from')::date;
+  AND effective_from <= sqlc.arg('effective_from')::date;
 
 -- name: CreateFeeSchedule :one
 INSERT INTO fee_schedules (
