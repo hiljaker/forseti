@@ -807,7 +807,7 @@ Unique: `(organization_id, source_type, checksum)`.
 | created_at      | TIMESTAMPTZ |         |
 | expires_at      | TIMESTAMPTZ |         |
 
-Unique: `(organization_id, key)`.
+Unique: `(organization_id, key)`. Request hash disimpan untuk mendeteksi payload berbeda. Response disimpan untuk replay. TTL default 24 jam.
 
 Catatan implementasi Sprint 4:
 

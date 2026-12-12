@@ -20,6 +20,7 @@ type APIDependencies struct {
 	Configuration       transport.ConfigurationService
 	Imports             transport.ImportService
 	ImportMaxBytes      int64
+	ExpectedPayments    transport.ExpectedPaymentService
 	Accounts            transport.AccountService
 	Organizations       transport.OrganizationService
 	SessionCookieSecure bool
@@ -40,6 +41,7 @@ func NewAPI(addr string, deps APIDependencies) *http.Server {
 			Configuration:       deps.Configuration,
 			Imports:             deps.Imports,
 			ImportMaxBytes:      deps.ImportMaxBytes,
+			ExpectedPayments:    deps.ExpectedPayments,
 			Accounts:            deps.Accounts,
 			Organizations:       deps.Organizations,
 			SessionCookieSecure: deps.SessionCookieSecure,

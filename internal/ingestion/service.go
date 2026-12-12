@@ -22,10 +22,11 @@ import (
 )
 
 var (
-	ErrUnsupportedSource  = errors.New("ingestion: unsupported source type")
-	ErrFileTooLarge       = errors.New("ingestion: file too large")
-	ErrEmptyFile          = errors.New("ingestion: empty file")
-	ErrStorageUnavailable = errors.New("ingestion: storage unavailable")
+	ErrUnsupportedSource   = errors.New("ingestion: unsupported source type")
+	ErrFileTooLarge        = errors.New("ingestion: file too large")
+	ErrEmptyFile           = errors.New("ingestion: empty file")
+	ErrStorageUnavailable  = errors.New("ingestion: storage unavailable")
+	ErrIdempotencyConflict = errors.New("ingestion: idempotency conflict")
 )
 
 type AuditInfo struct {
@@ -54,6 +55,7 @@ type Store interface {
 	GetImport(ctx context.Context, tenant repository.Tenant, importID uuid.UUID) (domain.ImportBatch, error)
 	ListImports(ctx context.Context, tenant repository.Tenant, status, sourceType string) ([]domain.ImportBatch, error)
 	ListImportErrors(ctx context.Context, tenant repository.Tenant, importID uuid.UUID) ([]domain.ImportRowError, error)
+	CreateExpectedPaymentIdempotent(ctx context.Context, params repository.CreateExpectedPaymentIdempotentParams) (repository.ExpectedPaymentIdempotentResult, error)
 }
 
 type ObjectStore interface {

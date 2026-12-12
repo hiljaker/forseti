@@ -8,17 +8,18 @@ import (
 )
 
 const (
-	CodeValidation       = "VALIDATION_ERROR"
-	CodeNotFound         = "NOT_FOUND"
-	CodeDuplicate        = "DUPLICATE"
-	CodeStateConflict    = "STATE_CONFLICT"
-	CodeUnprocessable    = "UNPROCESSABLE"
-	CodePayloadTooLarge  = "PAYLOAD_TOO_LARGE"
-	CodeUnavailable      = "SERVICE_UNAVAILABLE"
-	CodeMethodNotAllowed = "METHOD_NOT_ALLOWED"
-	CodeUnauthorized     = "UNAUTHORIZED"
-	CodeForbidden        = "FORBIDDEN"
-	CodeInternal         = "INTERNAL_ERROR"
+	CodeValidation          = "VALIDATION_ERROR"
+	CodeNotFound            = "NOT_FOUND"
+	CodeDuplicate           = "DUPLICATE"
+	CodeStateConflict       = "STATE_CONFLICT"
+	CodeIdempotencyConflict = "IDEMPOTENCY_CONFLICT"
+	CodeUnprocessable       = "UNPROCESSABLE"
+	CodePayloadTooLarge     = "PAYLOAD_TOO_LARGE"
+	CodeUnavailable         = "SERVICE_UNAVAILABLE"
+	CodeMethodNotAllowed    = "METHOD_NOT_ALLOWED"
+	CodeUnauthorized        = "UNAUTHORIZED"
+	CodeForbidden           = "FORBIDDEN"
+	CodeInternal            = "INTERNAL_ERROR"
 )
 
 type FieldError struct {

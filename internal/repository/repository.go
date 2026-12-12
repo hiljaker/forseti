@@ -14,9 +14,10 @@ import (
 )
 
 var (
-	ErrNotFound         = errors.New("repository: not found")
-	ErrConflict         = errors.New("repository: conflict")
-	ErrInvalidReference = errors.New("repository: invalid reference")
+	ErrNotFound            = errors.New("repository: not found")
+	ErrConflict            = errors.New("repository: conflict")
+	ErrInvalidReference    = errors.New("repository: invalid reference")
+	ErrIdempotencyConflict = errors.New("repository: idempotency conflict")
 )
 
 type Repository struct {

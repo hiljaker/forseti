@@ -213,12 +213,21 @@ Response `201`:
 ```json
 {
   "id": "exp_01H...",
-  "status": "open",
+  "provider_account_id": "pa_01H...",
+  "merchant_order_ref": "ORD-1001",
   "expected_amount_minor": 1000000,
+  "currency": "IDR",
+  "status": "open",
+  "reconciliation_status": "unmatched",
   "amount_allocated_minor": 0,
-  "amount_unallocated_minor": 1000000
+  "amount_unallocated_minor": 1000000,
+  "due_at": "2026-12-08T00:00:00Z",
+  "version": 1,
+  "created_at": "2026-12-12T07:15:00Z"
 }
 ```
+
+`Idempotency-Key` wajib. Key sama + payload sama mengembalikan response pertama (replay). Key sama + payload berbeda mengembalikan `409 IDEMPOTENCY_CONFLICT`. TTL key 24 jam.
 
 ### 4.4 Import
 

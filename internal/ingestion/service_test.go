@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -14,11 +15,14 @@ import (
 )
 
 type fakeStore struct {
-	provider    domain.ProviderAccount
-	providerErr error
-	imports     map[string]domain.ImportBatch
-	created     repository.CreateImportParams
-	rowErrors   []domain.ImportRowError
+	provider         domain.ProviderAccount
+	providerErr      error
+	imports          map[string]domain.ImportBatch
+	created          repository.CreateImportParams
+	rowErrors        []domain.ImportRowError
+	idempotentParams repository.CreateExpectedPaymentIdempotentParams
+	idempotentResult repository.ExpectedPaymentIdempotentResult
+	idempotentErr    error
 }
 
 func newFakeStore() *fakeStore {
@@ -281,5 +285,143 @@ func TestUploadStorageUnavailable(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("error = nil, want storage error")
+	}
+}
+
+func (s *fakeStore) CreateExpectedPaymentIdempotent(_ context.Context, params repository.CreateExpectedPaymentIdempotentParams) (repository.ExpectedPaymentIdempotentResult, error) {
+	s.idempotentParams = params
+	if s.idempotentErr != nil {
+		return repository.ExpectedPaymentIdempotentResult{}, s.idempotentErr
+	}
+	if s.idempotentResult.Body == nil && params.BuildResponse != nil {
+		status, body := params.BuildResponse(s.idempotentResult.Payment)
+		s.idempotentResult.Status = status
+		s.idempotentResult.Body = body
+	}
+	return s.idempotentResult, nil
+}
+
+func TestCreateExpectedPaymentValidation(t *testing.T) {
+	store := newFakeStore()
+	store.provider = testProviderAccount()
+	service := NewService(store, &fakeObjectStore{}, 1<<20)
+
+	tests := []struct {
+		name      string
+		key       string
+		input     CreateExpectedPaymentInput
+		wantField string
+	}{
+		{name: "missing key", input: CreateExpectedPaymentInput{ProviderAccountID: store.provider.ID.String(), ExpectedAmountMinor: 1000, Currency: "IDR", DueAt: "2026-12-12T00:00:00Z"}, wantField: "Idempotency-Key"},
+		{name: "invalid provider", key: "k", input: CreateExpectedPaymentInput{ProviderAccountID: "bad", ExpectedAmountMinor: 1000, Currency: "IDR", DueAt: "2026-12-12T00:00:00Z"}, wantField: "provider_account_id"},
+		{name: "zero amount", key: "k", input: CreateExpectedPaymentInput{ProviderAccountID: store.provider.ID.String(), Currency: "IDR", DueAt: "2026-12-12T00:00:00Z"}, wantField: "expected_amount_minor"},
+		{name: "invalid currency", key: "k", input: CreateExpectedPaymentInput{ProviderAccountID: store.provider.ID.String(), ExpectedAmountMinor: 1000, Currency: "RUPIAH", DueAt: "2026-12-12T00:00:00Z"}, wantField: "currency"},
+		{name: "invalid due date", key: "k", input: CreateExpectedPaymentInput{ProviderAccountID: store.provider.ID.String(), ExpectedAmountMinor: 1000, Currency: "IDR", DueAt: "besok"}, wantField: "due_at"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := service.CreateExpectedPayment(context.Background(), testTenant(t), AuditInfo{}, test.key, test.input)
+			var validation *ValidationError
+			if !errors.As(err, &validation) {
+				t.Fatalf("error = %v, want ValidationError", err)
+			}
+			found := false
+			for _, field := range validation.Fields {
+				if field.Field == test.wantField {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("fields = %+v, want %s", validation.Fields, test.wantField)
+			}
+		})
+	}
+}
+
+func TestCreateExpectedPayment(t *testing.T) {
+	store := newFakeStore()
+	store.provider = testProviderAccount()
+	store.idempotentResult.Payment = domain.ExpectedPayment{
+		ID:                     uuid.New(),
+		ProviderAccountID:      store.provider.ID,
+		ExpectedAmountMinor:    1000000,
+		Currency:               "IDR",
+		Status:                 domain.ExpectedPaymentStatusOpen,
+		ReconciliationStatus:   domain.ReconciliationStatusUnmatched,
+		AmountUnallocatedMinor: 1000000,
+		DueAt:                  time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC),
+		Version:                1,
+		CreatedAt:              time.Now().UTC(),
+	}
+	service := NewService(store, &fakeObjectStore{}, 1<<20)
+
+	result, err := service.CreateExpectedPayment(context.Background(), testTenant(t), AuditInfo{}, " key-1 ", CreateExpectedPaymentInput{
+		ProviderAccountID:   store.provider.ID.String(),
+		MerchantOrderRef:    " ORD-1 ",
+		ExpectedAmountMinor: 1000000,
+		Currency:            "idr",
+		DueAt:               "2026-12-12T00:00:00Z",
+	})
+	if err != nil {
+		t.Fatalf("CreateExpectedPayment() error = %v", err)
+	}
+	if result.Status != 201 || len(result.Body) == 0 {
+		t.Errorf("result = %+v", result)
+	}
+	if store.idempotentParams.Key != "key-1" {
+		t.Errorf("key = %q, want key-1", store.idempotentParams.Key)
+	}
+	if store.idempotentParams.Currency != "IDR" {
+		t.Errorf("currency = %q, want IDR", store.idempotentParams.Currency)
+	}
+	if store.idempotentParams.MerchantOrderRef != "ORD-1" {
+		t.Errorf("order ref = %q", store.idempotentParams.MerchantOrderRef)
+	}
+	if store.idempotentParams.RequestHash == "" {
+		t.Error("request hash is empty")
+	}
+	if store.idempotentParams.ExpiresAt.Before(time.Now()) {
+		t.Error("expires_at is in the past")
+	}
+}
+
+func TestCreateExpectedPaymentIdempotencyConflict(t *testing.T) {
+	store := newFakeStore()
+	store.provider = testProviderAccount()
+	store.idempotentErr = repository.ErrIdempotencyConflict
+	service := NewService(store, &fakeObjectStore{}, 1<<20)
+
+	_, err := service.CreateExpectedPayment(context.Background(), testTenant(t), AuditInfo{}, "key", CreateExpectedPaymentInput{
+		ProviderAccountID:   store.provider.ID.String(),
+		ExpectedAmountMinor: 1000,
+		Currency:            "IDR",
+		DueAt:               "2026-12-12T00:00:00Z",
+	})
+	if !errors.Is(err, ErrIdempotencyConflict) {
+		t.Errorf("error = %v, want ErrIdempotencyConflict", err)
+	}
+}
+
+func TestExpectedPaymentRequestHashStable(t *testing.T) {
+	providerID := uuid.New()
+	dueAt := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
+	first, err := expectedPaymentRequestHash(providerID, "ORD-1", "", "", 1000, "IDR", dueAt)
+	if err != nil {
+		t.Fatalf("hash() error = %v", err)
+	}
+	second, err := expectedPaymentRequestHash(providerID, "ORD-1", "", "", 1000, "IDR", dueAt)
+	if err != nil {
+		t.Fatalf("hash() error = %v", err)
+	}
+	if first != second {
+		t.Error("hash is not stable")
+	}
+	third, err := expectedPaymentRequestHash(providerID, "ORD-1", "", "", 2000, "IDR", dueAt)
+	if err != nil {
+		t.Fatalf("hash() error = %v", err)
+	}
+	if first == third {
+		t.Error("hash did not change with amount")
 	}
 }

@@ -24,11 +24,15 @@ type CreateExpectedPaymentParams struct {
 }
 
 func (r *Repository) CreateExpectedPayment(ctx context.Context, params CreateExpectedPaymentParams) (domain.ExpectedPayment, error) {
+	return r.createExpectedPayment(ctx, r.queries, params)
+}
+
+func (r *Repository) createExpectedPayment(ctx context.Context, queries *sqlcgen.Queries, params CreateExpectedPaymentParams) (domain.ExpectedPayment, error) {
 	id, err := newID()
 	if err != nil {
 		return domain.ExpectedPayment{}, err
 	}
-	row, err := r.queries.CreateExpectedPayment(ctx, sqlcgen.CreateExpectedPaymentParams{
+	row, err := queries.CreateExpectedPayment(ctx, sqlcgen.CreateExpectedPaymentParams{
 		ID:                     id,
 		OrganizationID:         params.Tenant.OrganizationID(),
 		ProviderAccountID:      params.ProviderAccountID,

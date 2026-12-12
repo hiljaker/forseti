@@ -107,6 +107,17 @@ type FeeSchedule struct {
 	CreatedAt         pgtype.Timestamptz
 }
 
+type IdempotencyKey struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Key            string
+	RequestHash    string
+	ResponseStatus int32
+	ResponseBody   []byte
+	CreatedAt      pgtype.Timestamptz
+	ExpiresAt      pgtype.Timestamptz
+}
+
 type ImportBatch struct {
 	ID                 uuid.UUID
 	OrganizationID     uuid.UUID

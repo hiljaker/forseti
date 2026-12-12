@@ -102,6 +102,7 @@ func run() error {
 
 	repo := repository.New(pool)
 	authService := auth.NewService(repo, cfg.SessionTTL)
+	ingestionService := ingestion.NewService(repo, objectStore, cfg.ImportMaxBytes)
 
 	addr := cfg.HTTPAddr()
 	server := app.NewAPI(addr, app.APIDependencies{
@@ -112,8 +113,9 @@ func run() error {
 		APIKeys:             authService,
 		Audit:               audit.NewService(repo),
 		Configuration:       configuration.NewService(repo),
-		Imports:             ingestion.NewService(repo, objectStore, cfg.ImportMaxBytes),
+		Imports:             ingestionService,
 		ImportMaxBytes:      cfg.ImportMaxBytes,
+		ExpectedPayments:    ingestionService,
 		Accounts:            accounts.NewService(repo),
 		Organizations:       organization.NewService(repo),
 		SessionCookieSecure: cfg.AppEnv == config.AppEnvProduction,

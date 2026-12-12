@@ -23,6 +23,7 @@ type RouterConfig struct {
 	Configuration       ConfigurationService
 	Imports             ImportService
 	ImportMaxBytes      int64
+	ExpectedPayments    ExpectedPaymentService
 	Accounts            AccountService
 	Organizations       OrganizationService
 	SessionCookieSecure bool
@@ -96,6 +97,10 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			protect(protected, http.MethodGet, "/rules", authz.PermissionConfigRead, handleListMatchingRules(cfg.Configuration, logger), logger)
 			protect(protected, http.MethodPost, "/rules", authz.PermissionConfigRuleWrite, handleCreateMatchingRule(cfg.Configuration, logger), logger)
 			protect(protected, http.MethodPatch, "/rules/:id", authz.PermissionConfigRuleWrite, handleUpdateMatchingRule(cfg.Configuration, logger), logger)
+		}
+
+		if cfg.ExpectedPayments != nil {
+			protect(protected, http.MethodPost, "/expected-payments", authz.PermissionFinancialWrite, handleCreateExpectedPayment(cfg.ExpectedPayments, logger), logger)
 		}
 
 		if cfg.Imports != nil {

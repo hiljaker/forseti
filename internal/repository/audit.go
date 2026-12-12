@@ -22,6 +22,7 @@ const (
 	auditEntityExpectedWindow  = "expected_window"
 	auditEntityMatchingRule    = "matching_rule"
 	auditEntityImportBatch     = "import_batch"
+	auditEntityExpectedPayment = "expected_payment"
 
 	auditActionOrganizationCreate    = "organization.create"
 	auditActionOrganizationUpdate    = "organization.update"
@@ -40,6 +41,7 @@ const (
 	auditActionMatchingRuleCreate    = "matching_rule.create"
 	auditActionMatchingRuleUpdate    = "matching_rule.update"
 	auditActionImportCreate          = "import.create"
+	auditActionExpectedPaymentCreate = "expected_payment.create"
 )
 
 // AuditInfo adalah aktor yang menulis audit event.
