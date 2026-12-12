@@ -30,6 +30,7 @@ const (
 const (
 	defaultDevelopmentDatabaseURL = "postgres://forseti:forseti@localhost:5432/forseti?sslmode=disable"
 	defaultDBMaxConns             = 10
+	defaultSessionTTL             = 24 * time.Hour
 )
 
 type Config struct {
@@ -37,7 +38,9 @@ type Config struct {
 	HTTPPort             int
 	LogLevel             LogLevel
 	ShutdownTimeout      time.Duration
+	SessionTTL           time.Duration
 	DatabaseURL          string
+	MigrateDatabaseURL   string
 	DBMaxConns           int32
 	RabbitMQURL          string
 	S3Endpoint           string
@@ -57,6 +60,7 @@ func Load() (Config, error) {
 		HTTPPort:        8080,
 		LogLevel:        LogLevelInfo,
 		ShutdownTimeout: 10 * time.Second,
+		SessionTTL:      defaultSessionTTL,
 		DBMaxConns:      defaultDBMaxConns,
 	}
 
@@ -87,12 +91,25 @@ func Load() (Config, error) {
 		cfg.ShutdownTimeout = timeout
 	}
 
+	if value := strings.TrimSpace(os.Getenv("SESSION_TTL")); value != "" {
+		ttl, err := time.ParseDuration(value)
+		if err != nil {
+			return Config{}, fmt.Errorf("SESSION_TTL must be a duration: %q", value)
+		}
+		cfg.SessionTTL = ttl
+	}
+
 	cfg.DatabaseURL = strings.TrimSpace(os.Getenv("DATABASE_URL"))
 	if cfg.DatabaseURL == "" {
 		if cfg.AppEnv == AppEnvProduction {
 			return Config{}, fmt.Errorf("DATABASE_URL is required when APP_ENV=production")
 		}
 		cfg.DatabaseURL = defaultDevelopmentDatabaseURL
+	}
+
+	cfg.MigrateDatabaseURL = strings.TrimSpace(os.Getenv("MIGRATE_DATABASE_URL"))
+	if cfg.MigrateDatabaseURL == "" {
+		cfg.MigrateDatabaseURL = cfg.DatabaseURL
 	}
 
 	if value := strings.TrimSpace(os.Getenv("DB_MAX_CONNS")); value != "" {
@@ -140,8 +157,16 @@ func (c Config) Validate() error {
 		return fmt.Errorf("SHUTDOWN_TIMEOUT must be greater than zero: %s", c.ShutdownTimeout)
 	}
 
+	if c.SessionTTL <= 0 {
+		return fmt.Errorf("SESSION_TTL must be greater than zero: %s", c.SessionTTL)
+	}
+
 	if c.DatabaseURL == "" {
 		return fmt.Errorf("DATABASE_URL is required")
+	}
+
+	if c.MigrateDatabaseURL == "" {
+		return fmt.Errorf("MIGRATE_DATABASE_URL is required")
 	}
 
 	if c.DBMaxConns < 1 {

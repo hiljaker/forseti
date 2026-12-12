@@ -14,7 +14,7 @@ Panduan menjalankan, memantau, dan memulihkan FORSETI di environment demo/dev.
 - Go 1.26+.
 - Node.js 20+ (dashboard).
 - `make`, `psql`, `curl`.
-- Port bebas: 8080 (API), 3000 (dashboard), 5432 (Postgres), 5672/15672 (RabbitMQ), 9000/9001 (MinIO), 4317/4318 (OTel), 9090 (Prometheus), 3001 (Grafana).
+- Port bebas: 8080 (API), 3000 (dashboard), 5432 (Postgres; pakai 5433 jika bentrok dengan Postgres native), 5672/15672 (RabbitMQ), 9000 (S3Mock), 4317/4318 (OTel), 9090 (Prometheus), 3001 (Grafana).
 
 ## 3. Environment variable
 
@@ -23,9 +23,13 @@ APP_ENV=development
 PORT=8080
 LOG_LEVEL=info
 SHUTDOWN_TIMEOUT=10s
+SESSION_TTL=24h
 
 DATABASE_URL=postgres://forseti:forseti@localhost:5432/forseti?sslmode=disable
 DB_MAX_CONNS=10
+
+# Opsional; kosong = DATABASE_URL. Isi direct URL Neon untuk migration.
+MIGRATE_DATABASE_URL=
 
 RABBITMQ_URL=amqp://forseti:forseti@localhost:5672/
 
@@ -48,11 +52,7 @@ RABBITMQ_DEFAULT_PASS=forseti
 RABBITMQ_PORT=5672
 RABBITMQ_MANAGEMENT_PORT=15672
 
-MINIO_ROOT_USER=forseti
-MINIO_ROOT_PASSWORD=forseti-secret
-MINIO_PORT=9000
-MINIO_CONSOLE_PORT=9001
-MINIO_BUCKET=forseti-raw
+S3_HOST_PORT=9000
 
 API_HOST_PORT=8080
 
@@ -67,7 +67,9 @@ OTEL_HTTP_PORT=4318
 TEST_DATABASE_URL=postgres://forseti:forseti@localhost:5432/forseti_test?sslmode=disable
 ```
 
-Config aplikasi membaca `APP_ENV`, `PORT`/`API_PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`, `DATABASE_URL`, `DB_MAX_CONNS`, `RABBITMQ_URL`, `S3_*`, dan `OTEL_EXPORTER_OTLP_*`. Variabel infra dipakai Docker Compose. Di luar `production`, `DATABASE_URL` kosong memakai DSN lokal default; di `production` variabel itu wajib. Jangan commit secret asli.
+Config aplikasi membaca `APP_ENV`, `PORT`/`API_PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`, `SESSION_TTL`, `DATABASE_URL`, `DB_MAX_CONNS`, `RABBITMQ_URL`, `S3_*`, dan `OTEL_EXPORTER_OTLP_*`. `cmd/migrate` memakai `MIGRATE_DATABASE_URL`, dengan fallback ke `DATABASE_URL`. Variabel infra dipakai Docker Compose. Di luar `production`, `DATABASE_URL` kosong memakai DSN lokal default; di `production` variabel itu wajib. Jangan commit secret asli.
+
+Object storage lokal memakai S3Mock, bukan MinIO: image MinIO sudah tidak dipublikasikan dan repo-nya diarsipkan. S3Mock membuat bucket dari `S3_BUCKET` saat start, menerima kredensial dummy, dan menyimpan data secara sementara. Untuk production tetap gunakan R2/S3.
 
 ## 4. Services
 
@@ -77,8 +79,7 @@ worker
 migrate             # one-shot, jalan sebelum api/worker
 postgres
 rabbitmq
-minio
-minio-init
+s3mock
 otel-collector
 prometheus
 grafana
@@ -120,6 +121,14 @@ Untuk rollback lebih dari satu langkah:
 go run ./cmd/migrate down 2
 ```
 
+`cmd/migrate` memakai `MIGRATE_DATABASE_URL` jika diisi. Kalau kosong, nilainya fallback ke `DATABASE_URL`.
+
+Untuk Neon, jalankan migration dengan direct connection:
+
+```bash
+MIGRATE_DATABASE_URL='postgres://...direct.../forseti?sslmode=require' make migrate-up
+```
+
 Migration ditanam ke binary lewat `migrations/embed.go`. Menambah migration baru berarti menambah pasangan `.up.sql` dan `.down.sql`, lalu menjalankan `make sqlc` jika schema berubah.
 
 Aturan:
@@ -130,18 +139,36 @@ Aturan:
 
 ## 7. Seed demo
 
-Seed belum tersedia; rencana di FST-13.
+```bash
+make migrate-up
+make seed-demo
+```
 
-Target data:
+Seed saat ini membuat identity demo:
 
-- 1 organization.
-- 2 provider accounts (Alpha/Beta).
-- 1 bank account.
-- Fee schedule dan reserve policy.
-- Expected payments.
-- Provider reports.
-- Bank statements.
-- Beberapa exception sengaja dibuat.
+- organization `nus` dan `acme`;
+- user `analyst@example.test`, `supervisor@example.test`, `admin@example.test` di masing-masing organization;
+- role Analyst/Supervisor/Admin untuk tiap user;
+- password default `forseti-demo`, override dengan `SEED_PASSWORD`.
+
+Email sama di dua organization dipakai untuk menguji login multi-org. Seed idempotent dan tidak menimpa password user yang sudah ada.
+
+Data domain lain (provider account, bank account, fee schedule, expected payment, report, bank statement, exception) menyusul di sprint terkait.
+
+### 7.1 Auth smoke test
+
+```bash
+curl -i -c /tmp/forseti.cookies \
+  -H 'Content-Type: application/json' \
+  -d '{"organization_slug":"nus","email":"analyst@example.test","password":"forseti-demo"}' \
+  localhost:8080/v1/auth/login
+
+curl -s -b /tmp/forseti.cookies localhost:8080/v1/me
+
+curl -i -b /tmp/forseti.cookies -X POST localhost:8080/v1/auth/logout
+```
+
+Cookie `forseti_session` bersifat `HttpOnly`, `SameSite=Lax`, dan `Secure` saat `APP_ENV=production`.
 
 ## 8. Health check
 
@@ -153,7 +180,10 @@ curl localhost:8080/readyz
 `readyz` memeriksa database, RabbitMQ, dan object storage. Respons sukses:
 
 ```json
-{"status":"ok","checks":{"database":"ok","queue":"ok","storage":"ok"}}
+{
+  "status": "ok",
+  "checks": { "database": "ok", "queue": "ok", "storage": "ok" }
+}
 ```
 
 Jika salah satu dependency gagal atau belum dikonfigurasi, status menjadi `503`. Nilai check bisa `ok`, `unavailable`, atau `not configured`.
@@ -235,7 +265,7 @@ Jika salah satu dependency gagal atau belum dikonfigurasi, status menjadi `503`.
 
 ### 9.10 Storage penuh
 
-1. Cek MinIO/volume.
+1. Cek log S3Mock dan volume data (jika dipersist).
 2. Cek retensi raw.
 3. Arsipkan/hapus sesuai policy.
 4. Jangan hapus data audit.
@@ -243,7 +273,7 @@ Jika salah satu dependency gagal atau belum dikonfigurasi, status menjadi `503`.
 ## 10. Backup dan restore
 
 - Backup Postgres harian (demo).
-- Backup MinIO/raw.
+- Backup object storage/raw (production: R2).
 - Test restore minimal sekali.
 - Simpan backup di luar container.
 
@@ -288,7 +318,7 @@ Grafana login default `admin` / `admin`.
 
 Prasyarat akun: Vercel, Render, Neon, CloudAMQP, Cloudflare, UptimeRobot, opsional Grafana Cloud.
 
-1. Buat Neon Postgres; simpan `DATABASE_URL` dengan `sslmode=require`.
+1. Buat Neon Postgres; simpan `DATABASE_URL` pooled dan `MIGRATE_DATABASE_URL` direct dengan `sslmode=require`.
 2. Buat CloudAMQP RabbitMQ; simpan `RABBITMQ_URL` (`amqps`).
 3. Buat bucket R2; aktifkan CORS untuk origin Vercel; simpan endpoint/key.
 4. Deploy Render web service:
@@ -344,7 +374,7 @@ Jangan simpan secret di repo atau client bundle.
 ## 13. Security
 
 - Ganti secret default.
-- Jangan expose Postgres/RabbitMQ/MinIO ke publik.
+- Jangan expose Postgres/RabbitMQ/S3Mock ke publik.
 - Aktifkan TLS jika di VPS.
 - Batasi akses dashboard.
 - Review audit.

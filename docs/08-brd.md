@@ -175,7 +175,7 @@ Laporan
 - Proyek solo, tujuan portofolio.
 - Tidak ada akses produksi ke provider/bank.
 - Data sintetis.
-- Stack kandidat: Go, PostgreSQL, RabbitMQ, MinIO, Docker Compose.
+- Stack kandidat: Go, PostgreSQL, RabbitMQ, object storage S3-compatible, Docker Compose.
 - UI dashboard sederhana, bukan fokus utama.
 - Implementasi menunggu konfirmasi owner.
 - Angka tarif/pajak adalah contoh simulasi.

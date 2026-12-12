@@ -12,11 +12,15 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/hiljaker/forseti/internal/accounts"
 	"github.com/hiljaker/forseti/internal/app"
+	"github.com/hiljaker/forseti/internal/auth"
+	"github.com/hiljaker/forseti/internal/organization"
 	"github.com/hiljaker/forseti/internal/platform/config"
 	"github.com/hiljaker/forseti/internal/platform/database"
 	"github.com/hiljaker/forseti/internal/platform/health"
 	"github.com/hiljaker/forseti/internal/platform/observability"
+	"github.com/hiljaker/forseti/internal/repository"
 )
 
 const tracingShutdownTimeout = 5 * time.Second
@@ -81,11 +85,17 @@ func run() error {
 		storageChecker,
 	}
 
+	repo := repository.New(pool)
+
 	addr := cfg.HTTPAddr()
 	server := app.NewAPI(addr, app.APIDependencies{
-		Logger:   logger,
-		Metrics:  observability.NewMetrics(),
-		Checkers: checkers,
+		Logger:              logger,
+		Metrics:             observability.NewMetrics(),
+		Checkers:            checkers,
+		Auth:                auth.NewService(repo, cfg.SessionTTL),
+		Accounts:            accounts.NewService(repo),
+		Organizations:       organization.NewService(repo),
+		SessionCookieSecure: cfg.AppEnv == config.AppEnvProduction,
 	})
 
 	serverErr := make(chan error, 1)

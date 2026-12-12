@@ -93,7 +93,19 @@ POST /v1/auth/login
 }
 ```
 
+Respons login:
+
+```json
+{
+  "user": {"id": "...", "email": "analyst@example.test", "name": "..."},
+  "organization": {"id": "...", "slug": "nus", "name": "..."},
+  "roles": ["analyst"]
+}
+```
+
 `organization_slug` wajib karena email unik per organisasi. Login tanpa slug hanya boleh jika deployment single-org.
+
+Cookie `forseti_session` berisi token random; database menyimpan SHA-256 hash. Logout merevoke session dan menghapus cookie.
 
 Production: browser memakai Vercel `/api/proxy` same-origin. Cookie `forseti_session` host-only, `HttpOnly`, `Secure`, `SameSite=Lax`; backend tidak set `Domain`. Direct cross-site API tidak direkomendasikan.
 

@@ -10,7 +10,10 @@ import (
 const (
 	CodeValidation       = "VALIDATION_ERROR"
 	CodeNotFound         = "NOT_FOUND"
+	CodeDuplicate        = "DUPLICATE"
 	CodeMethodNotAllowed = "METHOD_NOT_ALLOWED"
+	CodeUnauthorized     = "UNAUTHORIZED"
+	CodeForbidden        = "FORBIDDEN"
 	CodeInternal         = "INTERNAL_ERROR"
 )
 
@@ -53,6 +56,22 @@ func AbortValidation(c *gin.Context, fields []FieldError) {
 
 func AbortInternal(c *gin.Context) {
 	Abort(c, stdhttp.StatusInternalServerError, CodeInternal, "internal server error")
+}
+
+func AbortNotFound(c *gin.Context) {
+	Abort(c, stdhttp.StatusNotFound, CodeNotFound, "resource not found")
+}
+
+func AbortDuplicate(c *gin.Context) {
+	Abort(c, stdhttp.StatusConflict, CodeDuplicate, "resource already exists")
+}
+
+func AbortUnauthorized(c *gin.Context) {
+	Abort(c, stdhttp.StatusUnauthorized, CodeUnauthorized, "unauthorized")
+}
+
+func AbortForbidden(c *gin.Context) {
+	Abort(c, stdhttp.StatusForbidden, CodeForbidden, "forbidden")
 }
 
 func handleNoRoute(c *gin.Context) {

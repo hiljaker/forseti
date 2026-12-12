@@ -4,7 +4,7 @@ Payment reconciliation platform untuk proyek portofolio. Dokumentasi domain, req
 
 ## Status
 
-FST-28 selesai: structured JSON log, Prometheus metrics, OTel tracing, dan readiness DB/queue/storage. Sprint 1 selesai.
+Sprint 1 selesai: foundation, PostgreSQL/migration/sqlc, Docker Compose, CI, dan observability baseline. Sprint 2 (scope selesai): FST-32 seed identity, FST-30 login/session/logout/me, FST-35 RBAC middleware, FST-25 tenant scoping, FST-38 provider/bank account CRUD, dan FST-34 organization config. Permission matrix mengikuti [`docs/09-prd.md`](docs/09-prd.md#7-permission-matrix). Sprint 3 menyusul.
 
 ## Prasyarat
 
@@ -24,7 +24,7 @@ Atau jalankan service dari host:
 
 ```bash
 cp .env.example .env
-docker compose up -d postgres rabbitmq minio otel-collector
+docker compose up -d postgres rabbitmq s3mock otel-collector
 set -a; . ./.env; set +a
 make migrate-up
 go run ./cmd/api
@@ -56,14 +56,15 @@ make down
 | Postgres            |    `5432` |
 | RabbitMQ AMQP       |    `5672` |
 | RabbitMQ management |   `15672` |
-| MinIO API           |    `9000` |
-| MinIO console       |    `9001` |
+| S3Mock (S3 API)     |    `9000` |
 | OTel collector gRPC |    `4317` |
 | OTel collector HTTP |    `4318` |
 | Prometheus          |    `9090` |
 | Grafana             |    `3001` |
 
-`make up` membangun image API/worker/migrate, menjalankan migration, lalu menyalakan API dan worker setelah dependency sehat. Seed demo belum tersedia.
+`make up` membangun image API/worker/migrate, menjalankan migration, lalu menyalakan API dan worker setelah dependency sehat. Seed demo tersedia lewat `make seed-demo`.
+
+Object storage lokal memakai S3Mock (`adobe/s3mock`), karena image MinIO sudah tidak dipublikasikan lagi. S3Mock membuat bucket otomatis dan menerima kredensial dummy. Data lokal bersifat sementara dan hilang saat container dihapus.
 
 ## Database dan migration
 
@@ -74,6 +75,12 @@ make migrate-status   # versi dan status dirty
 ```
 
 Migration ada di [`migrations/`](migrations/) dan ditanam ke binary `cmd/migrate` lewat `embed`. Schema awal mencakup organizations, users, roles, user_roles, provider_accounts, dan bank_accounts.
+
+`cmd/migrate` memakai `MIGRATE_DATABASE_URL` jika diisi; kalau kosong, fallback ke `DATABASE_URL`. Untuk Neon, pakai direct connection untuk migration dan pooled connection untuk runtime:
+
+```bash
+MIGRATE_DATABASE_URL='postgres://...direct.../forseti?sslmode=require' make migrate-up
+```
 
 Query SQL ada di [`internal/repository/queries/`](internal/repository/queries/). Setelah mengubah query atau schema:
 
@@ -96,27 +103,56 @@ TEST_DATABASE_URL='postgres://forseti:forseti@localhost:5432/forseti_test?sslmod
 
 Tanpa `TEST_DATABASE_URL`, test integrasi di-skip.
 
+## Seed demo
+
+```bash
+make seed-demo
+```
+
+Seed membuat dua organisasi (`nus`, `acme`), masing-masing tiga user (`analyst@example.test`, `supervisor@example.test`, `admin@example.test`) dengan role Analyst/Supervisor/Admin. Email yang sama sengaja dipakai di kedua organisasi untuk menguji login multi-org.
+
+Password default `forseti-demo`; override dengan `SEED_PASSWORD`. Seed idempotent: organisasi/user yang sudah ada tidak dibuat ulang dan password user lama tidak ditimpa. Jalankan migration sebelum seed. `SEED_PASSWORD` hanya dibaca oleh `cmd/seed`.
+
+## Auth
+
+```bash
+curl -i -c /tmp/forseti.cookies \
+  -H 'Content-Type: application/json' \
+  -d '{"organization_slug":"nus","email":"analyst@example.test","password":"forseti-demo"}' \
+  localhost:8080/v1/auth/login
+
+curl -s -b /tmp/forseti.cookies localhost:8080/v1/me
+
+curl -i -b /tmp/forseti.cookies -X POST localhost:8080/v1/auth/logout
+```
+
+Session disimpan di database; cookie `forseti_session` hanya berisi token acak, `HttpOnly`, `SameSite=Lax`, dan `Secure` saat `APP_ENV=production`.
+
 ## Konfigurasi
 
-| Env                | Default                                                           | Nilai                               |
-| ------------------ | ----------------------------------------------------------------- | ----------------------------------- |
-| `APP_ENV`          | `development`                                                     | `development`, `test`, `production` |
-| `PORT`             | `8080`                                                            | 1–65535                             |
-| `API_PORT`         | —                                                                 | Fallback jika `PORT` kosong         |
-| `LOG_LEVEL`        | `info`                                                            | `debug`, `info`, `warn`, `error`    |
-| `SHUTDOWN_TIMEOUT` | `10s`                                                             | Duration > 0                        |
-| `DATABASE_URL`     | DSN lokal `forseti` di `localhost:5432`                           | Wajib diisi saat `APP_ENV=production` |
-| `DB_MAX_CONNS`     | `10`                                                              | Integer > 0                         |
-| `RABBITMQ_URL`     | —                                                                 | URL `amqp://` atau `amqps://`       |
-| `S3_ENDPOINT`      | —                                                                 | URL S3-compatible                   |
-| `S3_BUCKET`        | —                                                                 | Nama bucket                         |
-| `S3_REGION`        | —                                                                 | `us-east-1` untuk MinIO, `auto` untuk R2 |
-| `S3_ACCESS_KEY`    | —                                                                 | Access key                          |
-| `S3_SECRET_KEY`    | —                                                                 | Secret key                          |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | —                                                      | URL OTLP HTTP collector             |
-| `OTEL_EXPORTER_OTLP_HEADERS`  | —                                                      | Header OTLP, mis. Grafana Cloud     |
+| Env                           | Default                                 | Nilai                                     |
+| ----------------------------- | --------------------------------------- | ----------------------------------------- |
+| `APP_ENV`                     | `development`                           | `development`, `test`, `production`       |
+| `PORT`                        | `8080`                                  | 1–65535                                   |
+| `API_PORT`                    | —                                       | Fallback jika `PORT` kosong               |
+| `LOG_LEVEL`                   | `info`                                  | `debug`, `info`, `warn`, `error`          |
+| `SHUTDOWN_TIMEOUT`            | `10s`                                   | Duration > 0                              |
+| `SESSION_TTL`                 | `24h`                                   | Duration > 0                              |
+| `DATABASE_URL`                | DSN lokal `forseti` di `localhost:5432` | Wajib diisi saat `APP_ENV=production`     |
+| `MIGRATE_DATABASE_URL`        | fallback ke `DATABASE_URL`              | URL Postgres untuk `cmd/migrate`          |
+| `DB_MAX_CONNS`                | `10`                                    | Integer > 0                               |
+| `RABBITMQ_URL`                | —                                       | URL `amqp://` atau `amqps://`             |
+| `S3_ENDPOINT`                 | —                                       | URL S3-compatible                         |
+| `S3_BUCKET`                   | —                                       | Nama bucket                               |
+| `S3_REGION`                   | —                                       | `us-east-1` untuk S3Mock, `auto` untuk R2 |
+| `S3_ACCESS_KEY`               | —                                       | Access key                                |
+| `S3_SECRET_KEY`               | —                                       | Secret key                                |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | —                                       | URL OTLP HTTP collector                   |
+| `OTEL_EXPORTER_OTLP_HEADERS`  | —                                       | Header OTLP, mis. Grafana Cloud           |
 
 `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, dan `S3_SECRET_KEY` harus diisi bersama. Contoh ada di [`.env.example`](.env.example). File `.env` tidak dimuat otomatis; gunakan shell atau Compose.
+
+Jika port `5432` sudah dipakai PostgreSQL native, set `POSTGRES_PORT=5433` dan sesuaikan port di `DATABASE_URL`/`TEST_DATABASE_URL`. Port host Compose tidak mengubah port internal container, jadi API dan worker tetap memakai `postgres:5432`.
 
 ## Observability
 
@@ -127,11 +163,11 @@ Tanpa `TEST_DATABASE_URL`, test integrasi di-skip.
 
 Propagasi trace API → worker lewat queue ditambahkan saat consumer queue tersedia.
 
-| Tool       | URL                     | Catatan              |
-| ---------- | ----------------------- | -------------------- |
-| Prometheus | `http://localhost:9090` | Scrape API tiap 15s  |
-| Grafana    | `http://localhost:3001` | `admin` / `admin`    |
-| OTel       | `localhost:4318`        | OTLP HTTP            |
+| Tool       | URL                     | Catatan             |
+| ---------- | ----------------------- | ------------------- |
+| Prometheus | `http://localhost:9090` | Scrape API tiap 15s |
+| Grafana    | `http://localhost:3001` | `admin` / `admin`   |
+| OTel       | `localhost:4318`        | OTLP HTTP           |
 
 Cek trace di collector:
 
@@ -177,6 +213,7 @@ make ci
 make sqlc
 make migrate-up
 make migrate-status
+make seed-demo
 make run-api
 make run-worker
 make hooks
@@ -202,13 +239,16 @@ Setelah workflow pertama berjalan, aktifkan branch protection `main` dan jadikan
 cmd/api                    # HTTP API
 cmd/worker                 # background worker
 cmd/migrate                # migration up/down/status
+cmd/seed                   # demo identity seed
 internal/app               # wiring API/worker
 internal/domain            # shared domain primitives
 internal/platform/config   # env config dan validasi
 internal/platform/database # connection pool, migration, DB tracing
 internal/platform/health   # readiness checker DB/queue/storage
 internal/platform/observability # logger, metrics, tracing
+internal/platform/password # bcrypt hash/verify
 internal/repository        # repository dan query sqlc
+internal/seed              # demo identity seed
 internal/transport/http    # router, handler, error, request ID
 migrations/                # SQL migration + embed
 deploy/docker              # Dockerfile API/worker/migrate

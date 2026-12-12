@@ -35,36 +35,13 @@ services:
       retries: 10
     restart: unless-stopped
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
+  s3mock:
+    image: adobe/s3mock:5.2.3
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-forseti}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-forseti-secret}
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: ${S3_BUCKET:-forseti-raw}
     ports:
-      - "${MINIO_PORT:-9000}:9000"
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"
-    volumes:
-      - minio-data:/data
+      - "${S3_HOST_PORT:-9000}:9090"
     restart: unless-stopped
-
-  minio-init:
-    image: minio/mc:latest
-    depends_on:
-      - minio
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-forseti}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-forseti-secret}
-      MINIO_BUCKET: ${MINIO_BUCKET:-forseti-raw}
-    entrypoint: >
-      /bin/sh -c "
-      until mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD}; do
-        echo 'waiting for minio';
-        sleep 2;
-      done;
-      mc mb --ignore-existing local/$${MINIO_BUCKET};
-      "
-    restart: "no"
 
   migrate:
     build:
@@ -89,14 +66,15 @@ services:
       PORT: "8080"
       LOG_LEVEL: ${LOG_LEVEL:-info}
       SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-10s}
+      SESSION_TTL: ${SESSION_TTL:-24h}
       DATABASE_URL: postgres://${POSTGRES_USER:-forseti}:${POSTGRES_PASSWORD:-forseti}@postgres:5432/${POSTGRES_DB:-forseti}?sslmode=disable
       DB_MAX_CONNS: ${DB_MAX_CONNS:-10}
       RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-forseti}:${RABBITMQ_DEFAULT_PASS:-forseti}@rabbitmq:5672/
-      S3_ENDPOINT: http://minio:9000
-      S3_BUCKET: ${MINIO_BUCKET:-forseti-raw}
+      S3_ENDPOINT: http://s3mock:9090
+      S3_BUCKET: ${S3_BUCKET:-forseti-raw}
       S3_REGION: ${S3_REGION:-us-east-1}
-      S3_ACCESS_KEY: ${MINIO_ROOT_USER:-forseti}
-      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-forseti-secret}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-forseti}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-forseti-secret}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     ports:
       - "${API_HOST_PORT:-8080}:8080"
@@ -107,8 +85,8 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
-      minio-init:
-        condition: service_completed_successfully
+      s3mock:
+        condition: service_started
       otel-collector:
         condition: service_started
     healthcheck:
@@ -132,11 +110,11 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-forseti}:${POSTGRES_PASSWORD:-forseti}@postgres:5432/${POSTGRES_DB:-forseti}?sslmode=disable
       DB_MAX_CONNS: ${DB_MAX_CONNS:-10}
       RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:-forseti}:${RABBITMQ_DEFAULT_PASS:-forseti}@rabbitmq:5672/
-      S3_ENDPOINT: http://minio:9000
-      S3_BUCKET: ${MINIO_BUCKET:-forseti-raw}
+      S3_ENDPOINT: http://s3mock:9090
+      S3_BUCKET: ${S3_BUCKET:-forseti-raw}
       S3_REGION: ${S3_REGION:-us-east-1}
-      S3_ACCESS_KEY: ${MINIO_ROOT_USER:-forseti}
-      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-forseti-secret}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-forseti}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-forseti-secret}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     depends_on:
       postgres:
@@ -145,8 +123,8 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
-      minio-init:
-        condition: service_completed_successfully
+      s3mock:
+        condition: service_started
       otel-collector:
         condition: service_started
     init: true
@@ -195,6 +173,5 @@ services:
 volumes:
   postgres-data:
   rabbitmq-data:
-  minio-data:
   prometheus-data:
   grafana-data:

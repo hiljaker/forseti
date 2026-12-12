@@ -1,4 +1,4 @@
-.PHONY: build test test-integration vet fmt fmt-check lint ci run-api run-worker tidy hooks sqlc migrate-up migrate-down migrate-status up down logs ps compose-config docker-build
+.PHONY: build test test-integration vet fmt fmt-check lint ci run-api run-worker seed-demo tidy hooks sqlc migrate-up migrate-down migrate-status up down logs ps compose-config docker-build
 
 build:
 	go build ./...
@@ -32,6 +32,9 @@ run-api:
 
 run-worker:
 	go run ./cmd/worker
+
+seed-demo:
+	go run ./cmd/seed
 
 tidy:
 	go mod tidy

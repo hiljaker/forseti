@@ -3,18 +3,24 @@ package httpserver
 import (
 	"io"
 	"log/slog"
+	"net/http"
 
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 
+	"github.com/hiljaker/forseti/internal/authz"
 	"github.com/hiljaker/forseti/internal/platform/health"
 	"github.com/hiljaker/forseti/internal/platform/observability"
 )
 
 type RouterConfig struct {
-	Logger   *slog.Logger
-	Metrics  *observability.Metrics
-	Checkers []health.Checker
+	Logger              *slog.Logger
+	Metrics             *observability.Metrics
+	Checkers            []health.Checker
+	Auth                AuthService
+	Accounts            AccountService
+	Organizations       OrganizationService
+	SessionCookieSecure bool
 }
 
 // NewRouter menyiapkan router HTTP. Handler bisnis akan ditambahkan bertahap
@@ -47,6 +53,38 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 	router.GET("/healthz", handleHealth)
 	router.GET("/readyz", handleReady(cfg.Checkers, logger))
 	router.GET("/metrics", gin.WrapH(metrics.Handler()))
+
+	if cfg.Auth != nil {
+		v1 := router.Group("/v1")
+
+		authRoutes := v1.Group("/auth")
+		authRoutes.POST("/login", handleLogin(cfg.Auth, cfg.SessionCookieSecure, logger))
+		authRoutes.POST("/logout", handleLogout(cfg.Auth, cfg.SessionCookieSecure, logger))
+
+		protected := v1.Group("")
+		protected.Use(requireAuth(cfg.Auth, logger))
+		protect(protected, http.MethodGet, "/me", authz.PermissionProfileRead, handleMe, logger)
+
+		if cfg.Accounts != nil {
+			protect(protected, http.MethodGet, "/provider-accounts", authz.PermissionConfigRead, handleListProviderAccounts(cfg.Accounts, logger), logger)
+			protect(protected, http.MethodPost, "/provider-accounts", authz.PermissionConfigProviderWrite, handleCreateProviderAccount(cfg.Accounts, logger), logger)
+			protect(protected, http.MethodGet, "/provider-accounts/:id", authz.PermissionConfigRead, handleGetProviderAccount(cfg.Accounts, logger), logger)
+			protect(protected, http.MethodPatch, "/provider-accounts/:id", authz.PermissionConfigProviderWrite, handleUpdateProviderAccount(cfg.Accounts, logger), logger)
+
+			protect(protected, http.MethodGet, "/bank-accounts", authz.PermissionConfigRead, handleListBankAccounts(cfg.Accounts, logger), logger)
+			protect(protected, http.MethodPost, "/bank-accounts", authz.PermissionConfigBankWrite, handleCreateBankAccount(cfg.Accounts, logger), logger)
+			protect(protected, http.MethodGet, "/bank-accounts/:id", authz.PermissionConfigRead, handleGetBankAccount(cfg.Accounts, logger), logger)
+			protect(protected, http.MethodPatch, "/bank-accounts/:id", authz.PermissionConfigBankWrite, handleUpdateBankAccount(cfg.Accounts, logger), logger)
+		}
+
+		if cfg.Organizations != nil {
+			protect(protected, http.MethodGet, "/organization", authz.PermissionOrganizationRead, handleGetOrganization(cfg.Organizations, logger), logger)
+			protect(protected, http.MethodPatch, "/organization", authz.PermissionOrganizationWrite, handleUpdateOrganization(cfg.Organizations, logger), logger)
+			// List admin-only; organization.write dipakai sebagai capability admin.
+			protect(protected, http.MethodGet, "/organizations", authz.PermissionOrganizationWrite, handleListOrganizations(cfg.Organizations, logger), logger)
+			protect(protected, http.MethodPost, "/organizations", authz.PermissionOrganizationWrite, handleCreateOrganization(cfg.Organizations, logger), logger)
+		}
+	}
 
 	return router
 }

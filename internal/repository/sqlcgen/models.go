@@ -9,6 +9,21 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AuditEvent struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	ActorType      string
+	ActorID        pgtype.UUID
+	Action         string
+	EntityType     string
+	EntityID       uuid.UUID
+	Before         []byte
+	After          []byte
+	Reason         pgtype.Text
+	RequestID      pgtype.Text
+	CreatedAt      pgtype.Timestamptz
+}
+
 type BankAccount struct {
 	ID                  uuid.UUID
 	OrganizationID      uuid.UUID
@@ -39,6 +54,16 @@ type ProviderAccount struct {
 type Role struct {
 	ID   uuid.UUID
 	Name string
+}
+
+type Session struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	UserID         uuid.UUID
+	TokenHash      string
+	CreatedAt      pgtype.Timestamptz
+	ExpiresAt      pgtype.Timestamptz
+	RevokedAt      pgtype.Timestamptz
 }
 
 type User struct {

@@ -64,7 +64,7 @@ Prinsip:
 - Modular monolith + worker.
 - Go + Gin + pgx/sqlc + PostgreSQL.
 - RabbitMQ + transactional outbox.
-- MinIO untuk raw source.
+- Object storage S3-compatible (S3Mock lokal, Cloudflare R2 untuk production).
 - Next.js dashboard.
 - Docker Compose.
 - OpenTelemetry + Prometheus + Grafana.

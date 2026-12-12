@@ -42,12 +42,19 @@ const listRolesByUser = `-- name: ListRolesByUser :many
 SELECT roles.id, roles.name
 FROM roles
 JOIN user_roles ON user_roles.role_id = roles.id
+JOIN users ON users.id = user_roles.user_id
 WHERE user_roles.user_id = $1
+  AND users.organization_id = $2
 ORDER BY roles.name
 `
 
-func (q *Queries) ListRolesByUser(ctx context.Context, userID uuid.UUID) ([]Role, error) {
-	rows, err := q.db.Query(ctx, listRolesByUser, userID)
+type ListRolesByUserParams struct {
+	UserID         uuid.UUID
+	OrganizationID uuid.UUID
+}
+
+func (q *Queries) ListRolesByUser(ctx context.Context, arg ListRolesByUserParams) ([]Role, error) {
+	rows, err := q.db.Query(ctx, listRolesByUser, arg.UserID, arg.OrganizationID)
 	if err != nil {
 		return nil, err
 	}
