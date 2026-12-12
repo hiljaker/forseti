@@ -107,15 +107,15 @@ Unique: `slug`.
 
 ### sessions
 
-| Kolom           | Tipe        | Catatan                          |
-| --------------- | ----------- | -------------------------------- |
-| id              | UUID        | PK                               |
-| organization_id | UUID        | FK; tenant scope                 |
-| user_id         | UUID        | FK                               |
-| token_hash      | TEXT        | unique; hash token, bukan token  |
-| created_at      | TIMESTAMPTZ |                                  |
-| expires_at      | TIMESTAMPTZ |                                  |
-| revoked_at      | TIMESTAMPTZ | nullable; logout/revocation      |
+| Kolom           | Tipe        | Catatan                         |
+| --------------- | ----------- | ------------------------------- |
+| id              | UUID        | PK                              |
+| organization_id | UUID        | FK; tenant scope                |
+| user_id         | UUID        | FK                              |
+| token_hash      | TEXT        | unique; hash token, bukan token |
+| created_at      | TIMESTAMPTZ |                                 |
+| expires_at      | TIMESTAMPTZ |                                 |
+| revoked_at      | TIMESTAMPTZ | nullable; logout/revocation     |
 
 Session aktif adalah `revoked_at IS NULL AND expires_at > now()`. Cookie berisi token asli; database hanya menyimpan hash.
 
@@ -145,6 +145,8 @@ Unique: `(organization_id, provider_code, external_account_ref)`.
 | account_number_masked | TEXT    |                 |
 | currency              | CHAR(3) |                 |
 | status                | TEXT    | active/inactive |
+
+Unique: `(organization_id, bank_name, account_number_masked)`.
 
 ### fee_schedules
 
