@@ -15,6 +15,7 @@ type APIDependencies struct {
 	Metrics             *observability.Metrics
 	Checkers            []health.Checker
 	Auth                transport.AuthService
+	Accounts            transport.AccountService
 	SessionCookieSecure bool
 }
 
@@ -28,6 +29,7 @@ func NewAPI(addr string, deps APIDependencies) *http.Server {
 			Metrics:             deps.Metrics,
 			Checkers:            deps.Checkers,
 			Auth:                deps.Auth,
+			Accounts:            deps.Accounts,
 			SessionCookieSecure: deps.SessionCookieSecure,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,

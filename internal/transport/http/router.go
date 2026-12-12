@@ -18,6 +18,7 @@ type RouterConfig struct {
 	Metrics             *observability.Metrics
 	Checkers            []health.Checker
 	Auth                AuthService
+	Accounts            AccountService
 	SessionCookieSecure bool
 }
 
@@ -62,6 +63,18 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 		protected := v1.Group("")
 		protected.Use(requireAuth(cfg.Auth, logger))
 		protect(protected, http.MethodGet, "/me", authz.PermissionProfileRead, handleMe, logger)
+
+		if cfg.Accounts != nil {
+			protect(protected, http.MethodGet, "/provider-accounts", authz.PermissionConfigRead, handleListProviderAccounts(cfg.Accounts, logger), logger)
+			protect(protected, http.MethodPost, "/provider-accounts", authz.PermissionConfigProviderWrite, handleCreateProviderAccount(cfg.Accounts, logger), logger)
+			protect(protected, http.MethodGet, "/provider-accounts/:id", authz.PermissionConfigRead, handleGetProviderAccount(cfg.Accounts, logger), logger)
+			protect(protected, http.MethodPatch, "/provider-accounts/:id", authz.PermissionConfigProviderWrite, handleUpdateProviderAccount(cfg.Accounts, logger), logger)
+
+			protect(protected, http.MethodGet, "/bank-accounts", authz.PermissionConfigRead, handleListBankAccounts(cfg.Accounts, logger), logger)
+			protect(protected, http.MethodPost, "/bank-accounts", authz.PermissionConfigBankWrite, handleCreateBankAccount(cfg.Accounts, logger), logger)
+			protect(protected, http.MethodGet, "/bank-accounts/:id", authz.PermissionConfigRead, handleGetBankAccount(cfg.Accounts, logger), logger)
+			protect(protected, http.MethodPatch, "/bank-accounts/:id", authz.PermissionConfigBankWrite, handleUpdateBankAccount(cfg.Accounts, logger), logger)
+		}
 	}
 
 	return router

@@ -195,3 +195,84 @@ func (q *Queries) ListProviderAccounts(ctx context.Context, organizationID uuid.
 	}
 	return items, nil
 }
+
+const updateBankAccount = `-- name: UpdateBankAccount :one
+UPDATE bank_accounts
+SET bank_name = $3,
+    account_number_masked = $4,
+    currency = $5,
+    status = $6
+WHERE id = $1 AND organization_id = $2
+RETURNING id, organization_id, bank_name, account_number_masked, currency, status
+`
+
+type UpdateBankAccountParams struct {
+	ID                  uuid.UUID
+	OrganizationID      uuid.UUID
+	BankName            string
+	AccountNumberMasked string
+	Currency            string
+	Status              string
+}
+
+func (q *Queries) UpdateBankAccount(ctx context.Context, arg UpdateBankAccountParams) (BankAccount, error) {
+	row := q.db.QueryRow(ctx, updateBankAccount,
+		arg.ID,
+		arg.OrganizationID,
+		arg.BankName,
+		arg.AccountNumberMasked,
+		arg.Currency,
+		arg.Status,
+	)
+	var i BankAccount
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.BankName,
+		&i.AccountNumberMasked,
+		&i.Currency,
+		&i.Status,
+	)
+	return i, err
+}
+
+const updateProviderAccount = `-- name: UpdateProviderAccount :one
+UPDATE provider_accounts
+SET name = $3,
+    external_account_ref = $4,
+    config = $5,
+    status = $6
+WHERE id = $1 AND organization_id = $2
+RETURNING id, organization_id, provider_code, name, external_account_ref, config, status
+`
+
+type UpdateProviderAccountParams struct {
+	ID                 uuid.UUID
+	OrganizationID     uuid.UUID
+	Name               string
+	ExternalAccountRef string
+	Config             []byte
+	Status             string
+}
+
+func (q *Queries) UpdateProviderAccount(ctx context.Context, arg UpdateProviderAccountParams) (ProviderAccount, error) {
+	row := q.db.QueryRow(ctx, updateProviderAccount,
+		arg.ID,
+		arg.OrganizationID,
+		arg.Name,
+		arg.ExternalAccountRef,
+		arg.Config,
+		arg.Status,
+	)
+	var i ProviderAccount
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderCode,
+		&i.Name,
+		&i.ExternalAccountRef,
+		&i.Config,
+		&i.Status,
+	)
+	return i, err
+}

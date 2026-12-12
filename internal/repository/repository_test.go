@@ -60,6 +60,15 @@ func newTestRepository(t *testing.T) *repository.Repository {
 	return repository.New(testPool)
 }
 
+func testAuditInfo() repository.AuditInfo {
+	actorID := uuid.New()
+	return repository.AuditInfo{
+		ActorType: domain.AuditActorUser,
+		ActorID:   &actorID,
+		RequestID: "req-test",
+	}
+}
+
 func TestOrganizationCreateAndGet(t *testing.T) {
 	repo := newTestRepository(t)
 	ctx := context.Background()
@@ -216,7 +225,7 @@ func TestProviderAndBankAccounts(t *testing.T) {
 		Name:               "Alpha",
 		ExternalAccountRef: "ext-" + uuid.NewString(),
 		Config:             json.RawMessage(`{"endpoint":"https://alpha.example.test"}`),
-	})
+	}, testAuditInfo())
 	if err != nil {
 		t.Fatalf("CreateProviderAccount() error = %v", err)
 	}
@@ -229,7 +238,7 @@ func TestProviderAndBankAccounts(t *testing.T) {
 		BankName:            "Bank Demo",
 		AccountNumberMasked: "****1234",
 		Currency:            "IDR",
-	})
+	}, testAuditInfo())
 	if err != nil {
 		t.Fatalf("CreateBankAccount() error = %v", err)
 	}
@@ -281,6 +290,194 @@ func TestProviderAndBankAccounts(t *testing.T) {
 	}
 	if len(otherBanks) != 0 {
 		t.Errorf("other org banks = %v, want empty", otherBanks)
+	}
+}
+
+func TestAccountDuplicate(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{
+		Name: "PT Duplicate",
+		Slug: "org-" + uuid.NewString(),
+	})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	tenant, err := repository.NewTenant(org.ID)
+	if err != nil {
+		t.Fatalf("NewTenant() error = %v", err)
+	}
+
+	providerParams := repository.CreateProviderAccountParams{
+		Tenant:             tenant,
+		ProviderCode:       "alpha",
+		Name:               "Alpha",
+		ExternalAccountRef: "ext-" + uuid.NewString(),
+	}
+	if _, err := repo.CreateProviderAccount(ctx, providerParams, testAuditInfo()); err != nil {
+		t.Fatalf("CreateProviderAccount() error = %v", err)
+	}
+	if _, err := repo.CreateProviderAccount(ctx, providerParams, testAuditInfo()); !errors.Is(err, repository.ErrConflict) {
+		t.Errorf("CreateProviderAccount(duplicate) error = %v, want ErrConflict", err)
+	}
+
+	bankParams := repository.CreateBankAccountParams{
+		Tenant:              tenant,
+		BankName:            "Bank Demo",
+		AccountNumberMasked: "****9999",
+		Currency:            "IDR",
+	}
+	if _, err := repo.CreateBankAccount(ctx, bankParams, testAuditInfo()); err != nil {
+		t.Fatalf("CreateBankAccount() error = %v", err)
+	}
+	if _, err := repo.CreateBankAccount(ctx, bankParams, testAuditInfo()); !errors.Is(err, repository.ErrConflict) {
+		t.Errorf("CreateBankAccount(duplicate) error = %v, want ErrConflict", err)
+	}
+}
+
+func TestProviderAccountUpdateAndAudit(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{
+		Name: "PT Audit",
+		Slug: "org-" + uuid.NewString(),
+	})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	tenant, err := repository.NewTenant(org.ID)
+	if err != nil {
+		t.Fatalf("NewTenant() error = %v", err)
+	}
+	audit := testAuditInfo()
+
+	created, err := repo.CreateProviderAccount(ctx, repository.CreateProviderAccountParams{
+		Tenant:             tenant,
+		ProviderCode:       "alpha",
+		Name:               "Alpha",
+		ExternalAccountRef: "ext-" + uuid.NewString(),
+		Config:             json.RawMessage(`{"endpoint":"https://alpha.example.test"}`),
+	}, audit)
+	if err != nil {
+		t.Fatalf("CreateProviderAccount() error = %v", err)
+	}
+
+	events, err := repo.ListAuditEventsByEntity(ctx, tenant, "provider_account", created.ID)
+	if err != nil {
+		t.Fatalf("ListAuditEventsByEntity() error = %v", err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("audit events = %d, want 1", len(events))
+	}
+	if events[0].Action != "provider_account.create" {
+		t.Errorf("action = %q, want provider_account.create", events[0].Action)
+	}
+	if events[0].ActorType != domain.AuditActorUser || events[0].ActorID == nil || *events[0].ActorID != *audit.ActorID {
+		t.Errorf("actor = %+v, want user %s", events[0], *audit.ActorID)
+	}
+	if events[0].RequestID != audit.RequestID {
+		t.Errorf("request_id = %q, want %q", events[0].RequestID, audit.RequestID)
+	}
+	if len(events[0].Before) != 0 {
+		t.Errorf("before = %s, want empty", events[0].Before)
+	}
+	if !json.Valid(events[0].After) {
+		t.Errorf("after is not valid JSON: %s", events[0].After)
+	}
+
+	updated, err := repo.UpdateProviderAccount(ctx, repository.UpdateProviderAccountParams{
+		Tenant:             tenant,
+		ID:                 created.ID,
+		Name:               "Alpha Updated",
+		ExternalAccountRef: created.ExternalAccountRef,
+		Config:             json.RawMessage(`{"endpoint":"https://new.example.test"}`),
+		Status:             domain.ProviderAccountStatusInactive,
+	}, audit)
+	if err != nil {
+		t.Fatalf("UpdateProviderAccount() error = %v", err)
+	}
+	if updated.Name != "Alpha Updated" || updated.Status != domain.ProviderAccountStatusInactive {
+		t.Errorf("updated = %+v, want name/status changed", updated)
+	}
+
+	events, err = repo.ListAuditEventsByEntity(ctx, tenant, "provider_account", created.ID)
+	if err != nil {
+		t.Fatalf("ListAuditEventsByEntity() error = %v", err)
+	}
+	if len(events) != 2 {
+		t.Fatalf("audit events = %d, want 2", len(events))
+	}
+
+	var updateEvent domain.AuditEvent
+	for _, event := range events {
+		if event.Action == "provider_account.update" {
+			updateEvent = event
+		}
+	}
+	if updateEvent.ID == uuid.Nil {
+		t.Fatal("update audit event not found")
+	}
+	if !json.Valid(updateEvent.Before) || !json.Valid(updateEvent.After) {
+		t.Fatalf("update audit payload invalid: before=%s after=%s", updateEvent.Before, updateEvent.After)
+	}
+	if !strings.Contains(string(updateEvent.Before), "Alpha") || !strings.Contains(string(updateEvent.After), "Alpha Updated") {
+		t.Errorf("audit before/after = %s / %s", updateEvent.Before, updateEvent.After)
+	}
+}
+
+func TestBankAccountUpdateAndAudit(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{
+		Name: "PT Bank Audit",
+		Slug: "org-" + uuid.NewString(),
+	})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	tenant, err := repository.NewTenant(org.ID)
+	if err != nil {
+		t.Fatalf("NewTenant() error = %v", err)
+	}
+	audit := testAuditInfo()
+
+	created, err := repo.CreateBankAccount(ctx, repository.CreateBankAccountParams{
+		Tenant:              tenant,
+		BankName:            "Bank Demo",
+		AccountNumberMasked: "****8888",
+		Currency:            "IDR",
+	}, audit)
+	if err != nil {
+		t.Fatalf("CreateBankAccount() error = %v", err)
+	}
+
+	updated, err := repo.UpdateBankAccount(ctx, repository.UpdateBankAccountParams{
+		Tenant:              tenant,
+		ID:                  created.ID,
+		BankName:            "Bank Updated",
+		AccountNumberMasked: created.AccountNumberMasked,
+		Currency:            "USD",
+		Status:              domain.BankAccountStatusInactive,
+	}, audit)
+	if err != nil {
+		t.Fatalf("UpdateBankAccount() error = %v", err)
+	}
+	if updated.BankName != "Bank Updated" || updated.Currency != "USD" || updated.Status != domain.BankAccountStatusInactive {
+		t.Errorf("updated = %+v, want bank/currency/status changed", updated)
+	}
+
+	events, err := repo.ListAuditEventsByEntity(ctx, tenant, "bank_account", created.ID)
+	if err != nil {
+		t.Fatalf("ListAuditEventsByEntity() error = %v", err)
+	}
+	if len(events) != 2 {
+		t.Fatalf("audit events = %d, want 2", len(events))
+	}
+	if events[0].Action != "bank_account.create" || events[1].Action != "bank_account.update" {
+		t.Errorf("actions = %q, %q", events[0].Action, events[1].Action)
 	}
 }
 
@@ -355,7 +552,7 @@ func TestTenantIsolation(t *testing.T) {
 		ProviderCode:       "alpha",
 		Name:               "Alpha A",
 		ExternalAccountRef: "ext-" + uuid.NewString(),
-	})
+	}, testAuditInfo())
 	if err != nil {
 		t.Fatalf("CreateProviderAccount(A) error = %v", err)
 	}
@@ -364,7 +561,7 @@ func TestTenantIsolation(t *testing.T) {
 		BankName:            "Bank A",
 		AccountNumberMasked: "****1111",
 		Currency:            "IDR",
-	})
+	}, testAuditInfo())
 	if err != nil {
 		t.Fatalf("CreateBankAccount(A) error = %v", err)
 	}
@@ -374,6 +571,27 @@ func TestTenantIsolation(t *testing.T) {
 	}
 	if _, err := repo.GetBankAccount(ctx, tenantB, bankA.ID); !errors.Is(err, repository.ErrNotFound) {
 		t.Errorf("GetBankAccount(cross-org) error = %v, want ErrNotFound", err)
+	}
+
+	if _, err := repo.UpdateProviderAccount(ctx, repository.UpdateProviderAccountParams{
+		Tenant:             tenantB,
+		ID:                 providerA.ID,
+		Name:               providerA.Name,
+		ExternalAccountRef: providerA.ExternalAccountRef,
+		Config:             providerA.Config,
+		Status:             providerA.Status,
+	}, testAuditInfo()); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("UpdateProviderAccount(cross-org) error = %v, want ErrNotFound", err)
+	}
+	if _, err := repo.UpdateBankAccount(ctx, repository.UpdateBankAccountParams{
+		Tenant:              tenantB,
+		ID:                  bankA.ID,
+		BankName:            bankA.BankName,
+		AccountNumberMasked: bankA.AccountNumberMasked,
+		Currency:            bankA.Currency,
+		Status:              bankA.Status,
+	}, testAuditInfo()); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("UpdateBankAccount(cross-org) error = %v, want ErrNotFound", err)
 	}
 
 	providersB, err := repo.ListProviderAccounts(ctx, tenantB)
