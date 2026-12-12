@@ -14,7 +14,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/hiljaker/forseti/internal/accounts"
 	"github.com/hiljaker/forseti/internal/app"
+	"github.com/hiljaker/forseti/internal/audit"
 	"github.com/hiljaker/forseti/internal/auth"
+	"github.com/hiljaker/forseti/internal/configuration"
 	"github.com/hiljaker/forseti/internal/organization"
 	"github.com/hiljaker/forseti/internal/platform/config"
 	"github.com/hiljaker/forseti/internal/platform/database"
@@ -86,13 +88,17 @@ func run() error {
 	}
 
 	repo := repository.New(pool)
+	authService := auth.NewService(repo, cfg.SessionTTL)
 
 	addr := cfg.HTTPAddr()
 	server := app.NewAPI(addr, app.APIDependencies{
 		Logger:              logger,
 		Metrics:             observability.NewMetrics(),
 		Checkers:            checkers,
-		Auth:                auth.NewService(repo, cfg.SessionTTL),
+		Auth:                authService,
+		APIKeys:             authService,
+		Audit:               audit.NewService(repo),
+		Configuration:       configuration.NewService(repo),
 		Accounts:            accounts.NewService(repo),
 		Organizations:       organization.NewService(repo),
 		SessionCookieSecure: cfg.AppEnv == config.AppEnvProduction,

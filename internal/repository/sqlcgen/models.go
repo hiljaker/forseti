@@ -9,6 +9,33 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Allocation struct {
+	ID                    uuid.UUID
+	OrganizationID        uuid.UUID
+	ExpectedPaymentID     uuid.UUID
+	ProviderTransactionID uuid.UUID
+	MatchGroupID          pgtype.UUID
+	AmountMinor           int64
+	RuleID                pgtype.UUID
+	RuleVersion           pgtype.Int4
+	Evidence              []byte
+	ActorType             string
+	ActorID               pgtype.UUID
+	Status                string
+	CreatedAt             pgtype.Timestamptz
+}
+
+type ApiKey struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Name           string
+	KeyHash        string
+	Role           string
+	Status         string
+	CreatedAt      pgtype.Timestamptz
+	RevokedAt      pgtype.Timestamptz
+}
+
 type AuditEvent struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
@@ -33,12 +60,104 @@ type BankAccount struct {
 	Status              string
 }
 
+type ExpectedPayment struct {
+	ID                     uuid.UUID
+	OrganizationID         uuid.UUID
+	ProviderAccountID      uuid.UUID
+	MerchantOrderRef       pgtype.Text
+	MerchantInvoiceRef     pgtype.Text
+	MerchantExpectedRef    pgtype.Text
+	ExpectedAmountMinor    int64
+	Currency               string
+	Status                 string
+	ReconciliationStatus   string
+	AmountAllocatedMinor   int64
+	AmountUnallocatedMinor int64
+	DueAt                  pgtype.Timestamptz
+	Version                int32
+	CreatedAt              pgtype.Timestamptz
+}
+
+type ExpectedWindow struct {
+	ID                uuid.UUID
+	OrganizationID    uuid.UUID
+	ProviderAccountID uuid.UUID
+	PaymentMethod     string
+	Version           int32
+	WindowDays        int32
+	EffectiveFrom     pgtype.Date
+	EffectiveTo       pgtype.Date
+	Status            string
+	CreatedAt         pgtype.Timestamptz
+}
+
+type FeeSchedule struct {
+	ID                uuid.UUID
+	OrganizationID    uuid.UUID
+	ProviderAccountID uuid.UUID
+	Version           int32
+	Percentage        pgtype.Numeric
+	FixedFeeMinor     int64
+	VatRate           pgtype.Numeric
+	WithholdingRate   pgtype.Numeric
+	WithholdingBasis  string
+	EffectiveFrom     pgtype.Date
+	EffectiveTo       pgtype.Date
+	Status            string
+	CreatedAt         pgtype.Timestamptz
+}
+
+type MatchingRule struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Layer          string
+	Name           string
+	Priority       int32
+	Version        int32
+	Conditions     []byte
+	MatchType      string
+	ToleranceMinor int64
+	Status         string
+	CreatedAt      pgtype.Timestamptz
+}
+
+type Modification struct {
+	ID                     uuid.UUID
+	OrganizationID         uuid.UUID
+	ProviderAccountID      uuid.UUID
+	ProviderTransactionID  uuid.UUID
+	ProviderModificationID string
+	Type                   string
+	AmountMinor            int64
+	Currency               string
+	Status                 string
+	OccurredAt             pgtype.Timestamptz
+	OriginalReference      pgtype.Text
+	RawSourceID            pgtype.UUID
+	CreatedAt              pgtype.Timestamptz
+}
+
 type Organization struct {
 	ID        uuid.UUID
 	Name      string
 	Slug      string
 	Status    string
 	CreatedAt pgtype.Timestamptz
+}
+
+type PaymentAttempt struct {
+	ID                   uuid.UUID
+	OrganizationID       uuid.UUID
+	ExpectedPaymentID    uuid.UUID
+	AttemptRef           string
+	ProviderIntentRef    pgtype.Text
+	PaymentMethod        string
+	RequestedAmountMinor int64
+	Currency             string
+	Status               string
+	RetryOfAttemptID     pgtype.UUID
+	CreatedAt            pgtype.Timestamptz
+	CompletedAt          pgtype.Timestamptz
 }
 
 type ProviderAccount struct {
@@ -49,6 +168,62 @@ type ProviderAccount struct {
 	ExternalAccountRef string
 	Config             []byte
 	Status             string
+}
+
+type ProviderEvent struct {
+	ID                    uuid.UUID
+	OrganizationID        uuid.UUID
+	ProviderAccountID     uuid.UUID
+	ProviderEventID       pgtype.Text
+	EventType             string
+	ProviderTransactionID pgtype.UUID
+	Payload               []byte
+	SignatureValid        bool
+	OccurredAt            pgtype.Timestamptz
+	ReceivedAt            pgtype.Timestamptz
+	ProcessedAt           pgtype.Timestamptz
+	ProcessingStatus      string
+	DeliveryCount         int32
+	DedupKey              string
+}
+
+type ProviderTransaction struct {
+	ID                          uuid.UUID
+	OrganizationID              uuid.UUID
+	ProviderAccountID           uuid.UUID
+	PaymentAttemptID            pgtype.UUID
+	ProviderTransactionID       string
+	Type                        string
+	AmountMinor                 int64
+	Currency                    string
+	StatusRaw                   string
+	AuthorizationStatus         string
+	CaptureStatus               string
+	SettlementStatus            string
+	ReconciliationStatus        string
+	OccurredAt                  pgtype.Timestamptz
+	SettledAt                   pgtype.Timestamptz
+	ParentProviderTransactionID pgtype.Text
+	RawSourceID                 pgtype.UUID
+	Version                     int32
+	CreatedAt                   pgtype.Timestamptz
+}
+
+type ReservePolicy struct {
+	ID                   uuid.UUID
+	OrganizationID       uuid.UUID
+	ProviderAccountID    uuid.UUID
+	Version              int32
+	Basis                string
+	Rate                 pgtype.Numeric
+	ReleaseDelayDays     int32
+	ReleaseFrequency     string
+	MinimumBalanceMinor  int64
+	AllowedNegativeMinor int64
+	EarlyReleaseOnRefund bool
+	EffectiveFrom        pgtype.Date
+	Status               string
+	CreatedAt            pgtype.Timestamptz
 }
 
 type Role struct {

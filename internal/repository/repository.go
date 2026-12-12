@@ -72,6 +72,8 @@ func mapError(err error) error {
 			return fmt.Errorf("%w: %s", ErrConflict, pgErr.ConstraintName)
 		case "23503":
 			return fmt.Errorf("%w: %s", ErrInvalidReference, pgErr.ConstraintName)
+		case "23P01":
+			return fmt.Errorf("%w: %s", ErrConflict, pgErr.ConstraintName)
 		}
 	}
 

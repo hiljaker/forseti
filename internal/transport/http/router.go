@@ -18,6 +18,9 @@ type RouterConfig struct {
 	Metrics             *observability.Metrics
 	Checkers            []health.Checker
 	Auth                AuthService
+	APIKeys             APIKeyService
+	Audit               AuditService
+	Configuration       ConfigurationService
 	Accounts            AccountService
 	Organizations       OrganizationService
 	SessionCookieSecure bool
@@ -62,8 +65,36 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 		authRoutes.POST("/logout", handleLogout(cfg.Auth, cfg.SessionCookieSecure, logger))
 
 		protected := v1.Group("")
-		protected.Use(requireAuth(cfg.Auth, logger))
+		protected.Use(requireAuth(cfg.Auth, cfg.APIKeys, logger))
 		protect(protected, http.MethodGet, "/me", authz.PermissionProfileRead, handleMe, logger)
+
+		if cfg.APIKeys != nil {
+			protect(protected, http.MethodGet, "/api-keys", authz.PermissionAPIKeyWrite, handleListAPIKeys(cfg.APIKeys, logger), logger)
+			protect(protected, http.MethodPost, "/api-keys", authz.PermissionAPIKeyWrite, handleCreateAPIKey(cfg.APIKeys, logger), logger)
+			protect(protected, http.MethodPost, "/api-keys/:id/revoke", authz.PermissionAPIKeyWrite, handleRevokeAPIKey(cfg.APIKeys, logger), logger)
+		}
+
+		if cfg.Audit != nil {
+			protect(protected, http.MethodGet, "/audit-events", authz.PermissionAuditRead, handleListAuditEvents(cfg.Audit, logger), logger)
+		}
+
+		if cfg.Configuration != nil {
+			protect(protected, http.MethodGet, "/provider-accounts/:id/fee-schedules", authz.PermissionConfigRead, handleListFeeSchedules(cfg.Configuration, logger), logger)
+			protect(protected, http.MethodPost, "/provider-accounts/:id/fee-schedules", authz.PermissionConfigProviderWrite, handleCreateFeeSchedule(cfg.Configuration, logger), logger)
+			protect(protected, http.MethodPatch, "/fee-schedules/:id", authz.PermissionConfigProviderWrite, handleUpdateFeeSchedule(cfg.Configuration, logger), logger)
+
+			protect(protected, http.MethodGet, "/provider-accounts/:id/reserve-policies", authz.PermissionConfigRead, handleListReservePolicies(cfg.Configuration, logger), logger)
+			protect(protected, http.MethodPost, "/provider-accounts/:id/reserve-policies", authz.PermissionConfigProviderWrite, handleCreateReservePolicy(cfg.Configuration, logger), logger)
+			protect(protected, http.MethodPatch, "/reserve-policies/:id", authz.PermissionConfigProviderWrite, handleUpdateReservePolicy(cfg.Configuration, logger), logger)
+
+			protect(protected, http.MethodGet, "/expected-windows", authz.PermissionConfigRead, handleListExpectedWindows(cfg.Configuration, logger), logger)
+			protect(protected, http.MethodPost, "/expected-windows", authz.PermissionConfigRuleWrite, handleCreateExpectedWindow(cfg.Configuration, logger), logger)
+			protect(protected, http.MethodPatch, "/expected-windows/:id", authz.PermissionConfigRuleWrite, handleUpdateExpectedWindow(cfg.Configuration, logger), logger)
+
+			protect(protected, http.MethodGet, "/rules", authz.PermissionConfigRead, handleListMatchingRules(cfg.Configuration, logger), logger)
+			protect(protected, http.MethodPost, "/rules", authz.PermissionConfigRuleWrite, handleCreateMatchingRule(cfg.Configuration, logger), logger)
+			protect(protected, http.MethodPatch, "/rules/:id", authz.PermissionConfigRuleWrite, handleUpdateMatchingRule(cfg.Configuration, logger), logger)
+		}
 
 		if cfg.Accounts != nil {
 			protect(protected, http.MethodGet, "/provider-accounts", authz.PermissionConfigRead, handleListProviderAccounts(cfg.Accounts, logger), logger)

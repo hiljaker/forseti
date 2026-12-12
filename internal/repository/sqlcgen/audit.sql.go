@@ -50,6 +50,80 @@ func (q *Queries) CreateAuditEvent(ctx context.Context, arg CreateAuditEventPara
 	return err
 }
 
+const listAuditEvents = `-- name: ListAuditEvents :many
+SELECT id, organization_id, actor_type, actor_id, action, entity_type, entity_id, before, after, reason, request_id, created_at FROM audit_events
+WHERE organization_id = $1
+  AND ($2::text IS NULL OR entity_type = $2::text)
+  AND ($3::uuid IS NULL OR entity_id = $3::uuid)
+  AND ($4::uuid IS NULL OR actor_id = $4::uuid)
+  AND ($5::text IS NULL OR action = $5::text)
+  AND ($6::timestamptz IS NULL OR created_at >= $6::timestamptz)
+  AND ($7::timestamptz IS NULL OR created_at <= $7::timestamptz)
+  AND (
+    $8::timestamptz IS NULL
+    OR (created_at, id) < ($8::timestamptz, $9::uuid)
+  )
+ORDER BY created_at DESC, id DESC
+LIMIT $10
+`
+
+type ListAuditEventsParams struct {
+	OrganizationID  uuid.UUID
+	EntityType      pgtype.Text
+	EntityID        pgtype.UUID
+	ActorID         pgtype.UUID
+	Action          pgtype.Text
+	FromTime        pgtype.Timestamptz
+	ToTime          pgtype.Timestamptz
+	BeforeCreatedAt pgtype.Timestamptz
+	BeforeID        pgtype.UUID
+	PageLimit       int32
+}
+
+func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) ([]AuditEvent, error) {
+	rows, err := q.db.Query(ctx, listAuditEvents,
+		arg.OrganizationID,
+		arg.EntityType,
+		arg.EntityID,
+		arg.ActorID,
+		arg.Action,
+		arg.FromTime,
+		arg.ToTime,
+		arg.BeforeCreatedAt,
+		arg.BeforeID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AuditEvent{}
+	for rows.Next() {
+		var i AuditEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.ActorType,
+			&i.ActorID,
+			&i.Action,
+			&i.EntityType,
+			&i.EntityID,
+			&i.Before,
+			&i.After,
+			&i.Reason,
+			&i.RequestID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAuditEventsByEntity = `-- name: ListAuditEventsByEntity :many
 SELECT id, organization_id, actor_type, actor_id, action, entity_type, entity_id, before, after, reason, request_id, created_at FROM audit_events
 WHERE organization_id = $1

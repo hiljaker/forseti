@@ -4,7 +4,7 @@ Payment reconciliation platform untuk proyek portofolio. Dokumentasi domain, req
 
 ## Status
 
-Sprint 1 selesai: foundation, PostgreSQL/migration/sqlc, Docker Compose, CI, dan observability baseline. Sprint 2 (scope selesai): FST-32 seed identity, FST-30 login/session/logout/me, FST-35 RBAC middleware, FST-25 tenant scoping, FST-38 provider/bank account CRUD, dan FST-34 organization config. Permission matrix mengikuti [`docs/09-prd.md`](docs/09-prd.md#7-permission-matrix). Sprint 3 menyusul.
+Sprint 1 selesai: foundation, PostgreSQL/migration/sqlc, Docker Compose, CI, dan observability baseline. Sprint 2 selesai: seed identity, login/session/logout/me, RBAC middleware, tenant scoping, provider/bank account CRUD, dan organization config. Sprint 3 selesai: API key dan audit read/immutable, fee schedule dan reserve policy versioned, expected window dan matching rule versioned, model identitas pembayaran, serta mapping status multi-axis. Permission matrix mengikuti [`docs/09-prd.md`](docs/09-prd.md#7-permission-matrix).
 
 ## Prasyarat
 
@@ -127,6 +127,19 @@ curl -i -b /tmp/forseti.cookies -X POST localhost:8080/v1/auth/logout
 ```
 
 Session disimpan di database; cookie `forseti_session` hanya berisi token acak, `HttpOnly`, `SameSite=Lax`, dan `Secure` saat `APP_ENV=production`.
+
+API client memakai API key yang dibuat admin. Plaintext key hanya muncul sekali:
+
+```bash
+curl -s -b /tmp/forseti.cookies \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Ingestion worker","role":"analyst"}' \
+  localhost:8080/v1/api-keys
+
+curl -s -H 'Authorization: Bearer fsk_...' localhost:8080/v1/me
+```
+
+Aksi API key tercatat di audit sebagai actor `system`. Audit event immutable dan bisa dibaca lewat `GET /v1/audit-events` dengan filter `entity_type`, `entity_id`, `actor_id`, `action`, `from`, `to`.
 
 ## Konfigurasi
 

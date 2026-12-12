@@ -11,6 +11,7 @@ const (
 	CodeValidation       = "VALIDATION_ERROR"
 	CodeNotFound         = "NOT_FOUND"
 	CodeDuplicate        = "DUPLICATE"
+	CodeStateConflict    = "STATE_CONFLICT"
 	CodeMethodNotAllowed = "METHOD_NOT_ALLOWED"
 	CodeUnauthorized     = "UNAUTHORIZED"
 	CodeForbidden        = "FORBIDDEN"
@@ -66,7 +67,12 @@ func AbortDuplicate(c *gin.Context) {
 	Abort(c, stdhttp.StatusConflict, CodeDuplicate, "resource already exists")
 }
 
+func AbortStateConflict(c *gin.Context, message string) {
+	Abort(c, stdhttp.StatusConflict, CodeStateConflict, message)
+}
+
 func AbortUnauthorized(c *gin.Context) {
+	c.Header("WWW-Authenticate", "Bearer")
 	Abort(c, stdhttp.StatusUnauthorized, CodeUnauthorized, "unauthorized")
 }
 

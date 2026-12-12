@@ -27,6 +27,7 @@ var allPermissions = []Permission{
 	PermissionConfigProviderWrite,
 	PermissionConfigBankWrite,
 	PermissionConfigUserWrite,
+	PermissionAPIKeyWrite,
 	PermissionAuditRead,
 	PermissionReportExport,
 }
@@ -68,6 +69,7 @@ func TestCanMatrix(t *testing.T) {
 			PermissionConfigProviderWrite,
 			PermissionConfigBankWrite,
 			PermissionConfigUserWrite,
+			PermissionAPIKeyWrite,
 			PermissionAuditRead,
 			PermissionReportExport,
 		},

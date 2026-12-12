@@ -296,10 +296,13 @@ func accountRequestContext(c *gin.Context) (repository.Tenant, accounts.AuditInf
 		return repository.Tenant{}, accounts.AuditInfo{}, false
 	}
 
-	actorID := principal.User.ID
+	actorType, actorID, ok := requestAuditActor(c)
+	if !ok {
+		return repository.Tenant{}, accounts.AuditInfo{}, false
+	}
 	return tenant, accounts.AuditInfo{
-		ActorType: domain.AuditActorUser,
-		ActorID:   &actorID,
+		ActorType: actorType,
+		ActorID:   actorID,
 		RequestID: RequestID(c),
 	}, true
 }

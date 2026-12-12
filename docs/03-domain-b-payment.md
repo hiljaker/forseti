@@ -407,7 +407,47 @@ pending → succeeded
 |  19 | Manual match                               | Evidence + actor + approval                 |
 |  20 | Rule version berubah                       | Hasil lama tetap, run baru pakai versi baru |
 
-## B.10 Keputusan
+## B.10 Mapping status provider sintetis
+
+Mapping v1 bersifat sintetis dan hanya menjadi kontrak adapter. Status mentah selalu disimpan di `provider_transactions.status_raw`; mapping menghasilkan patch per sumbu, bukan satu status tunggal.
+
+### Alpha
+
+| Raw status                   | Authorization     | Capture          | Settlement   |
+| ---------------------------- | ----------------- | ---------------- | ------------ |
+| `AUTHORISED`                 | authorized        | -                | -            |
+| `AUTHORISED_PENDING_CAPTURE` | authorized        | pending          | -            |
+| `AUTHORISATION_PENDING`      | pending           | -                | -            |
+| `REFUSED`                    | failed            | -                | -            |
+| `CANCELLED`                  | canceled          | -                | -            |
+| `EXPIRED`                    | expired           | -                | -            |
+| `CAPTURE_PENDING`            | -                 | pending          | -            |
+| `CAPTURED`                   | -                 | captured         | -            |
+| `CAPTURE_FAILED`             | -                 | failed           | -            |
+| `SETTLEMENT_PENDING`         | -                 | -                | pending      |
+| `SETTLED`                    | -                 | captured         | settled      |
+| `SETTLEMENT_REVERSED`        | -                 | -                | reversed     |
+| `REVERSED`                   | -                 | reversed         | reversed     |
+
+### Beta
+
+| Raw status          | Authorization | Capture  | Settlement |
+| ------------------- | ------------- | -------- | ---------- |
+| `PENDING`           | -             | pending  | -          |
+| `AUTHORIZED`        | authorized    | -        | -          |
+| `CAPTURE_PENDING`   | -             | pending  | -          |
+| `SUCCEEDED`         | -             | captured | -          |
+| `FAILED`            | -             | failed   | -          |
+| `EXPIRED`           | expired       | -        | -          |
+| `SETTLED`           | -             | captured | settled    |
+| `SETTLEMENT_REVERSED` | -           | -        | reversed   |
+| `REVERSED`          | -             | reversed | reversed   |
+
+`REFUNDED` dan `CHARGEBACK` tidak mengubah sumbu transaksi karena merupakan Modification. Status modification dipetakan terpisah: `pending`, `succeeded`, `failed`, `reversed`. Status yang tidak dikenal menghasilkan error; raw status tetap disimpan dan dapat dikarantina.
+
+Transisi yang tidak valid ditolak. Status lama tidak boleh menimpa status baru; reversal hanya boleh dari state yang sudah sesuai dan tidak mengembalikan state ke nilai sebelumnya.
+
+## B.11 Keputusan
 
 | Keputusan                                         | Status   | Keyakinan     |
 | ------------------------------------------------- | -------- | ------------- |
@@ -426,7 +466,7 @@ pending → succeeded
 | Matching rule dengan evidence                     | Accepted | Tinggi        |
 | Implementation waits for owner                    | Accepted | Tinggi        |
 
-## B.11 Open items
+## B.12 Open items
 
 - Exact matching tolerance final → Domain C.
 - Midtrans synthesis → adapter future.

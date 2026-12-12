@@ -28,6 +28,11 @@ type Store interface {
 	CreateSession(ctx context.Context, params repository.CreateSessionParams) (domain.Session, error)
 	GetSessionByTokenHash(ctx context.Context, tokenHash string) (domain.Session, error)
 	RevokeSession(ctx context.Context, tokenHash string) error
+
+	CreateAPIKey(ctx context.Context, params repository.CreateAPIKeyParams) (domain.APIKey, error)
+	ListAPIKeys(ctx context.Context, tenant repository.Tenant) ([]domain.APIKey, error)
+	GetAPIKeyByHash(ctx context.Context, keyHash string) (domain.APIKey, error)
+	RevokeAPIKey(ctx context.Context, params repository.RevokeAPIKeyParams) (domain.APIKey, error)
 }
 
 type Service struct {
@@ -57,6 +62,21 @@ type Principal struct {
 	User         domain.User
 	Organization domain.Organization
 	Roles        []domain.Role
+	APIKey       *domain.APIKey
+}
+
+// Actor mengembalikan identitas audit untuk principal. Session memakai user,
+// API key memakai system actor dengan id key.
+func (p Principal) Actor() (domain.AuditActorType, *uuid.UUID) {
+	if p.APIKey != nil {
+		keyID := p.APIKey.ID
+		return domain.AuditActorSystem, &keyID
+	}
+	if p.User.ID != uuid.Nil {
+		userID := p.User.ID
+		return domain.AuditActorUser, &userID
+	}
+	return domain.AuditActorSystem, nil
 }
 
 func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, error) {

@@ -96,14 +96,18 @@ Unique: `slug`.
 
 ### api_keys
 
-| Kolom           | Tipe        | Catatan        |
-| --------------- | ----------- | -------------- |
-| id              | UUID        | PK             |
-| organization_id | UUID        | FK             |
-| name            | TEXT        |                |
-| key_hash        | TEXT        | unique         |
-| status          | TEXT        | active/revoked |
-| created_at      | TIMESTAMPTZ |                |
+| Kolom           | Tipe        | Catatan                  |
+| --------------- | ----------- | ------------------------ |
+| id              | UUID        | PK                       |
+| organization_id | UUID        | FK                       |
+| name            | TEXT        |                          |
+| key_hash        | TEXT        | unique; hash SHA-256     |
+| role            | TEXT        | analyst/supervisor/admin |
+| status          | TEXT        | active/revoked           |
+| created_at      | TIMESTAMPTZ |                          |
+| revoked_at      | TIMESTAMPTZ | nullable                 |
+
+API key mewarisi permission role-nya. Plaintext key hanya dikembalikan sekali saat create; database menyimpan hash. Aksi API key tercatat di audit sebagai `actor_type = system` dengan `actor_id = api_keys.id`.
 
 ### sessions
 
@@ -164,8 +168,9 @@ Unique: `(organization_id, bank_name, account_number_masked)`.
 | effective_from      | DATE         |                     |
 | effective_to        | DATE         | nullable            |
 | status              | TEXT         | active/inactive     |
+| created_at          | TIMESTAMPTZ  |                     |
 
-Unique: `(provider_account_id, version)`.
+Unique: `(provider_account_id, version)`. Rentang `effective_from`/`effective_to` untuk versi active tidak boleh overlap. Versi baru otomatis menutup `effective_to` versi lama yang open-ended.
 
 ### reserve_policies
 
@@ -184,6 +189,9 @@ Unique: `(provider_account_id, version)`.
 | early_release_on_refund | BOOLEAN      |                                  |
 | effective_from          | DATE         |                                  |
 | status                  | TEXT         | active/inactive                  |
+| created_at              | TIMESTAMPTZ  |                                  |
+
+Partial unique: satu policy `active` per `provider_account_id`. Versi baru menonaktifkan versi lama. `effective_from` versi baru harus hari ini (GMT+7) karena tidak ada `effective_to`.
 
 ### expected_windows
 
@@ -198,9 +206,10 @@ Unique: `(provider_account_id, version)`.
 | effective_from      | DATE |                 |
 | effective_to        | DATE | nullable        |
 | status              | TEXT | active/inactive |
+| created_at          | TIMESTAMPTZ |                       |
 
 Unique: `(provider_account_id, payment_method, version)`.
-Partial unique: satu window `active` per `(provider_account_id, payment_method)`.
+Partial unique: satu window `active` per `(provider_account_id, payment_method)`. Versi baru menonaktifkan versi lama dan menutup `effective_to`-nya. `effective_from` versi baru harus hari ini (GMT+7).
 
 ### matching_rules
 
@@ -216,6 +225,9 @@ Partial unique: satu window `active` per `(provider_account_id, payment_method)`
 | match_type      | TEXT   | exact/group/candidate   |
 | tolerance_minor | BIGINT |                         |
 | status          | TEXT   | active/inactive         |
+| created_at      | TIMESTAMPTZ |                    |
+
+Unique: `(organization_id, layer, name, version)`. Partial unique: satu rule `active` per `(organization_id, layer, priority)`. Versi baru menonaktifkan versi lama dengan nama yang sama; perubahan conditions/priority/tolerance tidak retroaktif dan harus lewat versi baru.
 
 ## 5. Tabel pembayaran
 
@@ -405,6 +417,14 @@ Catatan: candidate tidak auto-match. Accept menghasilkan manual match yang mengi
 | provenance              | JSONB       |                              |
 | status                  | TEXT        | active/reversed              |
 | created_at              | TIMESTAMPTZ |                              |
+
+Catatan implementasi Sprint 3:
+
+- `provider_transactions.raw_source_id` dan `modifications.raw_source_id` nullable tanpa FK sampai tabel `raw_sources` dibuat di Sprint 4.
+- `allocations.match_group_id` nullable tanpa FK sampai `match_groups` dibuat di Sprint 6.
+- `allocations.rule_id` mereferensikan `matching_rules` lewat composite FK `(organization_id, rule_id)` agar rule lintas organisasi ditolak; `rule_version` disalin saat alokasi dibuat.
+- `provider_events` immutable pada identity dan payload. Trigger database hanya mengizinkan perubahan `delivery_count`, `processing_status`, dan `processed_at`.
+- Composite FK `(organization_id, id)` mencegah referensi lintas organisasi pada expected payment, attempt, transaction, dan config.
 
 ## 6. Tabel reserve dan settlement
 
