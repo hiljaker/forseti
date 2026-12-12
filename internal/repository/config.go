@@ -537,3 +537,430 @@ func reservePolicyAuditPayload(policy domain.ReservePolicy) reservePolicyAudit {
 		Status:               string(policy.Status),
 	}
 }
+
+type CreateExpectedWindowParams struct {
+	Tenant            Tenant
+	ProviderAccountID uuid.UUID
+	PaymentMethod     string
+	WindowDays        int
+	EffectiveFrom     time.Time
+	EffectiveTo       *time.Time
+	Audit             AuditInfo
+}
+
+type UpdateExpectedWindowMetadataParams struct {
+	Tenant      Tenant
+	ID          uuid.UUID
+	Status      domain.ConfigStatus
+	EffectiveTo *time.Time
+	Audit       AuditInfo
+}
+
+func (r *Repository) CreateExpectedWindow(ctx context.Context, params CreateExpectedWindowParams) (domain.ExpectedWindow, error) {
+	id, err := newID()
+	if err != nil {
+		return domain.ExpectedWindow{}, err
+	}
+
+	var window domain.ExpectedWindow
+	err = r.withTx(ctx, func(queries *sqlcgen.Queries) error {
+		if _, err := queries.LockProviderAccount(ctx, sqlcgen.LockProviderAccountParams{
+			OrganizationID: params.Tenant.OrganizationID(),
+			ID:             params.ProviderAccountID,
+		}); err != nil {
+			return mapError(err)
+		}
+
+		version, err := queries.NextExpectedWindowVersion(ctx, sqlcgen.NextExpectedWindowVersionParams{
+			OrganizationID:    params.Tenant.OrganizationID(),
+			ProviderAccountID: params.ProviderAccountID,
+			PaymentMethod:     params.PaymentMethod,
+		})
+		if err != nil {
+			return mapError(err)
+		}
+
+		if err := queries.DeactivateActiveExpectedWindows(ctx, sqlcgen.DeactivateActiveExpectedWindowsParams{
+			EffectiveFrom:     dateFromTime(params.EffectiveFrom),
+			OrganizationID:    params.Tenant.OrganizationID(),
+			ProviderAccountID: params.ProviderAccountID,
+			PaymentMethod:     params.PaymentMethod,
+		}); err != nil {
+			return mapError(err)
+		}
+
+		row, err := queries.CreateExpectedWindow(ctx, sqlcgen.CreateExpectedWindowParams{
+			ID:                id,
+			OrganizationID:    params.Tenant.OrganizationID(),
+			ProviderAccountID: params.ProviderAccountID,
+			PaymentMethod:     params.PaymentMethod,
+			Version:           version,
+			WindowDays:        int32(params.WindowDays),
+			EffectiveFrom:     dateFromTime(params.EffectiveFrom),
+			EffectiveTo:       nullableDate(params.EffectiveTo),
+			Status:            string(domain.ConfigStatusActive),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		window, err = expectedWindowFromRow(row)
+		if err != nil {
+			return err
+		}
+
+		after, err := json.Marshal(expectedWindowAuditPayload(window))
+		if err != nil {
+			return fmt.Errorf("marshal expected window audit: %w", err)
+		}
+		return r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+			Tenant:     params.Tenant,
+			Audit:      params.Audit,
+			Action:     auditActionExpectedWindowCreate,
+			EntityType: auditEntityExpectedWindow,
+			EntityID:   window.ID,
+			After:      after,
+		})
+	})
+	if err != nil {
+		return domain.ExpectedWindow{}, err
+	}
+	return window, nil
+}
+
+func (r *Repository) GetExpectedWindow(ctx context.Context, tenant Tenant, id uuid.UUID) (domain.ExpectedWindow, error) {
+	row, err := r.queries.GetExpectedWindow(ctx, sqlcgen.GetExpectedWindowParams{ID: id, OrganizationID: tenant.OrganizationID()})
+	if err != nil {
+		return domain.ExpectedWindow{}, mapError(err)
+	}
+	return expectedWindowFromRow(row)
+}
+
+func (r *Repository) ListExpectedWindows(ctx context.Context, params ListExpectedWindowsParams) ([]domain.ExpectedWindow, error) {
+	rows, err := r.queries.ListExpectedWindows(ctx, sqlcgen.ListExpectedWindowsParams{
+		OrganizationID:    params.Tenant.OrganizationID(),
+		ProviderAccountID: nullableUUID(params.ProviderAccountID),
+		PaymentMethod:     nullableText(params.PaymentMethod),
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+
+	windows := make([]domain.ExpectedWindow, 0, len(rows))
+	for _, row := range rows {
+		window, err := expectedWindowFromRow(row)
+		if err != nil {
+			return nil, err
+		}
+		windows = append(windows, window)
+	}
+	return windows, nil
+}
+
+func (r *Repository) UpdateExpectedWindowMetadata(ctx context.Context, params UpdateExpectedWindowMetadataParams) (domain.ExpectedWindow, error) {
+	var window domain.ExpectedWindow
+	err := r.withTx(ctx, func(queries *sqlcgen.Queries) error {
+		oldRow, err := queries.GetExpectedWindow(ctx, sqlcgen.GetExpectedWindowParams{
+			ID:             params.ID,
+			OrganizationID: params.Tenant.OrganizationID(),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		current, err := expectedWindowFromRow(oldRow)
+		if err != nil {
+			return err
+		}
+		before, err := json.Marshal(expectedWindowAuditPayload(current))
+		if err != nil {
+			return fmt.Errorf("marshal expected window audit before: %w", err)
+		}
+
+		row, err := queries.UpdateExpectedWindowMetadata(ctx, sqlcgen.UpdateExpectedWindowMetadataParams{
+			ID:             params.ID,
+			OrganizationID: params.Tenant.OrganizationID(),
+			Status:         string(params.Status),
+			EffectiveTo:    nullableDate(params.EffectiveTo),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		window, err = expectedWindowFromRow(row)
+		if err != nil {
+			return err
+		}
+
+		after, err := json.Marshal(expectedWindowAuditPayload(window))
+		if err != nil {
+			return fmt.Errorf("marshal expected window audit after: %w", err)
+		}
+		return r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+			Tenant:     params.Tenant,
+			Audit:      params.Audit,
+			Action:     auditActionExpectedWindowUpdate,
+			EntityType: auditEntityExpectedWindow,
+			EntityID:   window.ID,
+			Before:     before,
+			After:      after,
+		})
+	})
+	if err != nil {
+		return domain.ExpectedWindow{}, err
+	}
+	return window, nil
+}
+
+type ListExpectedWindowsParams struct {
+	Tenant            Tenant
+	ProviderAccountID *uuid.UUID
+	PaymentMethod     string
+}
+
+type CreateMatchingRuleParams struct {
+	Tenant         Tenant
+	Layer          domain.RuleLayer
+	Name           string
+	Priority       int
+	Conditions     json.RawMessage
+	MatchType      domain.MatchType
+	ToleranceMinor int64
+	Audit          AuditInfo
+}
+
+type UpdateMatchingRuleStatusParams struct {
+	Tenant Tenant
+	ID     uuid.UUID
+	Status domain.ConfigStatus
+	Audit  AuditInfo
+}
+
+type ListMatchingRulesParams struct {
+	Tenant Tenant
+	Layer  string
+}
+
+func (r *Repository) CreateMatchingRule(ctx context.Context, params CreateMatchingRuleParams) (domain.MatchingRule, error) {
+	id, err := newID()
+	if err != nil {
+		return domain.MatchingRule{}, err
+	}
+	conditions := params.Conditions
+	if len(conditions) == 0 {
+		conditions = json.RawMessage(`[]`)
+	}
+
+	var rule domain.MatchingRule
+	err = r.withTx(ctx, func(queries *sqlcgen.Queries) error {
+		if _, err := queries.LockOrganization(ctx, params.Tenant.OrganizationID()); err != nil {
+			return mapError(err)
+		}
+
+		version, err := queries.NextMatchingRuleVersion(ctx, sqlcgen.NextMatchingRuleVersionParams{
+			OrganizationID: params.Tenant.OrganizationID(),
+			Layer:          string(params.Layer),
+			Name:           params.Name,
+		})
+		if err != nil {
+			return mapError(err)
+		}
+
+		if err := queries.DeactivateActiveMatchingRule(ctx, sqlcgen.DeactivateActiveMatchingRuleParams{
+			OrganizationID: params.Tenant.OrganizationID(),
+			Layer:          string(params.Layer),
+			Name:           params.Name,
+		}); err != nil {
+			return mapError(err)
+		}
+
+		row, err := queries.CreateMatchingRule(ctx, sqlcgen.CreateMatchingRuleParams{
+			ID:             id,
+			OrganizationID: params.Tenant.OrganizationID(),
+			Layer:          string(params.Layer),
+			Name:           params.Name,
+			Priority:       int32(params.Priority),
+			Version:        version,
+			Conditions:     conditions,
+			MatchType:      string(params.MatchType),
+			ToleranceMinor: params.ToleranceMinor,
+			Status:         string(domain.ConfigStatusActive),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		rule = matchingRuleFromRow(row)
+
+		after, err := json.Marshal(matchingRuleAuditPayload(rule))
+		if err != nil {
+			return fmt.Errorf("marshal matching rule audit: %w", err)
+		}
+		return r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+			Tenant:     params.Tenant,
+			Audit:      params.Audit,
+			Action:     auditActionMatchingRuleCreate,
+			EntityType: auditEntityMatchingRule,
+			EntityID:   rule.ID,
+			After:      after,
+		})
+	})
+	if err != nil {
+		return domain.MatchingRule{}, err
+	}
+	return rule, nil
+}
+
+func (r *Repository) GetMatchingRule(ctx context.Context, tenant Tenant, id uuid.UUID) (domain.MatchingRule, error) {
+	row, err := r.queries.GetMatchingRule(ctx, sqlcgen.GetMatchingRuleParams{ID: id, OrganizationID: tenant.OrganizationID()})
+	if err != nil {
+		return domain.MatchingRule{}, mapError(err)
+	}
+	return matchingRuleFromRow(row), nil
+}
+
+func (r *Repository) ListMatchingRules(ctx context.Context, params ListMatchingRulesParams) ([]domain.MatchingRule, error) {
+	rows, err := r.queries.ListMatchingRules(ctx, sqlcgen.ListMatchingRulesParams{
+		OrganizationID: params.Tenant.OrganizationID(),
+		Layer:          nullableText(params.Layer),
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+
+	rules := make([]domain.MatchingRule, 0, len(rows))
+	for _, row := range rows {
+		rules = append(rules, matchingRuleFromRow(row))
+	}
+	return rules, nil
+}
+
+func (r *Repository) UpdateMatchingRuleStatus(ctx context.Context, params UpdateMatchingRuleStatusParams) (domain.MatchingRule, error) {
+	var rule domain.MatchingRule
+	err := r.withTx(ctx, func(queries *sqlcgen.Queries) error {
+		oldRow, err := queries.GetMatchingRule(ctx, sqlcgen.GetMatchingRuleParams{
+			ID:             params.ID,
+			OrganizationID: params.Tenant.OrganizationID(),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		before, err := json.Marshal(matchingRuleAuditPayload(matchingRuleFromRow(oldRow)))
+		if err != nil {
+			return fmt.Errorf("marshal matching rule audit before: %w", err)
+		}
+
+		row, err := queries.UpdateMatchingRuleStatus(ctx, sqlcgen.UpdateMatchingRuleStatusParams{
+			ID:             params.ID,
+			OrganizationID: params.Tenant.OrganizationID(),
+			Status:         string(params.Status),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		rule = matchingRuleFromRow(row)
+
+		after, err := json.Marshal(matchingRuleAuditPayload(rule))
+		if err != nil {
+			return fmt.Errorf("marshal matching rule audit after: %w", err)
+		}
+		return r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+			Tenant:     params.Tenant,
+			Audit:      params.Audit,
+			Action:     auditActionMatchingRuleUpdate,
+			EntityType: auditEntityMatchingRule,
+			EntityID:   rule.ID,
+			Before:     before,
+			After:      after,
+		})
+	})
+	if err != nil {
+		return domain.MatchingRule{}, err
+	}
+	return rule, nil
+}
+
+func expectedWindowFromRow(row sqlcgen.ExpectedWindow) (domain.ExpectedWindow, error) {
+	window := domain.ExpectedWindow{
+		ID:                row.ID,
+		OrganizationID:    row.OrganizationID,
+		ProviderAccountID: row.ProviderAccountID,
+		PaymentMethod:     row.PaymentMethod,
+		Version:           int(row.Version),
+		WindowDays:        int(row.WindowDays),
+		EffectiveFrom:     row.EffectiveFrom.Time.UTC(),
+		Status:            domain.ConfigStatus(row.Status),
+		CreatedAt:         row.CreatedAt.Time.UTC(),
+	}
+	if row.EffectiveTo.Valid {
+		effectiveTo := row.EffectiveTo.Time.UTC()
+		window.EffectiveTo = &effectiveTo
+	}
+	return window, nil
+}
+
+func matchingRuleFromRow(row sqlcgen.MatchingRule) domain.MatchingRule {
+	return domain.MatchingRule{
+		ID:             row.ID,
+		OrganizationID: row.OrganizationID,
+		Layer:          domain.RuleLayer(row.Layer),
+		Name:           row.Name,
+		Priority:       int(row.Priority),
+		Version:        int(row.Version),
+		Conditions:     json.RawMessage(row.Conditions),
+		MatchType:      domain.MatchType(row.MatchType),
+		ToleranceMinor: row.ToleranceMinor,
+		Status:         domain.ConfigStatus(row.Status),
+		CreatedAt:      row.CreatedAt.Time.UTC(),
+	}
+}
+
+type expectedWindowAudit struct {
+	ID                uuid.UUID `json:"id"`
+	ProviderAccountID uuid.UUID `json:"provider_account_id"`
+	PaymentMethod     string    `json:"payment_method"`
+	Version           int       `json:"version"`
+	WindowDays        int       `json:"window_days"`
+	EffectiveFrom     string    `json:"effective_from"`
+	EffectiveTo       *string   `json:"effective_to,omitempty"`
+	Status            string    `json:"status"`
+}
+
+func expectedWindowAuditPayload(window domain.ExpectedWindow) expectedWindowAudit {
+	payload := expectedWindowAudit{
+		ID:                window.ID,
+		ProviderAccountID: window.ProviderAccountID,
+		PaymentMethod:     window.PaymentMethod,
+		Version:           window.Version,
+		WindowDays:        window.WindowDays,
+		EffectiveFrom:     window.EffectiveFrom.Format("2006-01-02"),
+		Status:            string(window.Status),
+	}
+	if window.EffectiveTo != nil {
+		effectiveTo := window.EffectiveTo.Format("2006-01-02")
+		payload.EffectiveTo = &effectiveTo
+	}
+	return payload
+}
+
+type matchingRuleAudit struct {
+	ID             uuid.UUID       `json:"id"`
+	Layer          string          `json:"layer"`
+	Name           string          `json:"name"`
+	Priority       int             `json:"priority"`
+	Version        int             `json:"version"`
+	Conditions     json.RawMessage `json:"conditions"`
+	MatchType      string          `json:"match_type"`
+	ToleranceMinor int64           `json:"tolerance_minor"`
+	Status         string          `json:"status"`
+}
+
+func matchingRuleAuditPayload(rule domain.MatchingRule) matchingRuleAudit {
+	return matchingRuleAudit{
+		ID:             rule.ID,
+		Layer:          string(rule.Layer),
+		Name:           rule.Name,
+		Priority:       rule.Priority,
+		Version:        rule.Version,
+		Conditions:     rule.Conditions,
+		MatchType:      string(rule.MatchType),
+		ToleranceMinor: rule.ToleranceMinor,
+		Status:         string(rule.Status),
+	}
+}

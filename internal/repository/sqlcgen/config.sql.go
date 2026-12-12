@@ -33,6 +33,54 @@ func (q *Queries) CloseOpenFeeSchedules(ctx context.Context, arg CloseOpenFeeSch
 	return err
 }
 
+const createExpectedWindow = `-- name: CreateExpectedWindow :one
+INSERT INTO expected_windows (
+    id, organization_id, provider_account_id, payment_method, version,
+    window_days, effective_from, effective_to, status
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, organization_id, provider_account_id, payment_method, version, window_days, effective_from, effective_to, status, created_at
+`
+
+type CreateExpectedWindowParams struct {
+	ID                uuid.UUID
+	OrganizationID    uuid.UUID
+	ProviderAccountID uuid.UUID
+	PaymentMethod     string
+	Version           int32
+	WindowDays        int32
+	EffectiveFrom     pgtype.Date
+	EffectiveTo       pgtype.Date
+	Status            string
+}
+
+func (q *Queries) CreateExpectedWindow(ctx context.Context, arg CreateExpectedWindowParams) (ExpectedWindow, error) {
+	row := q.db.QueryRow(ctx, createExpectedWindow,
+		arg.ID,
+		arg.OrganizationID,
+		arg.ProviderAccountID,
+		arg.PaymentMethod,
+		arg.Version,
+		arg.WindowDays,
+		arg.EffectiveFrom,
+		arg.EffectiveTo,
+		arg.Status,
+	)
+	var i ExpectedWindow
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderAccountID,
+		&i.PaymentMethod,
+		&i.Version,
+		&i.WindowDays,
+		&i.EffectiveFrom,
+		&i.EffectiveTo,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const createFeeSchedule = `-- name: CreateFeeSchedule :one
 INSERT INTO fee_schedules (
     id, organization_id, provider_account_id, version, percentage, fixed_fee_minor,
@@ -84,6 +132,57 @@ func (q *Queries) CreateFeeSchedule(ctx context.Context, arg CreateFeeSchedulePa
 		&i.WithholdingBasis,
 		&i.EffectiveFrom,
 		&i.EffectiveTo,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const createMatchingRule = `-- name: CreateMatchingRule :one
+INSERT INTO matching_rules (
+    id, organization_id, layer, name, priority, version, conditions,
+    match_type, tolerance_minor, status
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING id, organization_id, layer, name, priority, version, conditions, match_type, tolerance_minor, status, created_at
+`
+
+type CreateMatchingRuleParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Layer          string
+	Name           string
+	Priority       int32
+	Version        int32
+	Conditions     []byte
+	MatchType      string
+	ToleranceMinor int64
+	Status         string
+}
+
+func (q *Queries) CreateMatchingRule(ctx context.Context, arg CreateMatchingRuleParams) (MatchingRule, error) {
+	row := q.db.QueryRow(ctx, createMatchingRule,
+		arg.ID,
+		arg.OrganizationID,
+		arg.Layer,
+		arg.Name,
+		arg.Priority,
+		arg.Version,
+		arg.Conditions,
+		arg.MatchType,
+		arg.ToleranceMinor,
+		arg.Status,
+	)
+	var i MatchingRule
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Layer,
+		&i.Name,
+		&i.Priority,
+		&i.Version,
+		&i.Conditions,
+		&i.MatchType,
+		&i.ToleranceMinor,
 		&i.Status,
 		&i.CreatedAt,
 	)
@@ -151,6 +250,50 @@ func (q *Queries) CreateReservePolicy(ctx context.Context, arg CreateReservePoli
 	return i, err
 }
 
+const deactivateActiveExpectedWindows = `-- name: DeactivateActiveExpectedWindows :exec
+UPDATE expected_windows
+SET status = 'inactive',
+    effective_to = GREATEST(effective_from, $1::date - 1)
+WHERE organization_id = $2
+  AND provider_account_id = $3
+  AND payment_method = $4
+  AND status = 'active'
+`
+
+type DeactivateActiveExpectedWindowsParams struct {
+	EffectiveFrom     pgtype.Date
+	OrganizationID    uuid.UUID
+	ProviderAccountID uuid.UUID
+	PaymentMethod     string
+}
+
+func (q *Queries) DeactivateActiveExpectedWindows(ctx context.Context, arg DeactivateActiveExpectedWindowsParams) error {
+	_, err := q.db.Exec(ctx, deactivateActiveExpectedWindows,
+		arg.EffectiveFrom,
+		arg.OrganizationID,
+		arg.ProviderAccountID,
+		arg.PaymentMethod,
+	)
+	return err
+}
+
+const deactivateActiveMatchingRule = `-- name: DeactivateActiveMatchingRule :exec
+UPDATE matching_rules
+SET status = 'inactive'
+WHERE organization_id = $1 AND layer = $2 AND name = $3 AND status = 'active'
+`
+
+type DeactivateActiveMatchingRuleParams struct {
+	OrganizationID uuid.UUID
+	Layer          string
+	Name           string
+}
+
+func (q *Queries) DeactivateActiveMatchingRule(ctx context.Context, arg DeactivateActiveMatchingRuleParams) error {
+	_, err := q.db.Exec(ctx, deactivateActiveMatchingRule, arg.OrganizationID, arg.Layer, arg.Name)
+	return err
+}
+
 const deactivateActiveReservePolicies = `-- name: DeactivateActiveReservePolicies :exec
 UPDATE reserve_policies
 SET status = 'inactive'
@@ -167,6 +310,33 @@ type DeactivateActiveReservePoliciesParams struct {
 func (q *Queries) DeactivateActiveReservePolicies(ctx context.Context, arg DeactivateActiveReservePoliciesParams) error {
 	_, err := q.db.Exec(ctx, deactivateActiveReservePolicies, arg.OrganizationID, arg.ProviderAccountID)
 	return err
+}
+
+const getExpectedWindow = `-- name: GetExpectedWindow :one
+SELECT id, organization_id, provider_account_id, payment_method, version, window_days, effective_from, effective_to, status, created_at FROM expected_windows WHERE id = $1 AND organization_id = $2
+`
+
+type GetExpectedWindowParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+}
+
+func (q *Queries) GetExpectedWindow(ctx context.Context, arg GetExpectedWindowParams) (ExpectedWindow, error) {
+	row := q.db.QueryRow(ctx, getExpectedWindow, arg.ID, arg.OrganizationID)
+	var i ExpectedWindow
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderAccountID,
+		&i.PaymentMethod,
+		&i.Version,
+		&i.WindowDays,
+		&i.EffectiveFrom,
+		&i.EffectiveTo,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const getFeeSchedule = `-- name: GetFeeSchedule :one
@@ -193,6 +363,34 @@ func (q *Queries) GetFeeSchedule(ctx context.Context, arg GetFeeScheduleParams) 
 		&i.WithholdingBasis,
 		&i.EffectiveFrom,
 		&i.EffectiveTo,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getMatchingRule = `-- name: GetMatchingRule :one
+SELECT id, organization_id, layer, name, priority, version, conditions, match_type, tolerance_minor, status, created_at FROM matching_rules WHERE id = $1 AND organization_id = $2
+`
+
+type GetMatchingRuleParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+}
+
+func (q *Queries) GetMatchingRule(ctx context.Context, arg GetMatchingRuleParams) (MatchingRule, error) {
+	row := q.db.QueryRow(ctx, getMatchingRule, arg.ID, arg.OrganizationID)
+	var i MatchingRule
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Layer,
+		&i.Name,
+		&i.Priority,
+		&i.Version,
+		&i.Conditions,
+		&i.MatchType,
+		&i.ToleranceMinor,
 		&i.Status,
 		&i.CreatedAt,
 	)
@@ -230,6 +428,51 @@ func (q *Queries) GetReservePolicy(ctx context.Context, arg GetReservePolicyPara
 	return i, err
 }
 
+const listExpectedWindows = `-- name: ListExpectedWindows :many
+SELECT id, organization_id, provider_account_id, payment_method, version, window_days, effective_from, effective_to, status, created_at FROM expected_windows
+WHERE organization_id = $1
+  AND ($2::uuid IS NULL OR provider_account_id = $2::uuid)
+  AND ($3::text IS NULL OR payment_method = $3::text)
+ORDER BY created_at DESC, id DESC
+`
+
+type ListExpectedWindowsParams struct {
+	OrganizationID    uuid.UUID
+	ProviderAccountID pgtype.UUID
+	PaymentMethod     pgtype.Text
+}
+
+func (q *Queries) ListExpectedWindows(ctx context.Context, arg ListExpectedWindowsParams) ([]ExpectedWindow, error) {
+	rows, err := q.db.Query(ctx, listExpectedWindows, arg.OrganizationID, arg.ProviderAccountID, arg.PaymentMethod)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ExpectedWindow{}
+	for rows.Next() {
+		var i ExpectedWindow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.ProviderAccountID,
+			&i.PaymentMethod,
+			&i.Version,
+			&i.WindowDays,
+			&i.EffectiveFrom,
+			&i.EffectiveTo,
+			&i.Status,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFeeSchedulesByProvider = `-- name: ListFeeSchedulesByProvider :many
 SELECT id, organization_id, provider_account_id, version, percentage, fixed_fee_minor, vat_rate, withholding_rate, withholding_basis, effective_from, effective_to, status, created_at FROM fee_schedules
 WHERE organization_id = $1 AND provider_account_id = $2
@@ -262,6 +505,50 @@ func (q *Queries) ListFeeSchedulesByProvider(ctx context.Context, arg ListFeeSch
 			&i.WithholdingBasis,
 			&i.EffectiveFrom,
 			&i.EffectiveTo,
+			&i.Status,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMatchingRules = `-- name: ListMatchingRules :many
+SELECT id, organization_id, layer, name, priority, version, conditions, match_type, tolerance_minor, status, created_at FROM matching_rules
+WHERE organization_id = $1
+  AND ($2::text IS NULL OR layer = $2::text)
+ORDER BY layer, priority, version DESC
+`
+
+type ListMatchingRulesParams struct {
+	OrganizationID uuid.UUID
+	Layer          pgtype.Text
+}
+
+func (q *Queries) ListMatchingRules(ctx context.Context, arg ListMatchingRulesParams) ([]MatchingRule, error) {
+	rows, err := q.db.Query(ctx, listMatchingRules, arg.OrganizationID, arg.Layer)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MatchingRule{}
+	for rows.Next() {
+		var i MatchingRule
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.Layer,
+			&i.Name,
+			&i.Priority,
+			&i.Version,
+			&i.Conditions,
+			&i.MatchType,
+			&i.ToleranceMinor,
 			&i.Status,
 			&i.CreatedAt,
 		); err != nil {
@@ -321,6 +608,17 @@ func (q *Queries) ListReservePoliciesByProvider(ctx context.Context, arg ListRes
 	return items, nil
 }
 
+const lockOrganization = `-- name: LockOrganization :one
+SELECT id FROM organizations WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockOrganization(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockOrganization, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const lockProviderAccount = `-- name: LockProviderAccount :one
 SELECT id FROM provider_accounts
 WHERE organization_id = $1 AND id = $2
@@ -339,6 +637,25 @@ func (q *Queries) LockProviderAccount(ctx context.Context, arg LockProviderAccou
 	return id, err
 }
 
+const nextExpectedWindowVersion = `-- name: NextExpectedWindowVersion :one
+SELECT COALESCE(MAX(version), 0) + 1 AS next_version
+FROM expected_windows
+WHERE organization_id = $1 AND provider_account_id = $2 AND payment_method = $3
+`
+
+type NextExpectedWindowVersionParams struct {
+	OrganizationID    uuid.UUID
+	ProviderAccountID uuid.UUID
+	PaymentMethod     string
+}
+
+func (q *Queries) NextExpectedWindowVersion(ctx context.Context, arg NextExpectedWindowVersionParams) (int32, error) {
+	row := q.db.QueryRow(ctx, nextExpectedWindowVersion, arg.OrganizationID, arg.ProviderAccountID, arg.PaymentMethod)
+	var next_version int32
+	err := row.Scan(&next_version)
+	return next_version, err
+}
+
 const nextFeeScheduleVersion = `-- name: NextFeeScheduleVersion :one
 SELECT COALESCE(MAX(version), 0) + 1 AS next_version
 FROM fee_schedules
@@ -352,6 +669,25 @@ type NextFeeScheduleVersionParams struct {
 
 func (q *Queries) NextFeeScheduleVersion(ctx context.Context, arg NextFeeScheduleVersionParams) (int32, error) {
 	row := q.db.QueryRow(ctx, nextFeeScheduleVersion, arg.OrganizationID, arg.ProviderAccountID)
+	var next_version int32
+	err := row.Scan(&next_version)
+	return next_version, err
+}
+
+const nextMatchingRuleVersion = `-- name: NextMatchingRuleVersion :one
+SELECT COALESCE(MAX(version), 0) + 1 AS next_version
+FROM matching_rules
+WHERE organization_id = $1 AND layer = $2 AND name = $3
+`
+
+type NextMatchingRuleVersionParams struct {
+	OrganizationID uuid.UUID
+	Layer          string
+	Name           string
+}
+
+func (q *Queries) NextMatchingRuleVersion(ctx context.Context, arg NextMatchingRuleVersionParams) (int32, error) {
+	row := q.db.QueryRow(ctx, nextMatchingRuleVersion, arg.OrganizationID, arg.Layer, arg.Name)
 	var next_version int32
 	err := row.Scan(&next_version)
 	return next_version, err
@@ -373,6 +709,44 @@ func (q *Queries) NextReservePolicyVersion(ctx context.Context, arg NextReserveP
 	var next_version int32
 	err := row.Scan(&next_version)
 	return next_version, err
+}
+
+const updateExpectedWindowMetadata = `-- name: UpdateExpectedWindowMetadata :one
+UPDATE expected_windows
+SET status = $3,
+    effective_to = $4
+WHERE id = $1 AND organization_id = $2
+RETURNING id, organization_id, provider_account_id, payment_method, version, window_days, effective_from, effective_to, status, created_at
+`
+
+type UpdateExpectedWindowMetadataParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Status         string
+	EffectiveTo    pgtype.Date
+}
+
+func (q *Queries) UpdateExpectedWindowMetadata(ctx context.Context, arg UpdateExpectedWindowMetadataParams) (ExpectedWindow, error) {
+	row := q.db.QueryRow(ctx, updateExpectedWindowMetadata,
+		arg.ID,
+		arg.OrganizationID,
+		arg.Status,
+		arg.EffectiveTo,
+	)
+	var i ExpectedWindow
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderAccountID,
+		&i.PaymentMethod,
+		&i.Version,
+		&i.WindowDays,
+		&i.EffectiveFrom,
+		&i.EffectiveTo,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const updateFeeScheduleMetadata = `-- name: UpdateFeeScheduleMetadata :one
@@ -410,6 +784,38 @@ func (q *Queries) UpdateFeeScheduleMetadata(ctx context.Context, arg UpdateFeeSc
 		&i.WithholdingBasis,
 		&i.EffectiveFrom,
 		&i.EffectiveTo,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const updateMatchingRuleStatus = `-- name: UpdateMatchingRuleStatus :one
+UPDATE matching_rules
+SET status = $3
+WHERE id = $1 AND organization_id = $2
+RETURNING id, organization_id, layer, name, priority, version, conditions, match_type, tolerance_minor, status, created_at
+`
+
+type UpdateMatchingRuleStatusParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Status         string
+}
+
+func (q *Queries) UpdateMatchingRuleStatus(ctx context.Context, arg UpdateMatchingRuleStatusParams) (MatchingRule, error) {
+	row := q.db.QueryRow(ctx, updateMatchingRuleStatus, arg.ID, arg.OrganizationID, arg.Status)
+	var i MatchingRule
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Layer,
+		&i.Name,
+		&i.Priority,
+		&i.Version,
+		&i.Conditions,
+		&i.MatchType,
+		&i.ToleranceMinor,
 		&i.Status,
 		&i.CreatedAt,
 	)

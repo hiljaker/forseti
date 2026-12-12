@@ -206,9 +206,10 @@ Partial unique: satu policy `active` per `provider_account_id`. Versi baru menon
 | effective_from      | DATE |                 |
 | effective_to        | DATE | nullable        |
 | status              | TEXT | active/inactive |
+| created_at          | TIMESTAMPTZ |                       |
 
 Unique: `(provider_account_id, payment_method, version)`.
-Partial unique: satu window `active` per `(provider_account_id, payment_method)`.
+Partial unique: satu window `active` per `(provider_account_id, payment_method)`. Versi baru menonaktifkan versi lama dan menutup `effective_to`-nya. `effective_from` versi baru harus hari ini (GMT+7).
 
 ### matching_rules
 
@@ -224,6 +225,9 @@ Partial unique: satu window `active` per `(provider_account_id, payment_method)`
 | match_type      | TEXT   | exact/group/candidate   |
 | tolerance_minor | BIGINT |                         |
 | status          | TEXT   | active/inactive         |
+| created_at      | TIMESTAMPTZ |                    |
+
+Unique: `(organization_id, layer, name, version)`. Partial unique: satu rule `active` per `(organization_id, layer, priority)`. Versi baru menonaktifkan versi lama dengan nama yang sama; perubahan conditions/priority/tolerance tidak retroaktif dan harus lewat versi baru.
 
 ## 5. Tabel pembayaran
 

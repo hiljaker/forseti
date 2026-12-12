@@ -490,6 +490,36 @@ List dan revoke tidak pernah mengembalikan `key` atau `key_hash`. Revoke idempot
 
 Catatan: endpoint ini adalah read/write model untuk dashboard dan admin. Resource worker-only tidak diekspos langsung. `/v1/approvals` bisa difilter `entity_type` (`exception`/`manual_match`/`period_reopen`) dan `status`.
 
+Expected window dan matching rule juga versioned. POST membuat versi baru. PATCH hanya menerima `status` dan, untuk window, `effective_to`; perubahan nilai lain ditolak `409 STATE_CONFLICT`.
+
+```json
+POST /v1/expected-windows
+{
+  "provider_account_id": "pa_01H...",
+  "payment_method": "va",
+  "window_days": 2,
+  "effective_from": "2026-12-12"
+}
+```
+
+Response `201` memuat `version`. Hanya satu window `active` per provider/method. `effective_from` versi baru harus hari ini (GMT+7) karena versi lama langsung dinonaktifkan.
+
+```json
+POST /v1/rules
+{
+  "layer": "payment",
+  "name": "Reference match",
+  "priority": 1,
+  "match_type": "exact",
+  "tolerance_minor": 0,
+  "conditions": [
+    {"field": "merchant_order_ref", "operator": "eq", "value": "ORD-1001"}
+  ]
+}
+```
+
+Operator conditions yang didukung: `eq`, `neq`, `in`, `contains`, `starts_with`, `gte`, `lte`, `abs_diff_lte`. Satu versi `active` per `(layer, name)`. Priority harus unik di antara rule `active` pada layer yang sama.
+
 ### 4.15 Health
 
 | Method | Path       |

@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 	"time"
@@ -109,6 +110,55 @@ const (
 	ReleaseFrequencyWeekly  ReleaseFrequency = "weekly"
 	ReleaseFrequencyMonthly ReleaseFrequency = "monthly"
 )
+
+type ExpectedWindow struct {
+	ID                uuid.UUID
+	OrganizationID    uuid.UUID
+	ProviderAccountID uuid.UUID
+	PaymentMethod     string
+	Version           int
+	WindowDays        int
+	EffectiveFrom     time.Time
+	EffectiveTo       *time.Time
+	Status            ConfigStatus
+	CreatedAt         time.Time
+}
+
+type RuleLayer string
+
+const (
+	RuleLayerPayment    RuleLayer = "payment"
+	RuleLayerSettlement RuleLayer = "settlement"
+	RuleLayerBank       RuleLayer = "bank"
+)
+
+type MatchType string
+
+const (
+	MatchTypeExact     MatchType = "exact"
+	MatchTypeGroup     MatchType = "group"
+	MatchTypeCandidate MatchType = "candidate"
+)
+
+type RuleCondition struct {
+	Field    string          `json:"field"`
+	Operator string          `json:"operator"`
+	Value    json.RawMessage `json:"value"`
+}
+
+type MatchingRule struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Layer          RuleLayer
+	Name           string
+	Priority       int
+	Version        int
+	Conditions     json.RawMessage
+	MatchType      MatchType
+	ToleranceMinor int64
+	Status         ConfigStatus
+	CreatedAt      time.Time
+}
 
 type ReservePolicy struct {
 	ID                   uuid.UUID

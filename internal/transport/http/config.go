@@ -26,6 +26,14 @@ type ConfigurationService interface {
 	GetReservePolicy(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.ReservePolicy, error)
 	CreateReservePolicy(ctx context.Context, tenant repository.Tenant, audit configuration.AuditInfo, providerAccountID uuid.UUID, input configuration.CreateReservePolicyInput) (domain.ReservePolicy, error)
 	UpdateReservePolicy(ctx context.Context, tenant repository.Tenant, audit configuration.AuditInfo, reservePolicyID uuid.UUID, input configuration.UpdateReservePolicyInput) (domain.ReservePolicy, error)
+
+	ListExpectedWindows(ctx context.Context, tenant repository.Tenant, providerAccountID *uuid.UUID, paymentMethod string) ([]domain.ExpectedWindow, error)
+	CreateExpectedWindow(ctx context.Context, tenant repository.Tenant, audit configuration.AuditInfo, input configuration.CreateExpectedWindowInput) (domain.ExpectedWindow, error)
+	UpdateExpectedWindow(ctx context.Context, tenant repository.Tenant, audit configuration.AuditInfo, windowID uuid.UUID, input configuration.UpdateExpectedWindowInput) (domain.ExpectedWindow, error)
+
+	ListMatchingRules(ctx context.Context, tenant repository.Tenant, layer string) ([]domain.MatchingRule, error)
+	CreateMatchingRule(ctx context.Context, tenant repository.Tenant, audit configuration.AuditInfo, input configuration.CreateMatchingRuleInput) (domain.MatchingRule, error)
+	UpdateMatchingRule(ctx context.Context, tenant repository.Tenant, audit configuration.AuditInfo, ruleID uuid.UUID, input configuration.UpdateMatchingRuleInput) (domain.MatchingRule, error)
 }
 
 type feeScheduleCreateRequest struct {

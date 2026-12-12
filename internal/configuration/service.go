@@ -31,6 +31,16 @@ type Store interface {
 	GetReservePolicy(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.ReservePolicy, error)
 	ListReservePoliciesByProvider(ctx context.Context, tenant repository.Tenant, providerAccountID uuid.UUID) ([]domain.ReservePolicy, error)
 	UpdateReservePolicyStatus(ctx context.Context, params repository.UpdateReservePolicyStatusParams) (domain.ReservePolicy, error)
+
+	CreateExpectedWindow(ctx context.Context, params repository.CreateExpectedWindowParams) (domain.ExpectedWindow, error)
+	GetExpectedWindow(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.ExpectedWindow, error)
+	ListExpectedWindows(ctx context.Context, params repository.ListExpectedWindowsParams) ([]domain.ExpectedWindow, error)
+	UpdateExpectedWindowMetadata(ctx context.Context, params repository.UpdateExpectedWindowMetadataParams) (domain.ExpectedWindow, error)
+
+	CreateMatchingRule(ctx context.Context, params repository.CreateMatchingRuleParams) (domain.MatchingRule, error)
+	GetMatchingRule(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.MatchingRule, error)
+	ListMatchingRules(ctx context.Context, params repository.ListMatchingRulesParams) ([]domain.MatchingRule, error)
+	UpdateMatchingRuleStatus(ctx context.Context, params repository.UpdateMatchingRuleStatusParams) (domain.MatchingRule, error)
 }
 
 type AuditInfo struct {

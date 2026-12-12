@@ -19,8 +19,12 @@ import (
 type fakeConfigurationService struct {
 	feeSchedules    []domain.FeeSchedule
 	reservePolicies []domain.ReservePolicy
+	expectedWindows []domain.ExpectedWindow
+	matchingRules   []domain.MatchingRule
 	feeSchedule     domain.FeeSchedule
 	reservePolicy   domain.ReservePolicy
+	expectedWindow  domain.ExpectedWindow
+	matchingRule    domain.MatchingRule
 	err             error
 
 	lastFeeCreate     repository.CreateFeeScheduleParams
@@ -28,6 +32,10 @@ type fakeConfigurationService struct {
 	lastFeeUpdate     configuration.UpdateFeeScheduleInput
 	lastReserveInput  configuration.CreateReservePolicyInput
 	lastReserveUpdate configuration.UpdateReservePolicyInput
+	lastWindowInput   configuration.CreateExpectedWindowInput
+	lastWindowUpdate  configuration.UpdateExpectedWindowInput
+	lastRuleInput     configuration.CreateMatchingRuleInput
+	lastRuleUpdate    configuration.UpdateMatchingRuleInput
 }
 
 func (f *fakeConfigurationService) ListFeeSchedules(context.Context, repository.Tenant, uuid.UUID) ([]domain.FeeSchedule, error) {
@@ -217,5 +225,80 @@ func TestConfigurationResponseShape(t *testing.T) {
 	}
 	if len(body.Data) != 1 || string(body.Data[0].Percentage) != "0.0250" {
 		t.Errorf("data = %+v", body.Data)
+	}
+}
+
+func (f *fakeConfigurationService) ListExpectedWindows(context.Context, repository.Tenant, *uuid.UUID, string) ([]domain.ExpectedWindow, error) {
+	return f.expectedWindows, f.err
+}
+
+func (f *fakeConfigurationService) CreateExpectedWindow(_ context.Context, _ repository.Tenant, _ configuration.AuditInfo, input configuration.CreateExpectedWindowInput) (domain.ExpectedWindow, error) {
+	f.lastWindowInput = input
+	return f.expectedWindow, f.err
+}
+
+func (f *fakeConfigurationService) UpdateExpectedWindow(_ context.Context, _ repository.Tenant, _ configuration.AuditInfo, _ uuid.UUID, input configuration.UpdateExpectedWindowInput) (domain.ExpectedWindow, error) {
+	f.lastWindowUpdate = input
+	return f.expectedWindow, f.err
+}
+
+func (f *fakeConfigurationService) ListMatchingRules(context.Context, repository.Tenant, string) ([]domain.MatchingRule, error) {
+	return f.matchingRules, f.err
+}
+
+func (f *fakeConfigurationService) CreateMatchingRule(_ context.Context, _ repository.Tenant, _ configuration.AuditInfo, input configuration.CreateMatchingRuleInput) (domain.MatchingRule, error) {
+	f.lastRuleInput = input
+	return f.matchingRule, f.err
+}
+
+func (f *fakeConfigurationService) UpdateMatchingRule(_ context.Context, _ repository.Tenant, _ configuration.AuditInfo, _ uuid.UUID, input configuration.UpdateMatchingRuleInput) (domain.MatchingRule, error) {
+	f.lastRuleUpdate = input
+	return f.matchingRule, f.err
+}
+
+func TestWindowAndRulePermissions(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	providerID := uuid.New()
+	windowID := uuid.New()
+	ruleID := uuid.New()
+	service := &fakeConfigurationService{
+		expectedWindows: []domain.ExpectedWindow{{ID: windowID, ProviderAccountID: providerID, PaymentMethod: "va", Version: 1, WindowDays: 2, Status: domain.ConfigStatusActive}},
+		expectedWindow:  domain.ExpectedWindow{ID: windowID, ProviderAccountID: providerID, PaymentMethod: "va", Version: 1, WindowDays: 2, Status: domain.ConfigStatusActive},
+		matchingRules:   []domain.MatchingRule{{ID: ruleID, Layer: domain.RuleLayerPayment, Name: "reference", Priority: 1, Version: 1, MatchType: domain.MatchTypeExact, Status: domain.ConfigStatusActive}},
+		matchingRule:    domain.MatchingRule{ID: ruleID, Layer: domain.RuleLayerPayment, Name: "reference", Priority: 1, Version: 1, MatchType: domain.MatchTypeExact, Status: domain.ConfigStatusActive},
+	}
+
+	tests := []struct {
+		name       string
+		role       domain.RoleName
+		method     string
+		path       string
+		body       string
+		wantStatus int
+	}{
+		{name: "analyst can list windows", role: domain.RoleAnalyst, method: http.MethodGet, path: "/v1/expected-windows", wantStatus: http.StatusOK},
+		{name: "analyst cannot create window", role: domain.RoleAnalyst, method: http.MethodPost, path: "/v1/expected-windows", body: `{"provider_account_id":"` + providerID.String() + `","payment_method":"va","window_days":2,"effective_from":"2026-12-12"}`, wantStatus: http.StatusForbidden},
+		{name: "supervisor can create window", role: domain.RoleSupervisor, method: http.MethodPost, path: "/v1/expected-windows", body: `{"provider_account_id":"` + providerID.String() + `","payment_method":"va","window_days":2,"effective_from":"2026-12-12"}`, wantStatus: http.StatusCreated},
+		{name: "supervisor can patch window", role: domain.RoleSupervisor, method: http.MethodPatch, path: "/v1/expected-windows/" + windowID.String(), body: `{"status":"inactive"}`, wantStatus: http.StatusOK},
+		{name: "analyst can list rules", role: domain.RoleAnalyst, method: http.MethodGet, path: "/v1/rules", wantStatus: http.StatusOK},
+		{name: "analyst cannot create rule", role: domain.RoleAnalyst, method: http.MethodPost, path: "/v1/rules", body: `{"layer":"payment","name":"reference","priority":1,"match_type":"exact"}`, wantStatus: http.StatusForbidden},
+		{name: "supervisor can create rule", role: domain.RoleSupervisor, method: http.MethodPost, path: "/v1/rules", body: `{"layer":"payment","name":"reference","priority":1,"match_type":"exact"}`, wantStatus: http.StatusCreated},
+		{name: "admin can patch rule", role: domain.RoleAdmin, method: http.MethodPatch, path: "/v1/rules/" + ruleID.String(), body: `{"status":"inactive"}`, wantStatus: http.StatusOK},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			router := NewRouter(RouterConfig{
+				Auth:          &fakeAuthService{principal: principalWithRoles(test.role)},
+				Configuration: service,
+			})
+			request := authenticatedRequest(test.method, test.path, test.body)
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+
+			if response.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", response.Code, test.wantStatus, response.Body.String())
+			}
+		})
 	}
 }

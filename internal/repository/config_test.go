@@ -208,3 +208,140 @@ func TestConfigurationCrossOrganization(t *testing.T) {
 		t.Errorf("cross-org schedules = %d, want 0", len(schedules))
 	}
 }
+
+func TestExpectedWindowVersioning(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Window Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	tenant, _ := repository.NewTenant(org.ID)
+	account := newProviderAccount(t, repo, tenant)
+
+	first, err := repo.CreateExpectedWindow(ctx, repository.CreateExpectedWindowParams{
+		Tenant:            tenant,
+		ProviderAccountID: account.ID,
+		PaymentMethod:     "va",
+		WindowDays:        2,
+		EffectiveFrom:     dateOnly(0),
+		Audit:             testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateExpectedWindow(first) error = %v", err)
+	}
+	if first.Version != 1 {
+		t.Errorf("Version = %d, want 1", first.Version)
+	}
+
+	second, err := repo.CreateExpectedWindow(ctx, repository.CreateExpectedWindowParams{
+		Tenant:            tenant,
+		ProviderAccountID: account.ID,
+		PaymentMethod:     "va",
+		WindowDays:        3,
+		EffectiveFrom:     dateOnly(0),
+		Audit:             testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateExpectedWindow(second) error = %v", err)
+	}
+	if second.Version != 2 {
+		t.Errorf("Version = %d, want 2", second.Version)
+	}
+
+	first, err = repo.GetExpectedWindow(ctx, tenant, first.ID)
+	if err != nil {
+		t.Fatalf("GetExpectedWindow(first) error = %v", err)
+	}
+	if first.Status != domain.ConfigStatusInactive {
+		t.Errorf("first Status = %q, want inactive", first.Status)
+	}
+
+	windows, err := repo.ListExpectedWindows(ctx, repository.ListExpectedWindowsParams{
+		Tenant:            tenant,
+		ProviderAccountID: &account.ID,
+		PaymentMethod:     "va",
+	})
+	if err != nil {
+		t.Fatalf("ListExpectedWindows() error = %v", err)
+	}
+	if len(windows) != 2 {
+		t.Errorf("windows = %d, want 2", len(windows))
+	}
+}
+
+func TestMatchingRuleVersioning(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Rule Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	tenant, _ := repository.NewTenant(org.ID)
+
+	first, err := repo.CreateMatchingRule(ctx, repository.CreateMatchingRuleParams{
+		Tenant:         tenant,
+		Layer:          domain.RuleLayerPayment,
+		Name:           "reference",
+		Priority:       1,
+		Conditions:     []byte(`[{"field":"merchant_order_ref","operator":"eq","value":"ORD-1"}]`),
+		MatchType:      domain.MatchTypeExact,
+		ToleranceMinor: 0,
+		Audit:          testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateMatchingRule(first) error = %v", err)
+	}
+	if first.Version != 1 {
+		t.Errorf("Version = %d, want 1", first.Version)
+	}
+
+	second, err := repo.CreateMatchingRule(ctx, repository.CreateMatchingRuleParams{
+		Tenant:         tenant,
+		Layer:          domain.RuleLayerPayment,
+		Name:           "reference",
+		Priority:       1,
+		Conditions:     []byte(`[{"field":"merchant_order_ref","operator":"eq","value":"ORD-2"}]`),
+		MatchType:      domain.MatchTypeExact,
+		ToleranceMinor: 0,
+		Audit:          testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateMatchingRule(second) error = %v", err)
+	}
+	if second.Version != 2 {
+		t.Errorf("Version = %d, want 2", second.Version)
+	}
+
+	first, err = repo.GetMatchingRule(ctx, tenant, first.ID)
+	if err != nil {
+		t.Fatalf("GetMatchingRule(first) error = %v", err)
+	}
+	if first.Status != domain.ConfigStatusInactive {
+		t.Errorf("first Status = %q, want inactive", first.Status)
+	}
+
+	_, err = repo.CreateMatchingRule(ctx, repository.CreateMatchingRuleParams{
+		Tenant:         tenant,
+		Layer:          domain.RuleLayerPayment,
+		Name:           "other",
+		Priority:       1,
+		Conditions:     []byte(`[]`),
+		MatchType:      domain.MatchTypeExact,
+		ToleranceMinor: 0,
+		Audit:          testAuditInfo(),
+	})
+	if !errors.Is(err, repository.ErrConflict) {
+		t.Errorf("duplicate active priority error = %v, want ErrConflict", err)
+	}
+
+	rules, err := repo.ListMatchingRules(ctx, repository.ListMatchingRulesParams{Tenant: tenant, Layer: "payment"})
+	if err != nil {
+		t.Fatalf("ListMatchingRules() error = %v", err)
+	}
+	if len(rules) != 2 {
+		t.Errorf("rules = %d, want 2", len(rules))
+	}
+}

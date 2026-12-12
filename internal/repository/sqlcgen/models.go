@@ -44,6 +44,19 @@ type BankAccount struct {
 	Status              string
 }
 
+type ExpectedWindow struct {
+	ID                uuid.UUID
+	OrganizationID    uuid.UUID
+	ProviderAccountID uuid.UUID
+	PaymentMethod     string
+	Version           int32
+	WindowDays        int32
+	EffectiveFrom     pgtype.Date
+	EffectiveTo       pgtype.Date
+	Status            string
+	CreatedAt         pgtype.Timestamptz
+}
+
 type FeeSchedule struct {
 	ID                uuid.UUID
 	OrganizationID    uuid.UUID
@@ -58,6 +71,20 @@ type FeeSchedule struct {
 	EffectiveTo       pgtype.Date
 	Status            string
 	CreatedAt         pgtype.Timestamptz
+}
+
+type MatchingRule struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Layer          string
+	Name           string
+	Priority       int32
+	Version        int32
+	Conditions     []byte
+	MatchType      string
+	ToleranceMinor int64
+	Status         string
+	CreatedAt      pgtype.Timestamptz
 }
 
 type Organization struct {

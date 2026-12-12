@@ -86,6 +86,14 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			protect(protected, http.MethodGet, "/provider-accounts/:id/reserve-policies", authz.PermissionConfigRead, handleListReservePolicies(cfg.Configuration, logger), logger)
 			protect(protected, http.MethodPost, "/provider-accounts/:id/reserve-policies", authz.PermissionConfigProviderWrite, handleCreateReservePolicy(cfg.Configuration, logger), logger)
 			protect(protected, http.MethodPatch, "/reserve-policies/:id", authz.PermissionConfigProviderWrite, handleUpdateReservePolicy(cfg.Configuration, logger), logger)
+
+			protect(protected, http.MethodGet, "/expected-windows", authz.PermissionConfigRead, handleListExpectedWindows(cfg.Configuration, logger), logger)
+			protect(protected, http.MethodPost, "/expected-windows", authz.PermissionConfigRuleWrite, handleCreateExpectedWindow(cfg.Configuration, logger), logger)
+			protect(protected, http.MethodPatch, "/expected-windows/:id", authz.PermissionConfigRuleWrite, handleUpdateExpectedWindow(cfg.Configuration, logger), logger)
+
+			protect(protected, http.MethodGet, "/rules", authz.PermissionConfigRead, handleListMatchingRules(cfg.Configuration, logger), logger)
+			protect(protected, http.MethodPost, "/rules", authz.PermissionConfigRuleWrite, handleCreateMatchingRule(cfg.Configuration, logger), logger)
+			protect(protected, http.MethodPatch, "/rules/:id", authz.PermissionConfigRuleWrite, handleUpdateMatchingRule(cfg.Configuration, logger), logger)
 		}
 
 		if cfg.Accounts != nil {

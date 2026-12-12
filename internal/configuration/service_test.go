@@ -15,14 +15,22 @@ import (
 type fakeStore struct {
 	feeSchedules    []domain.FeeSchedule
 	reservePolicies []domain.ReservePolicy
+	expectedWindows []domain.ExpectedWindow
+	matchingRules   []domain.MatchingRule
 	feeSchedule     domain.FeeSchedule
 	reservePolicy   domain.ReservePolicy
+	expectedWindow  domain.ExpectedWindow
+	matchingRule    domain.MatchingRule
 	err             error
 
 	lastFeeCreate     repository.CreateFeeScheduleParams
 	lastFeeUpdate     repository.UpdateFeeScheduleMetadataParams
 	lastReserveCreate repository.CreateReservePolicyParams
 	lastReserveUpdate repository.UpdateReservePolicyStatusParams
+	lastWindowCreate  repository.CreateExpectedWindowParams
+	lastWindowUpdate  repository.UpdateExpectedWindowMetadataParams
+	lastRuleCreate    repository.CreateMatchingRuleParams
+	lastRuleUpdate    repository.UpdateMatchingRuleStatusParams
 }
 
 func (s *fakeStore) CreateFeeSchedule(_ context.Context, params repository.CreateFeeScheduleParams) (domain.FeeSchedule, error) {
@@ -279,6 +287,205 @@ func TestUpdateReservePolicyImmutable(t *testing.T) {
 	rate := "0.1"
 	_, err := service.UpdateReservePolicy(context.Background(), testTenant(t), AuditInfo{}, uuid.New(), UpdateReservePolicyInput{
 		Rate: &rate,
+	})
+	if !errors.Is(err, ErrImmutable) {
+		t.Fatalf("error = %v, want ErrImmutable", err)
+	}
+}
+
+func (s *fakeStore) CreateExpectedWindow(_ context.Context, params repository.CreateExpectedWindowParams) (domain.ExpectedWindow, error) {
+	s.lastWindowCreate = params
+	return s.expectedWindow, s.err
+}
+
+func (s *fakeStore) GetExpectedWindow(context.Context, repository.Tenant, uuid.UUID) (domain.ExpectedWindow, error) {
+	return s.expectedWindow, s.err
+}
+
+func (s *fakeStore) ListExpectedWindows(context.Context, repository.ListExpectedWindowsParams) ([]domain.ExpectedWindow, error) {
+	return s.expectedWindows, s.err
+}
+
+func (s *fakeStore) UpdateExpectedWindowMetadata(_ context.Context, params repository.UpdateExpectedWindowMetadataParams) (domain.ExpectedWindow, error) {
+	s.lastWindowUpdate = params
+	return s.expectedWindow, s.err
+}
+
+func (s *fakeStore) CreateMatchingRule(_ context.Context, params repository.CreateMatchingRuleParams) (domain.MatchingRule, error) {
+	s.lastRuleCreate = params
+	return s.matchingRule, s.err
+}
+
+func (s *fakeStore) GetMatchingRule(context.Context, repository.Tenant, uuid.UUID) (domain.MatchingRule, error) {
+	return s.matchingRule, s.err
+}
+
+func (s *fakeStore) ListMatchingRules(context.Context, repository.ListMatchingRulesParams) ([]domain.MatchingRule, error) {
+	return s.matchingRules, s.err
+}
+
+func (s *fakeStore) UpdateMatchingRuleStatus(_ context.Context, params repository.UpdateMatchingRuleStatusParams) (domain.MatchingRule, error) {
+	s.lastRuleUpdate = params
+	return s.matchingRule, s.err
+}
+
+func TestCreateExpectedWindowValidation(t *testing.T) {
+	service := NewService(&fakeStore{})
+	providerID := uuid.New()
+
+	tests := []struct {
+		name      string
+		input     CreateExpectedWindowInput
+		wantField string
+	}{
+		{
+			name:      "missing payment method",
+			input:     CreateExpectedWindowInput{ProviderAccountID: providerID, WindowDays: 2, EffectiveFrom: today()},
+			wantField: "payment_method",
+		},
+		{
+			name:      "negative window",
+			input:     CreateExpectedWindowInput{ProviderAccountID: providerID, PaymentMethod: "va", WindowDays: -1, EffectiveFrom: today()},
+			wantField: "window_days",
+		},
+		{
+			name:      "future effective date",
+			input:     CreateExpectedWindowInput{ProviderAccountID: providerID, PaymentMethod: "va", WindowDays: 2, EffectiveFrom: tomorrow()},
+			wantField: "effective_from",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := service.CreateExpectedWindow(context.Background(), testTenant(t), AuditInfo{}, test.input)
+			var validation *ValidationError
+			if !errors.As(err, &validation) {
+				t.Fatalf("error = %v, want ValidationError", err)
+			}
+			found := false
+			for _, field := range validation.Fields {
+				if field.Field == test.wantField {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("fields = %+v, want %s", validation.Fields, test.wantField)
+			}
+		})
+	}
+}
+
+func TestCreateExpectedWindowNormalizesMethod(t *testing.T) {
+	store := &fakeStore{}
+	service := NewService(store)
+
+	_, err := service.CreateExpectedWindow(context.Background(), testTenant(t), AuditInfo{}, CreateExpectedWindowInput{
+		ProviderAccountID: uuid.New(),
+		PaymentMethod:     " VA ",
+		WindowDays:        2,
+		EffectiveFrom:     today(),
+	})
+	if err != nil {
+		t.Fatalf("CreateExpectedWindow() error = %v", err)
+	}
+	if store.lastWindowCreate.PaymentMethod != "va" {
+		t.Errorf("PaymentMethod = %q, want va", store.lastWindowCreate.PaymentMethod)
+	}
+}
+
+func TestUpdateExpectedWindowImmutable(t *testing.T) {
+	service := NewService(&fakeStore{})
+	windowDays := 3
+	_, err := service.UpdateExpectedWindow(context.Background(), testTenant(t), AuditInfo{}, uuid.New(), UpdateExpectedWindowInput{
+		WindowDays: &windowDays,
+	})
+	if !errors.Is(err, ErrImmutable) {
+		t.Fatalf("error = %v, want ErrImmutable", err)
+	}
+}
+
+func TestCreateMatchingRuleValidation(t *testing.T) {
+	service := NewService(&fakeStore{})
+
+	tests := []struct {
+		name      string
+		input     CreateMatchingRuleInput
+		wantField string
+	}{
+		{
+			name:      "invalid layer",
+			input:     CreateMatchingRuleInput{Layer: "paymentz", Name: "rule", Priority: 1, MatchType: "exact"},
+			wantField: "layer",
+		},
+		{
+			name:      "missing name",
+			input:     CreateMatchingRuleInput{Layer: "payment", Priority: 1, MatchType: "exact"},
+			wantField: "name",
+		},
+		{
+			name:      "invalid priority",
+			input:     CreateMatchingRuleInput{Layer: "payment", Name: "rule", Priority: 0, MatchType: "exact"},
+			wantField: "priority",
+		},
+		{
+			name:      "invalid match type",
+			input:     CreateMatchingRuleInput{Layer: "payment", Name: "rule", Priority: 1, MatchType: "fuzzy"},
+			wantField: "match_type",
+		},
+		{
+			name:      "invalid conditions",
+			input:     CreateMatchingRuleInput{Layer: "payment", Name: "rule", Priority: 1, MatchType: "exact", Conditions: []byte(`[{"field":"amount","operator":"between","value":1}]`)},
+			wantField: "conditions",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := service.CreateMatchingRule(context.Background(), testTenant(t), AuditInfo{}, test.input)
+			var validation *ValidationError
+			if !errors.As(err, &validation) {
+				t.Fatalf("error = %v, want ValidationError", err)
+			}
+			found := false
+			for _, field := range validation.Fields {
+				if field.Field == test.wantField {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("fields = %+v, want %s", validation.Fields, test.wantField)
+			}
+		})
+	}
+}
+
+func TestCreateMatchingRuleCanonicalConditions(t *testing.T) {
+	store := &fakeStore{}
+	service := NewService(store)
+
+	_, err := service.CreateMatchingRule(context.Background(), testTenant(t), AuditInfo{}, CreateMatchingRuleInput{
+		Layer:      "payment",
+		Name:       " Reference match ",
+		Priority:   1,
+		MatchType:  "exact",
+		Conditions: []byte(`[{"value":"ORD-1","operator":"eq","field":"merchant_order_ref"}]`),
+	})
+	if err != nil {
+		t.Fatalf("CreateMatchingRule() error = %v", err)
+	}
+	if store.lastRuleCreate.Name != "Reference match" {
+		t.Errorf("Name = %q, want trimmed", store.lastRuleCreate.Name)
+	}
+	if string(store.lastRuleCreate.Conditions) != `[{"field":"merchant_order_ref","operator":"eq","value":"ORD-1"}]` {
+		t.Errorf("Conditions = %s", store.lastRuleCreate.Conditions)
+	}
+}
+
+func TestUpdateMatchingRuleImmutable(t *testing.T) {
+	service := NewService(&fakeStore{})
+	priority := 2
+	_, err := service.UpdateMatchingRule(context.Background(), testTenant(t), AuditInfo{}, uuid.New(), UpdateMatchingRuleInput{
+		Priority: &priority,
 	})
 	if !errors.Is(err, ErrImmutable) {
 		t.Fatalf("error = %v, want ErrImmutable", err)
