@@ -213,12 +213,21 @@ Response `201`:
 ```json
 {
   "id": "exp_01H...",
-  "status": "open",
+  "provider_account_id": "pa_01H...",
+  "merchant_order_ref": "ORD-1001",
   "expected_amount_minor": 1000000,
+  "currency": "IDR",
+  "status": "open",
+  "reconciliation_status": "unmatched",
   "amount_allocated_minor": 0,
-  "amount_unallocated_minor": 1000000
+  "amount_unallocated_minor": 1000000,
+  "due_at": "2026-12-08T00:00:00Z",
+  "version": 1,
+  "created_at": "2026-12-12T07:15:00Z"
 }
 ```
+
+`Idempotency-Key` wajib. Key sama + payload sama mengembalikan response pertama (replay). Key sama + payload berbeda mengembalikan `409 IDEMPOTENCY_CONFLICT`. TTL key 24 jam.
 
 ### 4.4 Import
 
@@ -245,9 +254,22 @@ Response `202`:
 ```json
 {
   "import_id": "imp_01H...",
-  "status": "received"
+  "status": "received",
+  "duplicate": false,
+  "checksum": "..."
 }
 ```
+
+Upload bersifat async: API menyimpan raw source, import batch, dan outbox event; worker memproses parser. File dengan checksum sama mengembalikan import lama dengan `duplicate: true`. Status import: `received`, `parsing`, `validating`, `completed`, `completed_with_errors`, `failed`. Error baris tersedia di `GET /v1/imports/{id}/errors`.
+
+Format CSV provider report Sprint 4:
+
+```csv
+provider_transaction_id,amount_minor,currency,status_raw,occurred_at,settled_at,parent_provider_transaction_id
+py_beta_7001,1000000,IDR,SUCCEEDED,2026-12-12T10:00:00Z,,
+```
+
+Baris valid menjadi `provider_transactions` dengan status multi-axis. Baris invalid tidak menggagalkan seluruh file; error disimpan per baris dengan `error_code` seperti `INVALID_AMOUNT`, `INVALID_CURRENCY`, `INVALID_TIMESTAMP`, `UNKNOWN_STATUS`, `DUPLICATE_TRANSACTION`, `DUPLICATE_ROW`, dan `INVALID_COLUMNS`. Header/encoding/file invalid membuat import `failed`. XLSX dan expected payment CSV ditunda.
 
 ### 4.5 Webhook
 

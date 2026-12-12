@@ -8,14 +8,18 @@ import (
 )
 
 const (
-	CodeValidation       = "VALIDATION_ERROR"
-	CodeNotFound         = "NOT_FOUND"
-	CodeDuplicate        = "DUPLICATE"
-	CodeStateConflict    = "STATE_CONFLICT"
-	CodeMethodNotAllowed = "METHOD_NOT_ALLOWED"
-	CodeUnauthorized     = "UNAUTHORIZED"
-	CodeForbidden        = "FORBIDDEN"
-	CodeInternal         = "INTERNAL_ERROR"
+	CodeValidation          = "VALIDATION_ERROR"
+	CodeNotFound            = "NOT_FOUND"
+	CodeDuplicate           = "DUPLICATE"
+	CodeStateConflict       = "STATE_CONFLICT"
+	CodeIdempotencyConflict = "IDEMPOTENCY_CONFLICT"
+	CodeUnprocessable       = "UNPROCESSABLE"
+	CodePayloadTooLarge     = "PAYLOAD_TOO_LARGE"
+	CodeUnavailable         = "SERVICE_UNAVAILABLE"
+	CodeMethodNotAllowed    = "METHOD_NOT_ALLOWED"
+	CodeUnauthorized        = "UNAUTHORIZED"
+	CodeForbidden           = "FORBIDDEN"
+	CodeInternal            = "INTERNAL_ERROR"
 )
 
 type FieldError struct {
@@ -69,6 +73,18 @@ func AbortDuplicate(c *gin.Context) {
 
 func AbortStateConflict(c *gin.Context, message string) {
 	Abort(c, stdhttp.StatusConflict, CodeStateConflict, message)
+}
+
+func AbortUnprocessable(c *gin.Context, message string) {
+	Abort(c, stdhttp.StatusUnprocessableEntity, CodeUnprocessable, message)
+}
+
+func AbortPayloadTooLarge(c *gin.Context) {
+	Abort(c, stdhttp.StatusRequestEntityTooLarge, CodePayloadTooLarge, "payload too large")
+}
+
+func AbortUnavailable(c *gin.Context, message string) {
+	Abort(c, stdhttp.StatusServiceUnavailable, CodeUnavailable, message)
 }
 
 func AbortUnauthorized(c *gin.Context) {

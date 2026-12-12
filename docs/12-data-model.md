@@ -423,7 +423,8 @@ Catatan implementasi Sprint 3:
 - `provider_transactions.raw_source_id` dan `modifications.raw_source_id` nullable tanpa FK sampai tabel `raw_sources` dibuat di Sprint 4.
 - `allocations.match_group_id` nullable tanpa FK sampai `match_groups` dibuat di Sprint 6.
 - `allocations.rule_id` mereferensikan `matching_rules` lewat composite FK `(organization_id, rule_id)` agar rule lintas organisasi ditolak; `rule_version` disalin saat alokasi dibuat.
-- `provider_events` immutable pada identity dan payload. Trigger database hanya mengizinkan perubahan `delivery_count`, `processing_status`, dan `processed_at`.
+- `provider_events` immutable pada identity dan payload. Trigger database hanya mengizinkan perubahan `delivery_count`, `processing_status`, `processed_at`, dan `processing_error`.
+- `provider_transactions.last_event_occurred_at` dipakai untuk menolak event lama yang akan meregresi state. Event konflik ditandai `processing_status = quarantined` beserta `processing_error`.
 - Composite FK `(organization_id, id)` mencegah referensi lintas organisasi pada expected payment, attempt, transaction, dan config.
 
 ## 6. Tabel reserve dan settlement
@@ -604,6 +605,11 @@ Catatan: `bank_entries` adalah ledger bank-side, terpisah dari `financial_entrie
 Unique: `(bank_entry_id, payout_id)`.
 
 ## 8. Tabel exception, period, audit
+
+Catatan implementasi Sprint 4:
+
+- `exception_cases` dibuat lebih awal untuk mencatat `OVERPAYMENT` saat allocation melebihi nominal expected payment. Lifecycle assignment/action/approval tetap Sprint 10.
+- Allocation memakai row lock pada expected payment dan provider transaction, menghitung total `active + pending_approval`, lalu menolak over-allocation. Overpayment membuat exception dan tidak membuat allocation.
 
 ### exception_cases
 
@@ -807,7 +813,14 @@ Unique: `(organization_id, source_type, checksum)`.
 | created_at      | TIMESTAMPTZ |         |
 | expires_at      | TIMESTAMPTZ |         |
 
-Unique: `(organization_id, key)`.
+Unique: `(organization_id, key)`. Request hash disimpan untuk mendeteksi payload berbeda. Response disimpan untuk replay. TTL default 24 jam.
+
+Catatan implementasi Sprint 4:
+
+- `raw_sources` immutable lewat trigger database; koreksi selalu membuat raw source baru.
+- `import_batches` unik per `(organization_id, source_type, checksum)`.
+- Upload API menulis `raw_sources`, `import_batches`, dan `outbox_events` dalam satu transaksi.
+- `provider_transactions.raw_source_id` dan `modifications.raw_source_id` mereferensikan `raw_sources`.
 
 ### outbox_events
 

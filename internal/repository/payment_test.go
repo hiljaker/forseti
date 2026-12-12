@@ -372,3 +372,66 @@ func TestAllocationRuleCrossOrganization(t *testing.T) {
 		t.Errorf("cross-org rule allocation error = %v, want ErrInvalidReference", err)
 	}
 }
+
+func TestProviderTransactionRawRowProvenance(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Provenance Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	tenant, _ := repository.NewTenant(org.ID)
+	account := newProviderAccount(t, repo, tenant)
+
+	importBatch, err := repo.CreateImport(ctx, repository.CreateImportParams{
+		Tenant:            tenant,
+		RawSourceID:       uuid.New(),
+		SourceType:        domain.ImportSourceTypeProviderReport,
+		ProviderAccountID: &account.ID,
+		Filename:          "report.csv",
+		Checksum:          "checksum-" + uuid.NewString(),
+		StorageURI:        "s3://bucket/key",
+		ContentType:       "text/csv",
+		SizeBytes:         10,
+		Audit:             testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateImport() error = %v", err)
+	}
+
+	rawRowID := "row-hash"
+	transaction, err := repo.CreateProviderTransaction(ctx, repository.CreateProviderTransactionParams{
+		Tenant:                tenant,
+		ProviderAccountID:     account.ID,
+		ProviderTransactionID: "provenance-tx",
+		AmountMinor:           1000,
+		Currency:              "IDR",
+		StatusRaw:             "SUCCEEDED",
+		OccurredAt:            time.Now().UTC(),
+		RawSourceID:           &importBatch.RawSourceID,
+		RawRowID:              rawRowID,
+	})
+	if err != nil {
+		t.Fatalf("CreateProviderTransaction() error = %v", err)
+	}
+	if transaction.RawRowID == nil || *transaction.RawRowID != rawRowID {
+		t.Errorf("RawRowID = %v, want %s", transaction.RawRowID, rawRowID)
+	}
+
+	byRow, err := repo.GetProviderTransactionByRawRow(ctx, tenant, importBatch.RawSourceID, rawRowID)
+	if err != nil {
+		t.Fatalf("GetProviderTransactionByRawRow() error = %v", err)
+	}
+	if byRow.ID != transaction.ID {
+		t.Errorf("by row id = %s, want %s", byRow.ID, transaction.ID)
+	}
+
+	byExternal, err := repo.GetProviderTransactionByExternalID(ctx, tenant, account.ID, "provenance-tx")
+	if err != nil {
+		t.Fatalf("GetProviderTransactionByExternalID() error = %v", err)
+	}
+	if byExternal.ID != transaction.ID {
+		t.Errorf("by external id = %s, want %s", byExternal.ID, transaction.ID)
+	}
+}

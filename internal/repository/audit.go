@@ -21,6 +21,10 @@ const (
 	auditEntityReservePolicy   = "reserve_policy"
 	auditEntityExpectedWindow  = "expected_window"
 	auditEntityMatchingRule    = "matching_rule"
+	auditEntityImportBatch     = "import_batch"
+	auditEntityExpectedPayment = "expected_payment"
+	auditEntityAllocation      = "allocation"
+	auditEntityException       = "exception"
 
 	auditActionOrganizationCreate    = "organization.create"
 	auditActionOrganizationUpdate    = "organization.update"
@@ -38,6 +42,10 @@ const (
 	auditActionExpectedWindowUpdate  = "expected_window.update"
 	auditActionMatchingRuleCreate    = "matching_rule.create"
 	auditActionMatchingRuleUpdate    = "matching_rule.update"
+	auditActionImportCreate          = "import.create"
+	auditActionExpectedPaymentCreate = "expected_payment.create"
+	auditActionAllocationCreate      = "allocation.create"
+	auditActionExceptionCreate       = "exception.create"
 )
 
 // AuditInfo adalah aktor yang menulis audit event.

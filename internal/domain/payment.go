@@ -171,6 +171,8 @@ type ProviderTransaction struct {
 	SettledAt                   *time.Time
 	ParentProviderTransactionID *string
 	RawSourceID                 *uuid.UUID
+	RawRowID                    *string
+	LastEventOccurredAt         *time.Time
 	Version                     int
 	CreatedAt                   time.Time
 }
@@ -204,6 +206,7 @@ type ProviderEvent struct {
 	ReceivedAt            time.Time
 	ProcessedAt           *time.Time
 	ProcessingStatus      EventProcessingStatus
+	ProcessingError       string
 	DeliveryCount         int
 	DedupKey              string
 }

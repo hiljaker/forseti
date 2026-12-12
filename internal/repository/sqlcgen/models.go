@@ -60,6 +60,29 @@ type BankAccount struct {
 	Status              string
 }
 
+type ExceptionCase struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Layer          string
+	Type           string
+	ReasonCode     string
+	Severity       string
+	Status         string
+	EntityType     string
+	EntityID       uuid.UUID
+	AmountMinor    pgtype.Int8
+	Currency       string
+	AssigneeID     pgtype.UUID
+	RunID          pgtype.UUID
+	OpenedAt       pgtype.Timestamptz
+	DueAt          pgtype.Timestamptz
+	ResolvedAt     pgtype.Timestamptz
+	ClosedAt       pgtype.Timestamptz
+	ResolutionType pgtype.Text
+	ResolutionNote pgtype.Text
+	Evidence       []byte
+}
+
 type ExpectedPayment struct {
 	ID                     uuid.UUID
 	OrganizationID         uuid.UUID
@@ -107,6 +130,47 @@ type FeeSchedule struct {
 	CreatedAt         pgtype.Timestamptz
 }
 
+type IdempotencyKey struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Key            string
+	RequestHash    string
+	ResponseStatus int32
+	ResponseBody   []byte
+	CreatedAt      pgtype.Timestamptz
+	ExpiresAt      pgtype.Timestamptz
+}
+
+type ImportBatch struct {
+	ID                 uuid.UUID
+	OrganizationID     uuid.UUID
+	SourceType         string
+	ProviderAccountID  pgtype.UUID
+	BankAccountID      pgtype.UUID
+	Filename           string
+	Checksum           string
+	Status             string
+	TotalRows          int32
+	ValidRows          int32
+	InvalidRows        int32
+	SupersedesImportID pgtype.UUID
+	RawSourceID        uuid.UUID
+	ReceivedAt         pgtype.Timestamptz
+	CompletedAt        pgtype.Timestamptz
+}
+
+type ImportRowError struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	ImportBatchID  uuid.UUID
+	RowNumber      int32
+	Field          string
+	RawValue       string
+	ErrorCode      string
+	ErrorMessage   string
+	RowHash        string
+}
+
 type MatchingRule struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
@@ -143,6 +207,18 @@ type Organization struct {
 	Slug      string
 	Status    string
 	CreatedAt pgtype.Timestamptz
+}
+
+type OutboxEvent struct {
+	ID            uuid.UUID
+	AggregateType string
+	AggregateID   uuid.UUID
+	EventType     string
+	Payload       []byte
+	Status        string
+	CreatedAt     pgtype.Timestamptz
+	PublishedAt   pgtype.Timestamptz
+	RetryCount    int32
 }
 
 type PaymentAttempt struct {
@@ -185,6 +261,7 @@ type ProviderEvent struct {
 	ProcessingStatus      string
 	DeliveryCount         int32
 	DedupKey              string
+	ProcessingError       pgtype.Text
 }
 
 type ProviderTransaction struct {
@@ -207,6 +284,20 @@ type ProviderTransaction struct {
 	RawSourceID                 pgtype.UUID
 	Version                     int32
 	CreatedAt                   pgtype.Timestamptz
+	RawRowID                    pgtype.Text
+	LastEventOccurredAt         pgtype.Timestamptz
+}
+
+type RawSource struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	SourceType     string
+	SourceID       string
+	StorageUri     string
+	Checksum       string
+	SizeBytes      int64
+	ContentType    string
+	ReceivedAt     pgtype.Timestamptz
 }
 
 type ReservePolicy struct {

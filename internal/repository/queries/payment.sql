@@ -36,8 +36,8 @@ INSERT INTO provider_transactions (
     id, organization_id, provider_account_id, payment_attempt_id, provider_transaction_id,
     type, amount_minor, currency, status_raw, authorization_status, capture_status,
     settlement_status, reconciliation_status, occurred_at, settled_at,
-    parent_provider_transaction_id, raw_source_id, version
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+    parent_provider_transaction_id, raw_source_id, raw_row_id, version
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
 RETURNING *;
 
 -- name: GetProviderTransaction :one
@@ -46,6 +46,14 @@ SELECT * FROM provider_transactions WHERE id = $1 AND organization_id = $2;
 -- name: GetProviderTransactionByAttempt :one
 SELECT * FROM provider_transactions
 WHERE organization_id = $1 AND payment_attempt_id = $2;
+
+-- name: GetProviderTransactionByExternalID :one
+SELECT * FROM provider_transactions
+WHERE organization_id = $1 AND provider_account_id = $2 AND provider_transaction_id = $3;
+
+-- name: GetProviderTransactionByRawRow :one
+SELECT * FROM provider_transactions
+WHERE organization_id = $1 AND raw_source_id = $2 AND raw_row_id = $3;
 
 -- name: CreateModification :one
 INSERT INTO modifications (
@@ -90,3 +98,45 @@ RETURNING *;
 SELECT * FROM allocations
 WHERE organization_id = $1 AND expected_payment_id = $2
 ORDER BY created_at, id;
+
+-- name: CreateProviderEventIfAbsent :one
+INSERT INTO provider_events (
+    id, organization_id, provider_account_id, provider_event_id, event_type,
+    provider_transaction_id, payload, signature_valid, occurred_at, received_at,
+    processed_at, processing_status, delivery_count, dedup_key
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+ON CONFLICT (provider_account_id, dedup_key) DO NOTHING
+RETURNING *;
+
+-- name: GetProviderEventByDedupKey :one
+SELECT * FROM provider_events
+WHERE organization_id = $1 AND provider_account_id = $2 AND dedup_key = $3;
+
+-- name: GetProviderEventByEventID :one
+SELECT * FROM provider_events
+WHERE organization_id = $1 AND provider_account_id = $2 AND provider_event_id = $3;
+
+-- name: UpdateProviderEventProcessing :one
+UPDATE provider_events
+SET processing_status = $3,
+    processed_at = $4,
+    processing_error = $5
+WHERE id = $1 AND organization_id = $2
+RETURNING *;
+
+-- name: LockProviderTransaction :one
+SELECT * FROM provider_transactions
+WHERE id = $1 AND organization_id = $2
+FOR UPDATE;
+
+-- name: UpdateProviderTransactionStatus :one
+UPDATE provider_transactions
+SET status_raw = $3,
+    authorization_status = $4,
+    capture_status = $5,
+    settlement_status = $6,
+    settled_at = $7,
+    last_event_occurred_at = $8,
+    version = version + 1
+WHERE id = $1 AND organization_id = $2
+RETURNING *;

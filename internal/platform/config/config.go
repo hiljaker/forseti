@@ -31,6 +31,7 @@ const (
 	defaultDevelopmentDatabaseURL = "postgres://forseti:forseti@localhost:5432/forseti?sslmode=disable"
 	defaultDBMaxConns             = 10
 	defaultSessionTTL             = 24 * time.Hour
+	defaultImportMaxBytes         = 100 << 20
 )
 
 type Config struct {
@@ -42,6 +43,7 @@ type Config struct {
 	DatabaseURL          string
 	MigrateDatabaseURL   string
 	DBMaxConns           int32
+	ImportMaxBytes       int64
 	RabbitMQURL          string
 	S3Endpoint           string
 	S3Bucket             string
@@ -62,6 +64,7 @@ func Load() (Config, error) {
 		ShutdownTimeout: 10 * time.Second,
 		SessionTTL:      defaultSessionTTL,
 		DBMaxConns:      defaultDBMaxConns,
+		ImportMaxBytes:  defaultImportMaxBytes,
 	}
 
 	if value := strings.TrimSpace(os.Getenv("APP_ENV")); value != "" {
@@ -120,6 +123,14 @@ func Load() (Config, error) {
 		cfg.DBMaxConns = int32(maxConns)
 	}
 
+	if value := strings.TrimSpace(os.Getenv("IMPORT_MAX_BYTES")); value != "" {
+		maxBytes, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			return Config{}, fmt.Errorf("IMPORT_MAX_BYTES must be an integer: %q", value)
+		}
+		cfg.ImportMaxBytes = maxBytes
+	}
+
 	cfg.RabbitMQURL = strings.TrimSpace(os.Getenv("RABBITMQ_URL"))
 	cfg.S3Endpoint = strings.TrimSpace(os.Getenv("S3_ENDPOINT"))
 	cfg.S3Bucket = strings.TrimSpace(os.Getenv("S3_BUCKET"))
@@ -171,6 +182,10 @@ func (c Config) Validate() error {
 
 	if c.DBMaxConns < 1 {
 		return fmt.Errorf("DB_MAX_CONNS must be greater than zero: %d", c.DBMaxConns)
+	}
+
+	if c.ImportMaxBytes < 1 {
+		return fmt.Errorf("IMPORT_MAX_BYTES must be greater than zero: %d", c.ImportMaxBytes)
 	}
 
 	if c.RabbitMQURL != "" {

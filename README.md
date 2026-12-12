@@ -4,7 +4,7 @@ Payment reconciliation platform untuk proyek portofolio. Dokumentasi domain, req
 
 ## Status
 
-Sprint 1 selesai: foundation, PostgreSQL/migration/sqlc, Docker Compose, CI, dan observability baseline. Sprint 2 selesai: seed identity, login/session/logout/me, RBAC middleware, tenant scoping, provider/bank account CRUD, dan organization config. Sprint 3 selesai: API key dan audit read/immutable, fee schedule dan reserve policy versioned, expected window dan matching rule versioned, model identitas pembayaran, serta mapping status multi-axis. Permission matrix mengikuti [`docs/09-prd.md`](docs/09-prd.md#7-permission-matrix).
+Sprint 1 selesai: foundation, PostgreSQL/migration/sqlc, Docker Compose, CI, dan observability baseline. Sprint 2 selesai: seed identity, login/session/logout/me, RBAC middleware, tenant scoping, provider/bank account CRUD, dan organization config. Sprint 3 selesai: API key dan audit read/immutable, fee schedule dan reserve policy versioned, expected window dan matching rule versioned, model identitas pembayaran, serta mapping status multi-axis. Sprint 4 selesai: raw source/import async via outbox + worker, parser CSV provider report dengan partial acceptance, expected payment API idempotent, event dedup/ordering/quarantine, dan allocation constraints dengan overpayment exception. Permission matrix mengikuti [`docs/09-prd.md`](docs/09-prd.md#7-permission-matrix).
 
 ## Prasyarat
 
@@ -12,6 +12,7 @@ Sprint 1 selesai: foundation, PostgreSQL/migration/sqlc, Docker Compose, CI, dan
 - Make
 - Git
 - Docker + Docker Compose
+- `golangci-lint` v2.15.0 untuk `make lint`/`make ci` (`make install-golangci-lint`)
 
 ## Cepat mulai
 
@@ -154,6 +155,7 @@ Aksi API key tercatat di audit sebagai actor `system`. Audit event immutable dan
 | `DATABASE_URL`                | DSN lokal `forseti` di `localhost:5432` | Wajib diisi saat `APP_ENV=production`     |
 | `MIGRATE_DATABASE_URL`        | fallback ke `DATABASE_URL`              | URL Postgres untuk `cmd/migrate`          |
 | `DB_MAX_CONNS`                | `10`                                    | Integer > 0                               |
+| `IMPORT_MAX_BYTES`            | `104857600`                             | Integer > 0; batas upload file import     |
 | `RABBITMQ_URL`                | —                                       | URL `amqp://` atau `amqps://`             |
 | `S3_ENDPOINT`                 | —                                       | URL S3-compatible                         |
 | `S3_BUCKET`                   | —                                       | Nama bucket                               |
@@ -221,6 +223,8 @@ make test-integration
 make vet
 make fmt
 make fmt-check
+make install-golangci-lint
+make golangci-lint
 make lint
 make ci
 make sqlc
@@ -232,7 +236,7 @@ make run-worker
 make hooks
 ```
 
-`make lint` memeriksa format tanpa mengubah file. Gunakan `make fmt` untuk merapikan kode. `make ci` menjalankan gate lokal tanpa Postgres; integration test tetap lewat `make test-integration` dengan `TEST_DATABASE_URL`.
+`make lint` memeriksa format, vet, golangci-lint, dan unit test tanpa mengubah file. Gunakan `make fmt` untuk merapikan kode. `make ci` menjalankan gate lokal yang sama plus build, tanpa Postgres; integration test tetap lewat `make test-integration` dengan `TEST_DATABASE_URL`.
 
 ## CI
 

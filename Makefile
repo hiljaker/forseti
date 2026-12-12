@@ -1,4 +1,6 @@
-.PHONY: build test test-integration vet fmt fmt-check lint ci run-api run-worker seed-demo tidy hooks sqlc migrate-up migrate-down migrate-status up down logs ps compose-config docker-build
+.PHONY: build test test-integration vet fmt fmt-check install-golangci-lint golangci-lint lint ci run-api run-worker seed-demo tidy hooks sqlc migrate-up migrate-down migrate-status up down logs ps compose-config docker-build
+
+GOLANGCI_LINT_VERSION ?= v2.15.0
 
 build:
 	go build ./...
@@ -23,9 +25,19 @@ fmt-check:
 		exit 1; \
 	fi
 
-lint: fmt-check vet test
+install-golangci-lint:
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
-ci: fmt-check vet test build
+golangci-lint:
+	@command -v golangci-lint >/dev/null 2>&1 || { \
+		echo "golangci-lint not found. Run: make install-golangci-lint"; \
+		exit 1; \
+	}
+	golangci-lint run --timeout=5m
+
+lint: fmt-check vet golangci-lint test
+
+ci: fmt-check vet golangci-lint test build
 
 run-api:
 	go run ./cmd/api

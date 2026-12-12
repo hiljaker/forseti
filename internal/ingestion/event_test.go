@@ -1,0 +1,259 @@
+package ingestion
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/hiljaker/forseti/internal/domain"
+	"github.com/hiljaker/forseti/internal/repository"
+)
+
+type fakeEventStore struct {
+	events      map[string]domain.ProviderEvent
+	transaction domain.ProviderTransaction
+	processed   []repository.UpdateProviderEventProcessingParams
+	updated     []repository.UpdateProviderTransactionStatusParams
+}
+
+func newFakeEventStore() *fakeEventStore {
+	return &fakeEventStore{events: make(map[string]domain.ProviderEvent)}
+}
+
+func (s *fakeEventStore) CreateProviderEventIfAbsent(_ context.Context, params repository.CreateProviderEventIfAbsentParams) (domain.ProviderEvent, bool, error) {
+	if event, ok := s.events[params.DedupKey]; ok {
+		return event, false, nil
+	}
+	event := domain.ProviderEvent{
+		ID:                uuid.New(),
+		OrganizationID:    params.Tenant.OrganizationID(),
+		ProviderAccountID: params.ProviderAccountID,
+		ProviderEventID:   stringPtrOrNil(params.ProviderEventID),
+		EventType:         params.EventType,
+		Payload:           params.Payload,
+		OccurredAt:        params.OccurredAt,
+		ProcessingStatus:  domain.EventProcessingStatusReceived,
+		DeliveryCount:     1,
+		DedupKey:          params.DedupKey,
+	}
+	s.events[params.DedupKey] = event
+	return event, true, nil
+}
+
+func (s *fakeEventStore) IncrementProviderEventDelivery(_ context.Context, _ repository.Tenant, eventID uuid.UUID) (domain.ProviderEvent, error) {
+	for key, event := range s.events {
+		if event.ID == eventID {
+			event.DeliveryCount++
+			s.events[key] = event
+			return event, nil
+		}
+	}
+	return domain.ProviderEvent{}, repository.ErrNotFound
+}
+
+func (s *fakeEventStore) GetProviderTransactionByExternalID(context.Context, repository.Tenant, uuid.UUID, string) (domain.ProviderTransaction, error) {
+	if s.transaction.ID == uuid.Nil {
+		return domain.ProviderTransaction{}, repository.ErrNotFound
+	}
+	return s.transaction, nil
+}
+
+func (s *fakeEventStore) LockProviderTransaction(context.Context, repository.Tenant, uuid.UUID) (domain.ProviderTransaction, error) {
+	return s.transaction, nil
+}
+
+func (s *fakeEventStore) UpdateProviderTransactionStatus(_ context.Context, params repository.UpdateProviderTransactionStatusParams) (domain.ProviderTransaction, error) {
+	s.updated = append(s.updated, params)
+	s.transaction.AuthorizationStatus = params.AuthorizationStatus
+	s.transaction.CaptureStatus = params.CaptureStatus
+	s.transaction.SettlementStatus = params.SettlementStatus
+	s.transaction.StatusRaw = params.StatusRaw
+	s.transaction.SettledAt = params.SettledAt
+	last := params.LastEventOccurredAt
+	s.transaction.LastEventOccurredAt = &last
+	s.transaction.Version++
+	return s.transaction, nil
+}
+
+func (s *fakeEventStore) UpdateProviderEventProcessing(_ context.Context, params repository.UpdateProviderEventProcessingParams) (domain.ProviderEvent, error) {
+	s.processed = append(s.processed, params)
+	for key, event := range s.events {
+		if event.ID == params.ID {
+			event.ProcessingStatus = params.Status
+			event.ProcessingError = params.ProcessingError
+			s.events[key] = event
+			return event, nil
+		}
+	}
+	return domain.ProviderEvent{}, repository.ErrNotFound
+}
+
+func stringPtrOrNil(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
+}
+
+func eventTransaction() domain.ProviderTransaction {
+	return domain.ProviderTransaction{
+		ID:                    uuid.New(),
+		ProviderAccountID:     uuid.New(),
+		ProviderTransactionID: "py_1",
+		AmountMinor:           1000,
+		Currency:              "IDR",
+		StatusRaw:             "PENDING",
+		AuthorizationStatus:   domain.AuthorizationStatusNotRequired,
+		CaptureStatus:         domain.CaptureStatusNotCaptured,
+		SettlementStatus:      domain.SettlementStatusNotSettled,
+		OccurredAt:            time.Now().UTC(),
+		Version:               1,
+	}
+}
+
+func TestProcessEventDuplicate(t *testing.T) {
+	store := newFakeEventStore()
+	service := NewEventService(store)
+	tenant, _ := repository.NewTenant(uuid.New())
+	input := ProcessEventInput{
+		ProviderAccountID: uuid.New(),
+		ProviderCode:      "beta",
+		EventType:         "payment.succeeded",
+		OccurredAt:        time.Now().UTC(),
+		DedupKey:          "dedup-1",
+	}
+
+	first, err := service.ProcessEvent(context.Background(), tenant, input)
+	if err != nil {
+		t.Fatalf("ProcessEvent(first) error = %v", err)
+	}
+	if first.Duplicate {
+		t.Error("first Duplicate = true")
+	}
+	second, err := service.ProcessEvent(context.Background(), tenant, input)
+	if err != nil {
+		t.Fatalf("ProcessEvent(second) error = %v", err)
+	}
+	if !second.Duplicate {
+		t.Error("second Duplicate = false")
+	}
+	if store.events["dedup-1"].DeliveryCount != 2 {
+		t.Errorf("DeliveryCount = %d, want 2", store.events["dedup-1"].DeliveryCount)
+	}
+}
+
+func TestProcessEventAppliesStatus(t *testing.T) {
+	store := newFakeEventStore()
+	store.transaction = eventTransaction()
+	service := NewEventService(store)
+	tenant, _ := repository.NewTenant(uuid.New())
+
+	result, err := service.ProcessEvent(context.Background(), tenant, ProcessEventInput{
+		ProviderAccountID:     store.transaction.ProviderAccountID,
+		ProviderCode:          "beta",
+		EventType:             "payment.succeeded",
+		ProviderTransactionID: "py_1",
+		StatusRaw:             "SUCCEEDED",
+		OccurredAt:            time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatalf("ProcessEvent() error = %v", err)
+	}
+	if !result.Applied {
+		t.Error("Applied = false")
+	}
+	if store.transaction.CaptureStatus != domain.CaptureStatusCaptured {
+		t.Errorf("capture = %q, want captured", store.transaction.CaptureStatus)
+	}
+	if store.transaction.Version != 2 {
+		t.Errorf("version = %d, want 2", store.transaction.Version)
+	}
+}
+
+func TestProcessEventOutOfOrder(t *testing.T) {
+	store := newFakeEventStore()
+	store.transaction = eventTransaction()
+	last := time.Now().UTC()
+	store.transaction.LastEventOccurredAt = &last
+	service := NewEventService(store)
+	tenant, _ := repository.NewTenant(uuid.New())
+
+	result, err := service.ProcessEvent(context.Background(), tenant, ProcessEventInput{
+		ProviderAccountID:     store.transaction.ProviderAccountID,
+		ProviderCode:          "beta",
+		EventType:             "payment.succeeded",
+		ProviderTransactionID: "py_1",
+		StatusRaw:             "SUCCEEDED",
+		OccurredAt:            last.Add(-time.Minute),
+	})
+	if err != nil {
+		t.Fatalf("ProcessEvent() error = %v", err)
+	}
+	if result.Applied || result.Quarantined {
+		t.Errorf("result = %+v, want no apply", result)
+	}
+	if len(store.processed) != 1 || store.processed[0].ProcessingError != "OUT_OF_ORDER" {
+		t.Errorf("processed = %+v", store.processed)
+	}
+	if len(store.updated) != 0 {
+		t.Errorf("transaction updated = %d, want 0", len(store.updated))
+	}
+}
+
+func TestProcessEventQuarantine(t *testing.T) {
+	store := newFakeEventStore()
+	store.transaction = eventTransaction()
+	service := NewEventService(store)
+	tenant, _ := repository.NewTenant(uuid.New())
+
+	result, err := service.ProcessEvent(context.Background(), tenant, ProcessEventInput{
+		ProviderAccountID:     store.transaction.ProviderAccountID,
+		ProviderCode:          "beta",
+		EventType:             "payment.unknown",
+		ProviderTransactionID: "py_1",
+		StatusRaw:             "UNKNOWN",
+		OccurredAt:            time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatalf("ProcessEvent() error = %v", err)
+	}
+	if !result.Quarantined {
+		t.Error("Quarantined = false")
+	}
+	if len(store.processed) != 1 || store.processed[0].Status != domain.EventProcessingStatusQuarantined {
+		t.Errorf("processed = %+v", store.processed)
+	}
+}
+
+func TestProcessEventBeforeTransaction(t *testing.T) {
+	store := newFakeEventStore()
+	service := NewEventService(store)
+	tenant, _ := repository.NewTenant(uuid.New())
+
+	result, err := service.ProcessEvent(context.Background(), tenant, ProcessEventInput{
+		ProviderAccountID:     uuid.New(),
+		ProviderCode:          "beta",
+		EventType:             "payment.succeeded",
+		ProviderTransactionID: "missing",
+		StatusRaw:             "SUCCEEDED",
+		OccurredAt:            time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatalf("ProcessEvent() error = %v", err)
+	}
+	if result.Applied || result.Quarantined || result.Duplicate {
+		t.Errorf("result = %+v, want received only", result)
+	}
+}
+
+func TestFallbackDedupKeyStable(t *testing.T) {
+	occurredAt := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	input := ProcessEventInput{ProviderTransactionID: "py_1", EventType: "payment.succeeded", OccurredAt: occurredAt}
+	first := fallbackDedupKey(input)
+	second := fallbackDedupKey(input)
+	if first != second {
+		t.Error("dedup key is not stable")
+	}
+}

@@ -52,7 +52,7 @@ func newTestRepository(t *testing.T) *repository.Repository {
 	}
 
 	_, err := testPool.Exec(context.Background(),
-		`TRUNCATE user_roles, users, provider_accounts, bank_accounts, organizations CASCADE`)
+		`TRUNCATE outbox_events, import_row_errors, import_batches, raw_sources, user_roles, users, provider_accounts, bank_accounts, organizations CASCADE`)
 	if err != nil {
 		t.Fatalf("truncate test data: %v", err)
 	}
