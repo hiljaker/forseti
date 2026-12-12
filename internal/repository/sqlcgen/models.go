@@ -238,6 +238,7 @@ type ProviderEvent struct {
 	ProcessingStatus      string
 	DeliveryCount         int32
 	DedupKey              string
+	ProcessingError       pgtype.Text
 }
 
 type ProviderTransaction struct {
@@ -261,6 +262,7 @@ type ProviderTransaction struct {
 	Version                     int32
 	CreatedAt                   pgtype.Timestamptz
 	RawRowID                    pgtype.Text
+	LastEventOccurredAt         pgtype.Timestamptz
 }
 
 type RawSource struct {

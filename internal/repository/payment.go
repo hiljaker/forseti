@@ -3,9 +3,11 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/hiljaker/forseti/internal/domain"
@@ -508,6 +510,7 @@ func providerTransactionFromRow(row sqlcgen.ProviderTransaction) domain.Provider
 		ParentProviderTransactionID: textPtr(row.ParentProviderTransactionID),
 		RawSourceID:                 uuidPtr(row.RawSourceID),
 		RawRowID:                    textPtr(row.RawRowID),
+		LastEventOccurredAt:         timePtr(row.LastEventOccurredAt),
 		Version:                     int(row.Version),
 		CreatedAt:                   row.CreatedAt.Time.UTC(),
 	}
@@ -545,6 +548,7 @@ func providerEventFromRow(row sqlcgen.ProviderEvent) domain.ProviderEvent {
 		ReceivedAt:            row.ReceivedAt.Time.UTC(),
 		ProcessedAt:           timePtr(row.ProcessedAt),
 		ProcessingStatus:      domain.EventProcessingStatus(row.ProcessingStatus),
+		ProcessingError:       row.ProcessingError.String,
 		DeliveryCount:         int(row.DeliveryCount),
 		DedupKey:              row.DedupKey,
 	}
@@ -605,4 +609,155 @@ func nullableInt4(value *int) pgtype.Int4 {
 		return pgtype.Int4{}
 	}
 	return pgtype.Int4{Int32: int32(*value), Valid: true}
+}
+
+type CreateProviderEventIfAbsentParams struct {
+	Tenant                Tenant
+	ProviderAccountID     uuid.UUID
+	ProviderEventID       string
+	EventType             string
+	ProviderTransactionID *uuid.UUID
+	Payload               json.RawMessage
+	SignatureValid        bool
+	OccurredAt            time.Time
+	ProcessingStatus      domain.EventProcessingStatus
+	DedupKey              string
+}
+
+func (r *Repository) CreateProviderEventIfAbsent(ctx context.Context, params CreateProviderEventIfAbsentParams) (domain.ProviderEvent, bool, error) {
+	id, err := newID()
+	if err != nil {
+		return domain.ProviderEvent{}, false, err
+	}
+	status := params.ProcessingStatus
+	if status == "" {
+		status = domain.EventProcessingStatusReceived
+	}
+	payload := params.Payload
+	if len(payload) == 0 {
+		payload = json.RawMessage(`{}`)
+	}
+	row, err := r.queries.CreateProviderEventIfAbsent(ctx, sqlcgen.CreateProviderEventIfAbsentParams{
+		ID:                    id,
+		OrganizationID:        params.Tenant.OrganizationID(),
+		ProviderAccountID:     params.ProviderAccountID,
+		ProviderEventID:       nullableText(params.ProviderEventID),
+		EventType:             params.EventType,
+		ProviderTransactionID: nullableUUID(params.ProviderTransactionID),
+		Payload:               payload,
+		SignatureValid:        params.SignatureValid,
+		OccurredAt:            nullableTimestamptz(&params.OccurredAt),
+		ReceivedAt:            nullableTimestamptz(timePtrTime(time.Now().UTC())),
+		ProcessedAt:           pgtype.Timestamptz{},
+		ProcessingStatus:      string(status),
+		DeliveryCount:         1,
+		DedupKey:              params.DedupKey,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		existing, getErr := r.GetProviderEventByDedupKey(ctx, params.Tenant, params.ProviderAccountID, params.DedupKey)
+		if getErr != nil {
+			return domain.ProviderEvent{}, false, getErr
+		}
+		return existing, false, nil
+	}
+	if err != nil {
+		mapped := mapError(err)
+		if errors.Is(mapped, ErrConflict) && params.ProviderEventID != "" {
+			existing, getErr := r.GetProviderEventByEventID(ctx, params.Tenant, params.ProviderAccountID, params.ProviderEventID)
+			if getErr == nil {
+				return existing, false, nil
+			}
+		}
+		return domain.ProviderEvent{}, false, mapped
+	}
+	return providerEventFromRow(row), true, nil
+}
+
+func (r *Repository) GetProviderEventByDedupKey(ctx context.Context, tenant Tenant, providerAccountID uuid.UUID, dedupKey string) (domain.ProviderEvent, error) {
+	row, err := r.queries.GetProviderEventByDedupKey(ctx, sqlcgen.GetProviderEventByDedupKeyParams{
+		OrganizationID:    tenant.OrganizationID(),
+		ProviderAccountID: providerAccountID,
+		DedupKey:          dedupKey,
+	})
+	if err != nil {
+		return domain.ProviderEvent{}, mapError(err)
+	}
+	return providerEventFromRow(row), nil
+}
+
+func (r *Repository) GetProviderEventByEventID(ctx context.Context, tenant Tenant, providerAccountID uuid.UUID, eventID string) (domain.ProviderEvent, error) {
+	row, err := r.queries.GetProviderEventByEventID(ctx, sqlcgen.GetProviderEventByEventIDParams{
+		OrganizationID:    tenant.OrganizationID(),
+		ProviderAccountID: providerAccountID,
+		ProviderEventID:   nullableText(eventID),
+	})
+	if err != nil {
+		return domain.ProviderEvent{}, mapError(err)
+	}
+	return providerEventFromRow(row), nil
+}
+
+type UpdateProviderEventProcessingParams struct {
+	Tenant          Tenant
+	ID              uuid.UUID
+	Status          domain.EventProcessingStatus
+	ProcessingError string
+}
+
+func (r *Repository) UpdateProviderEventProcessing(ctx context.Context, params UpdateProviderEventProcessingParams) (domain.ProviderEvent, error) {
+	now := time.Now().UTC()
+	row, err := r.queries.UpdateProviderEventProcessing(ctx, sqlcgen.UpdateProviderEventProcessingParams{
+		ID:               params.ID,
+		OrganizationID:   params.Tenant.OrganizationID(),
+		ProcessingStatus: string(params.Status),
+		ProcessedAt:      nullableTimestamptz(&now),
+		ProcessingError:  nullableText(params.ProcessingError),
+	})
+	if err != nil {
+		return domain.ProviderEvent{}, mapError(err)
+	}
+	return providerEventFromRow(row), nil
+}
+
+func (r *Repository) LockProviderTransaction(ctx context.Context, tenant Tenant, id uuid.UUID) (domain.ProviderTransaction, error) {
+	row, err := r.queries.LockProviderTransaction(ctx, sqlcgen.LockProviderTransactionParams{
+		ID:             id,
+		OrganizationID: tenant.OrganizationID(),
+	})
+	if err != nil {
+		return domain.ProviderTransaction{}, mapError(err)
+	}
+	return providerTransactionFromRow(row), nil
+}
+
+type UpdateProviderTransactionStatusParams struct {
+	Tenant              Tenant
+	ID                  uuid.UUID
+	StatusRaw           string
+	AuthorizationStatus domain.AuthorizationStatus
+	CaptureStatus       domain.CaptureStatus
+	SettlementStatus    domain.SettlementStatus
+	SettledAt           *time.Time
+	LastEventOccurredAt time.Time
+}
+
+func (r *Repository) UpdateProviderTransactionStatus(ctx context.Context, params UpdateProviderTransactionStatusParams) (domain.ProviderTransaction, error) {
+	row, err := r.queries.UpdateProviderTransactionStatus(ctx, sqlcgen.UpdateProviderTransactionStatusParams{
+		ID:                  params.ID,
+		OrganizationID:      params.Tenant.OrganizationID(),
+		StatusRaw:           params.StatusRaw,
+		AuthorizationStatus: string(params.AuthorizationStatus),
+		CaptureStatus:       string(params.CaptureStatus),
+		SettlementStatus:    string(params.SettlementStatus),
+		SettledAt:           nullableTimestamptz(params.SettledAt),
+		LastEventOccurredAt: nullableTimestamptz(&params.LastEventOccurredAt),
+	})
+	if err != nil {
+		return domain.ProviderTransaction{}, mapError(err)
+	}
+	return providerTransactionFromRow(row), nil
+}
+
+func timePtrTime(value time.Time) *time.Time {
+	return &value
 }

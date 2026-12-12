@@ -98,3 +98,45 @@ RETURNING *;
 SELECT * FROM allocations
 WHERE organization_id = $1 AND expected_payment_id = $2
 ORDER BY created_at, id;
+
+-- name: CreateProviderEventIfAbsent :one
+INSERT INTO provider_events (
+    id, organization_id, provider_account_id, provider_event_id, event_type,
+    provider_transaction_id, payload, signature_valid, occurred_at, received_at,
+    processed_at, processing_status, delivery_count, dedup_key
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+ON CONFLICT (provider_account_id, dedup_key) DO NOTHING
+RETURNING *;
+
+-- name: GetProviderEventByDedupKey :one
+SELECT * FROM provider_events
+WHERE organization_id = $1 AND provider_account_id = $2 AND dedup_key = $3;
+
+-- name: GetProviderEventByEventID :one
+SELECT * FROM provider_events
+WHERE organization_id = $1 AND provider_account_id = $2 AND provider_event_id = $3;
+
+-- name: UpdateProviderEventProcessing :one
+UPDATE provider_events
+SET processing_status = $3,
+    processed_at = $4,
+    processing_error = $5
+WHERE id = $1 AND organization_id = $2
+RETURNING *;
+
+-- name: LockProviderTransaction :one
+SELECT * FROM provider_transactions
+WHERE id = $1 AND organization_id = $2
+FOR UPDATE;
+
+-- name: UpdateProviderTransactionStatus :one
+UPDATE provider_transactions
+SET status_raw = $3,
+    authorization_status = $4,
+    capture_status = $5,
+    settlement_status = $6,
+    settled_at = $7,
+    last_event_occurred_at = $8,
+    version = version + 1
+WHERE id = $1 AND organization_id = $2
+RETURNING *;
