@@ -22,9 +22,9 @@ var (
 type Store interface {
 	GetOrganizationBySlug(ctx context.Context, slug string) (domain.Organization, error)
 	GetOrganizationByID(ctx context.Context, id uuid.UUID) (domain.Organization, error)
-	GetUserByEmail(ctx context.Context, organizationID uuid.UUID, email string) (domain.User, error)
-	GetUserByID(ctx context.Context, organizationID, userID uuid.UUID) (domain.User, error)
-	ListRolesByUser(ctx context.Context, userID uuid.UUID) ([]domain.Role, error)
+	GetUserByEmail(ctx context.Context, tenant repository.Tenant, email string) (domain.User, error)
+	GetUserByID(ctx context.Context, tenant repository.Tenant, userID uuid.UUID) (domain.User, error)
+	ListRolesByUser(ctx context.Context, tenant repository.Tenant, userID uuid.UUID) ([]domain.Role, error)
 	CreateSession(ctx context.Context, params repository.CreateSessionParams) (domain.Session, error)
 	GetSessionByTokenHash(ctx context.Context, tokenHash string) (domain.Session, error)
 	RevokeSession(ctx context.Context, tokenHash string) error
@@ -77,7 +77,12 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, err
 		return LoginResult{}, ErrInvalidCredentials
 	}
 
-	user, err := s.store.GetUserByEmail(ctx, organization.ID, email)
+	tenant, err := repository.NewTenant(organization.ID)
+	if err != nil {
+		return LoginResult{}, fmt.Errorf("create tenant: %w", err)
+	}
+
+	user, err := s.store.GetUserByEmail(ctx, tenant, email)
 	if errors.Is(err, repository.ErrNotFound) {
 		return LoginResult{}, ErrInvalidCredentials
 	}
@@ -88,7 +93,7 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, err
 		return LoginResult{}, ErrInvalidCredentials
 	}
 
-	roles, err := s.store.ListRolesByUser(ctx, user.ID)
+	roles, err := s.store.ListRolesByUser(ctx, tenant, user.ID)
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("list roles: %w", err)
 	}
@@ -100,10 +105,10 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, err
 	expiresAt := time.Now().UTC().Add(s.sessionTTL)
 
 	if _, err := s.store.CreateSession(ctx, repository.CreateSessionParams{
-		OrganizationID: organization.ID,
-		UserID:         user.ID,
-		TokenHash:      hashToken(token),
-		ExpiresAt:      expiresAt,
+		Tenant:    tenant,
+		UserID:    user.ID,
+		TokenHash: hashToken(token),
+		ExpiresAt: expiresAt,
 	}); err != nil {
 		return LoginResult{}, fmt.Errorf("create session: %w", err)
 	}
@@ -141,7 +146,12 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 		return Principal{}, ErrUnauthorized
 	}
 
-	user, err := s.store.GetUserByID(ctx, session.OrganizationID, session.UserID)
+	tenant, err := repository.NewTenant(session.OrganizationID)
+	if err != nil {
+		return Principal{}, fmt.Errorf("create tenant: %w", err)
+	}
+
+	user, err := s.store.GetUserByID(ctx, tenant, session.UserID)
 	if errors.Is(err, repository.ErrNotFound) {
 		return Principal{}, ErrUnauthorized
 	}
@@ -152,7 +162,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 		return Principal{}, ErrUnauthorized
 	}
 
-	roles, err := s.store.ListRolesByUser(ctx, user.ID)
+	roles, err := s.store.ListRolesByUser(ctx, tenant, user.ID)
 	if err != nil {
 		return Principal{}, fmt.Errorf("list roles: %w", err)
 	}

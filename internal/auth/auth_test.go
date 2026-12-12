@@ -76,30 +76,39 @@ func (s *fakeStore) GetOrganizationByID(_ context.Context, id uuid.UUID) (domain
 	return organization, nil
 }
 
-func (s *fakeStore) GetUserByEmail(_ context.Context, organizationID uuid.UUID, email string) (domain.User, error) {
-	user, ok := s.usersByEmail[userEmailKey(organizationID, email)]
+func (s *fakeStore) GetUserByEmail(_ context.Context, tenant repository.Tenant, email string) (domain.User, error) {
+	user, ok := s.usersByEmail[userEmailKey(tenant.OrganizationID(), email)]
 	if !ok {
 		return domain.User{}, repository.ErrNotFound
 	}
 	return user, nil
 }
 
-func (s *fakeStore) GetUserByID(_ context.Context, organizationID, userID uuid.UUID) (domain.User, error) {
+func (s *fakeStore) GetUserByID(_ context.Context, tenant repository.Tenant, userID uuid.UUID) (domain.User, error) {
 	user, ok := s.usersByID[userID]
-	if !ok || user.OrganizationID != organizationID {
+	if !ok || user.OrganizationID != tenant.OrganizationID() {
 		return domain.User{}, repository.ErrNotFound
 	}
 	return user, nil
 }
 
-func (s *fakeStore) ListRolesByUser(_ context.Context, userID uuid.UUID) ([]domain.Role, error) {
+func (s *fakeStore) ListRolesByUser(_ context.Context, tenant repository.Tenant, userID uuid.UUID) ([]domain.Role, error) {
+	user, ok := s.usersByID[userID]
+	if !ok || user.OrganizationID != tenant.OrganizationID() {
+		return nil, nil
+	}
 	return s.roles[userID], nil
 }
 
 func (s *fakeStore) CreateSession(_ context.Context, params repository.CreateSessionParams) (domain.Session, error) {
+	user, ok := s.usersByID[params.UserID]
+	if !ok || user.OrganizationID != params.Tenant.OrganizationID() {
+		return domain.Session{}, repository.ErrInvalidReference
+	}
+
 	session := domain.Session{
 		ID:             uuid.New(),
-		OrganizationID: params.OrganizationID,
+		OrganizationID: params.Tenant.OrganizationID(),
 		UserID:         params.UserID,
 		TokenHash:      params.TokenHash,
 		CreatedAt:      time.Now(),

@@ -10,5 +10,7 @@ ON CONFLICT DO NOTHING;
 SELECT roles.*
 FROM roles
 JOIN user_roles ON user_roles.role_id = roles.id
+JOIN users ON users.id = user_roles.user_id
 WHERE user_roles.user_id = $1
+  AND users.organization_id = $2
 ORDER BY roles.name;

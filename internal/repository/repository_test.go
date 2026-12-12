@@ -122,13 +122,17 @@ func TestUserAndRoles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateOrganization() error = %v", err)
 	}
+	tenant, err := repository.NewTenant(org.ID)
+	if err != nil {
+		t.Fatalf("NewTenant() error = %v", err)
+	}
 
 	email := "Analyst-" + uuid.NewString() + "@Example.com"
 	user, err := repo.CreateUser(ctx, repository.CreateUserParams{
-		OrganizationID: org.ID,
-		Email:          email,
-		PasswordHash:   "hashed-password",
-		Name:           "Analyst Demo",
+		Tenant:       tenant,
+		Email:        email,
+		PasswordHash: "hashed-password",
+		Name:         "Analyst Demo",
 	})
 	if err != nil {
 		t.Fatalf("CreateUser() error = %v", err)
@@ -137,7 +141,7 @@ func TestUserAndRoles(t *testing.T) {
 		t.Errorf("Status = %q, want %q", user.Status, domain.UserStatusActive)
 	}
 
-	byEmail, err := repo.GetUserByEmail(ctx, org.ID, email)
+	byEmail, err := repo.GetUserByEmail(ctx, tenant, email)
 	if err != nil {
 		t.Fatalf("GetUserByEmail() error = %v", err)
 	}
@@ -146,7 +150,7 @@ func TestUserAndRoles(t *testing.T) {
 	}
 
 	lowerEmail := strings.ToLower(email)
-	if _, err := repo.GetUserByEmail(ctx, org.ID, lowerEmail); err != nil {
+	if _, err := repo.GetUserByEmail(ctx, tenant, lowerEmail); err != nil {
 		t.Errorf("GetUserByEmail(case-insensitive) error = %v", err)
 	}
 
@@ -157,20 +161,24 @@ func TestUserAndRoles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateOrganization(other) error = %v", err)
 	}
-	if _, err := repo.GetUserByID(ctx, otherOrg.ID, user.ID); !errors.Is(err, repository.ErrNotFound) {
+	otherTenant, err := repository.NewTenant(otherOrg.ID)
+	if err != nil {
+		t.Fatalf("NewTenant(other) error = %v", err)
+	}
+	if _, err := repo.GetUserByID(ctx, otherTenant, user.ID); !errors.Is(err, repository.ErrNotFound) {
 		t.Errorf("GetUserByID(other org) error = %v, want ErrNotFound", err)
 	}
 
 	for _, role := range []domain.RoleName{domain.RoleAnalyst, domain.RoleSupervisor} {
-		if err := repo.AssignRole(ctx, user.ID, role); err != nil {
+		if err := repo.AssignRole(ctx, tenant, user.ID, role); err != nil {
 			t.Fatalf("AssignRole(%s) error = %v", role, err)
 		}
 	}
-	if err := repo.AssignRole(ctx, user.ID, domain.RoleAnalyst); err != nil {
+	if err := repo.AssignRole(ctx, tenant, user.ID, domain.RoleAnalyst); err != nil {
 		t.Errorf("AssignRole(duplicate) error = %v, want nil", err)
 	}
 
-	roles, err := repo.ListRolesByUser(ctx, user.ID)
+	roles, err := repo.ListRolesByUser(ctx, tenant, user.ID)
 	if err != nil {
 		t.Fatalf("ListRolesByUser() error = %v", err)
 	}
@@ -181,7 +189,7 @@ func TestUserAndRoles(t *testing.T) {
 		t.Errorf("roles = %v, want analyst and supervisor", roles)
 	}
 
-	if err := repo.AssignRole(ctx, user.ID, domain.RoleName("owner")); !errors.Is(err, repository.ErrNotFound) {
+	if err := repo.AssignRole(ctx, tenant, user.ID, domain.RoleName("owner")); !errors.Is(err, repository.ErrNotFound) {
 		t.Errorf("AssignRole(unknown) error = %v, want ErrNotFound", err)
 	}
 }
@@ -197,9 +205,13 @@ func TestProviderAndBankAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateOrganization() error = %v", err)
 	}
+	tenant, err := repository.NewTenant(org.ID)
+	if err != nil {
+		t.Fatalf("NewTenant() error = %v", err)
+	}
 
 	provider, err := repo.CreateProviderAccount(ctx, repository.CreateProviderAccountParams{
-		OrganizationID:     org.ID,
+		Tenant:             tenant,
 		ProviderCode:       "alpha",
 		Name:               "Alpha",
 		ExternalAccountRef: "ext-" + uuid.NewString(),
@@ -213,7 +225,7 @@ func TestProviderAndBankAccounts(t *testing.T) {
 	}
 
 	bank, err := repo.CreateBankAccount(ctx, repository.CreateBankAccountParams{
-		OrganizationID:      org.ID,
+		Tenant:              tenant,
 		BankName:            "Bank Demo",
 		AccountNumberMasked: "****1234",
 		Currency:            "IDR",
@@ -222,7 +234,7 @@ func TestProviderAndBankAccounts(t *testing.T) {
 		t.Fatalf("CreateBankAccount() error = %v", err)
 	}
 
-	providers, err := repo.ListProviderAccounts(ctx, org.ID)
+	providers, err := repo.ListProviderAccounts(ctx, tenant)
 	if err != nil {
 		t.Fatalf("ListProviderAccounts() error = %v", err)
 	}
@@ -230,7 +242,7 @@ func TestProviderAndBankAccounts(t *testing.T) {
 		t.Errorf("providers = %v, want only %s", providers, provider.ID)
 	}
 
-	banks, err := repo.ListBankAccounts(ctx, org.ID)
+	banks, err := repo.ListBankAccounts(ctx, tenant)
 	if err != nil {
 		t.Fatalf("ListBankAccounts() error = %v", err)
 	}
@@ -245,11 +257,138 @@ func TestProviderAndBankAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateOrganization(other) error = %v", err)
 	}
-	if _, err := repo.GetProviderAccount(ctx, otherOrg.ID, provider.ID); !errors.Is(err, repository.ErrNotFound) {
+	otherTenant, err := repository.NewTenant(otherOrg.ID)
+	if err != nil {
+		t.Fatalf("NewTenant(other) error = %v", err)
+	}
+	if _, err := repo.GetProviderAccount(ctx, otherTenant, provider.ID); !errors.Is(err, repository.ErrNotFound) {
 		t.Errorf("GetProviderAccount(other org) error = %v, want ErrNotFound", err)
 	}
-	if _, err := repo.GetBankAccount(ctx, otherOrg.ID, bank.ID); !errors.Is(err, repository.ErrNotFound) {
+	if _, err := repo.GetBankAccount(ctx, otherTenant, bank.ID); !errors.Is(err, repository.ErrNotFound) {
 		t.Errorf("GetBankAccount(other org) error = %v, want ErrNotFound", err)
+	}
+
+	otherProviders, err := repo.ListProviderAccounts(ctx, otherTenant)
+	if err != nil {
+		t.Fatalf("ListProviderAccounts(other) error = %v", err)
+	}
+	if len(otherProviders) != 0 {
+		t.Errorf("other org providers = %v, want empty", otherProviders)
+	}
+	otherBanks, err := repo.ListBankAccounts(ctx, otherTenant)
+	if err != nil {
+		t.Fatalf("ListBankAccounts(other) error = %v", err)
+	}
+	if len(otherBanks) != 0 {
+		t.Errorf("other org banks = %v, want empty", otherBanks)
+	}
+}
+
+func TestTenantIsolation(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+
+	orgA, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{
+		Name: "PT Tenant A",
+		Slug: "org-" + uuid.NewString(),
+	})
+	if err != nil {
+		t.Fatalf("CreateOrganization(A) error = %v", err)
+	}
+	orgB, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{
+		Name: "PT Tenant B",
+		Slug: "org-" + uuid.NewString(),
+	})
+	if err != nil {
+		t.Fatalf("CreateOrganization(B) error = %v", err)
+	}
+	tenantA, err := repository.NewTenant(orgA.ID)
+	if err != nil {
+		t.Fatalf("NewTenant(A) error = %v", err)
+	}
+	tenantB, err := repository.NewTenant(orgB.ID)
+	if err != nil {
+		t.Fatalf("NewTenant(B) error = %v", err)
+	}
+
+	userA, err := repo.CreateUser(ctx, repository.CreateUserParams{
+		Tenant:       tenantA,
+		Email:        "tenant-" + uuid.NewString() + "@example.test",
+		PasswordHash: "hash",
+		Name:         "Tenant User A",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser(A) error = %v", err)
+	}
+
+	if _, err := repo.GetUserByID(ctx, tenantB, userA.ID); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("GetUserByID(cross-org) error = %v, want ErrNotFound", err)
+	}
+
+	if err := repo.AssignRole(ctx, tenantB, userA.ID, domain.RoleAnalyst); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("AssignRole(cross-org) error = %v, want ErrNotFound", err)
+	}
+
+	roles, err := repo.ListRolesByUser(ctx, tenantB, userA.ID)
+	if err != nil {
+		t.Fatalf("ListRolesByUser(cross-org) error = %v", err)
+	}
+	if len(roles) != 0 {
+		t.Errorf("ListRolesByUser(cross-org) = %v, want empty", roles)
+	}
+
+	if err := repo.AssignRole(ctx, tenantA, userA.ID, domain.RoleAnalyst); err != nil {
+		t.Fatalf("AssignRole(same-org) error = %v", err)
+	}
+
+	if _, err := repo.CreateSession(ctx, repository.CreateSessionParams{
+		Tenant:    tenantB,
+		UserID:    userA.ID,
+		TokenHash: "cross-org-" + uuid.NewString(),
+		ExpiresAt: time.Now().Add(time.Hour),
+	}); !errors.Is(err, repository.ErrInvalidReference) {
+		t.Errorf("CreateSession(cross-org) error = %v, want ErrInvalidReference", err)
+	}
+
+	providerA, err := repo.CreateProviderAccount(ctx, repository.CreateProviderAccountParams{
+		Tenant:             tenantA,
+		ProviderCode:       "alpha",
+		Name:               "Alpha A",
+		ExternalAccountRef: "ext-" + uuid.NewString(),
+	})
+	if err != nil {
+		t.Fatalf("CreateProviderAccount(A) error = %v", err)
+	}
+	bankA, err := repo.CreateBankAccount(ctx, repository.CreateBankAccountParams{
+		Tenant:              tenantA,
+		BankName:            "Bank A",
+		AccountNumberMasked: "****1111",
+		Currency:            "IDR",
+	})
+	if err != nil {
+		t.Fatalf("CreateBankAccount(A) error = %v", err)
+	}
+
+	if _, err := repo.GetProviderAccount(ctx, tenantB, providerA.ID); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("GetProviderAccount(cross-org) error = %v, want ErrNotFound", err)
+	}
+	if _, err := repo.GetBankAccount(ctx, tenantB, bankA.ID); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("GetBankAccount(cross-org) error = %v, want ErrNotFound", err)
+	}
+
+	providersB, err := repo.ListProviderAccounts(ctx, tenantB)
+	if err != nil {
+		t.Fatalf("ListProviderAccounts(B) error = %v", err)
+	}
+	if len(providersB) != 0 {
+		t.Errorf("ListProviderAccounts(B) = %v, want empty", providersB)
+	}
+	banksB, err := repo.ListBankAccounts(ctx, tenantB)
+	if err != nil {
+		t.Fatalf("ListBankAccounts(B) error = %v", err)
+	}
+	if len(banksB) != 0 {
+		t.Errorf("ListBankAccounts(B) = %v, want empty", banksB)
 	}
 }
 
@@ -291,12 +430,20 @@ func TestSeedDemo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetOrganizationBySlug(acme) error = %v", err)
 	}
+	nusTenant, err := repository.NewTenant(nus.ID)
+	if err != nil {
+		t.Fatalf("NewTenant(nus) error = %v", err)
+	}
+	acmeTenant, err := repository.NewTenant(acme.ID)
+	if err != nil {
+		t.Fatalf("NewTenant(acme) error = %v", err)
+	}
 
-	nusAnalyst, err := repo.GetUserByEmail(ctx, nus.ID, "analyst@example.test")
+	nusAnalyst, err := repo.GetUserByEmail(ctx, nusTenant, "analyst@example.test")
 	if err != nil {
 		t.Fatalf("GetUserByEmail(nus) error = %v", err)
 	}
-	acmeAnalyst, err := repo.GetUserByEmail(ctx, acme.ID, "analyst@example.test")
+	acmeAnalyst, err := repo.GetUserByEmail(ctx, acmeTenant, "analyst@example.test")
 	if err != nil {
 		t.Fatalf("GetUserByEmail(acme) error = %v", err)
 	}
@@ -304,7 +451,7 @@ func TestSeedDemo(t *testing.T) {
 		t.Error("same email in different organizations returned the same user")
 	}
 
-	roles, err := repo.ListRolesByUser(ctx, nusAnalyst.ID)
+	roles, err := repo.ListRolesByUser(ctx, nusTenant, nusAnalyst.ID)
 	if err != nil {
 		t.Fatalf("ListRolesByUser() error = %v", err)
 	}
@@ -324,21 +471,25 @@ func TestSessionLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateOrganization() error = %v", err)
 	}
+	tenant, err := repository.NewTenant(org.ID)
+	if err != nil {
+		t.Fatalf("NewTenant() error = %v", err)
+	}
 	user, err := repo.CreateUser(ctx, repository.CreateUserParams{
-		OrganizationID: org.ID,
-		Email:          "session-" + uuid.NewString() + "@example.test",
-		PasswordHash:   "hash",
-		Name:           "Session User",
+		Tenant:       tenant,
+		Email:        "session-" + uuid.NewString() + "@example.test",
+		PasswordHash: "hash",
+		Name:         "Session User",
 	})
 	if err != nil {
 		t.Fatalf("CreateUser() error = %v", err)
 	}
 
 	session, err := repo.CreateSession(ctx, repository.CreateSessionParams{
-		OrganizationID: org.ID,
-		UserID:         user.ID,
-		TokenHash:      "session-" + uuid.NewString(),
-		ExpiresAt:      time.Now().Add(time.Hour),
+		Tenant:    tenant,
+		UserID:    user.ID,
+		TokenHash: "session-" + uuid.NewString(),
+		ExpiresAt: time.Now().Add(time.Hour),
 	})
 	if err != nil {
 		t.Fatalf("CreateSession() error = %v", err)
@@ -367,10 +518,10 @@ func TestSessionLifecycle(t *testing.T) {
 
 	expiredHash := "expired-" + uuid.NewString()
 	if _, err := repo.CreateSession(ctx, repository.CreateSessionParams{
-		OrganizationID: org.ID,
-		UserID:         user.ID,
-		TokenHash:      expiredHash,
-		ExpiresAt:      time.Now().Add(-time.Minute),
+		Tenant:    tenant,
+		UserID:    user.ID,
+		TokenHash: expiredHash,
+		ExpiresAt: time.Now().Add(-time.Minute),
 	}); err != nil {
 		t.Fatalf("CreateSession(expired) error = %v", err)
 	}

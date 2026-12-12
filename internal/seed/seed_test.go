@@ -45,8 +45,8 @@ func (s *fakeStore) CreateOrganization(_ context.Context, params repository.Crea
 	return organization, nil
 }
 
-func (s *fakeStore) GetUserByEmail(_ context.Context, organizationID uuid.UUID, email string) (domain.User, error) {
-	user, ok := s.users[userKey(organizationID, email)]
+func (s *fakeStore) GetUserByEmail(_ context.Context, tenant repository.Tenant, email string) (domain.User, error) {
+	user, ok := s.users[userKey(tenant.OrganizationID(), email)]
 	if !ok {
 		return domain.User{}, repository.ErrNotFound
 	}
@@ -56,18 +56,18 @@ func (s *fakeStore) GetUserByEmail(_ context.Context, organizationID uuid.UUID, 
 func (s *fakeStore) CreateUser(_ context.Context, params repository.CreateUserParams) (domain.User, error) {
 	user := domain.User{
 		ID:             uuid.New(),
-		OrganizationID: params.OrganizationID,
+		OrganizationID: params.Tenant.OrganizationID(),
 		Email:          params.Email,
 		PasswordHash:   params.PasswordHash,
 		Name:           params.Name,
 		Status:         domain.UserStatusActive,
 		CreatedAt:      time.Now(),
 	}
-	s.users[userKey(params.OrganizationID, params.Email)] = user
+	s.users[userKey(params.Tenant.OrganizationID(), params.Email)] = user
 	return user, nil
 }
 
-func (s *fakeStore) AssignRole(_ context.Context, userID uuid.UUID, roleName domain.RoleName) error {
+func (s *fakeStore) AssignRole(_ context.Context, _ repository.Tenant, userID uuid.UUID, roleName domain.RoleName) error {
 	s.roles[userID] = append(s.roles[userID], roleName)
 	return nil
 }
@@ -112,11 +112,19 @@ func TestRunCreatesDemoDataIdempotently(t *testing.T) {
 
 	nus := store.organizations["nus"]
 	acme := store.organizations["acme"]
-	nusAnalyst, err := store.GetUserByEmail(ctx, nus.ID, "analyst@example.test")
+	nusTenant, err := repository.NewTenant(nus.ID)
+	if err != nil {
+		t.Fatalf("NewTenant(nus) error = %v", err)
+	}
+	acmeTenant, err := repository.NewTenant(acme.ID)
+	if err != nil {
+		t.Fatalf("NewTenant(acme) error = %v", err)
+	}
+	nusAnalyst, err := store.GetUserByEmail(ctx, nusTenant, "analyst@example.test")
 	if err != nil {
 		t.Fatalf("GetUserByEmail(nus) error = %v", err)
 	}
-	acmeAnalyst, err := store.GetUserByEmail(ctx, acme.ID, "analyst@example.test")
+	acmeAnalyst, err := store.GetUserByEmail(ctx, acmeTenant, "analyst@example.test")
 	if err != nil {
 		t.Fatalf("GetUserByEmail(acme) error = %v", err)
 	}

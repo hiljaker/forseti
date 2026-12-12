@@ -11,7 +11,7 @@ import (
 )
 
 type CreateProviderAccountParams struct {
-	OrganizationID     uuid.UUID
+	Tenant             Tenant
 	ProviderCode       string
 	Name               string
 	ExternalAccountRef string
@@ -31,7 +31,7 @@ func (r *Repository) CreateProviderAccount(ctx context.Context, params CreatePro
 
 	row, err := r.queries.CreateProviderAccount(ctx, sqlcgen.CreateProviderAccountParams{
 		ID:                 id,
-		OrganizationID:     params.OrganizationID,
+		OrganizationID:     params.Tenant.OrganizationID(),
 		ProviderCode:       params.ProviderCode,
 		Name:               params.Name,
 		ExternalAccountRef: params.ExternalAccountRef,
@@ -45,10 +45,10 @@ func (r *Repository) CreateProviderAccount(ctx context.Context, params CreatePro
 	return providerAccountFromRow(row), nil
 }
 
-func (r *Repository) GetProviderAccount(ctx context.Context, organizationID, accountID uuid.UUID) (domain.ProviderAccount, error) {
+func (r *Repository) GetProviderAccount(ctx context.Context, tenant Tenant, accountID uuid.UUID) (domain.ProviderAccount, error) {
 	row, err := r.queries.GetProviderAccount(ctx, sqlcgen.GetProviderAccountParams{
 		ID:             accountID,
-		OrganizationID: organizationID,
+		OrganizationID: tenant.OrganizationID(),
 	})
 	if err != nil {
 		return domain.ProviderAccount{}, mapError(err)
@@ -56,8 +56,8 @@ func (r *Repository) GetProviderAccount(ctx context.Context, organizationID, acc
 	return providerAccountFromRow(row), nil
 }
 
-func (r *Repository) ListProviderAccounts(ctx context.Context, organizationID uuid.UUID) ([]domain.ProviderAccount, error) {
-	rows, err := r.queries.ListProviderAccounts(ctx, organizationID)
+func (r *Repository) ListProviderAccounts(ctx context.Context, tenant Tenant) ([]domain.ProviderAccount, error) {
+	rows, err := r.queries.ListProviderAccounts(ctx, tenant.OrganizationID())
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -70,7 +70,7 @@ func (r *Repository) ListProviderAccounts(ctx context.Context, organizationID uu
 }
 
 type CreateBankAccountParams struct {
-	OrganizationID      uuid.UUID
+	Tenant              Tenant
 	BankName            string
 	AccountNumberMasked string
 	Currency            string
@@ -84,7 +84,7 @@ func (r *Repository) CreateBankAccount(ctx context.Context, params CreateBankAcc
 
 	row, err := r.queries.CreateBankAccount(ctx, sqlcgen.CreateBankAccountParams{
 		ID:                  id,
-		OrganizationID:      params.OrganizationID,
+		OrganizationID:      params.Tenant.OrganizationID(),
 		BankName:            params.BankName,
 		AccountNumberMasked: params.AccountNumberMasked,
 		Currency:            params.Currency,
@@ -97,10 +97,10 @@ func (r *Repository) CreateBankAccount(ctx context.Context, params CreateBankAcc
 	return bankAccountFromRow(row), nil
 }
 
-func (r *Repository) GetBankAccount(ctx context.Context, organizationID, accountID uuid.UUID) (domain.BankAccount, error) {
+func (r *Repository) GetBankAccount(ctx context.Context, tenant Tenant, accountID uuid.UUID) (domain.BankAccount, error) {
 	row, err := r.queries.GetBankAccount(ctx, sqlcgen.GetBankAccountParams{
 		ID:             accountID,
-		OrganizationID: organizationID,
+		OrganizationID: tenant.OrganizationID(),
 	})
 	if err != nil {
 		return domain.BankAccount{}, mapError(err)
@@ -108,8 +108,8 @@ func (r *Repository) GetBankAccount(ctx context.Context, organizationID, account
 	return bankAccountFromRow(row), nil
 }
 
-func (r *Repository) ListBankAccounts(ctx context.Context, organizationID uuid.UUID) ([]domain.BankAccount, error) {
-	rows, err := r.queries.ListBankAccounts(ctx, organizationID)
+func (r *Repository) ListBankAccounts(ctx context.Context, tenant Tenant) ([]domain.BankAccount, error) {
+	rows, err := r.queries.ListBankAccounts(ctx, tenant.OrganizationID())
 	if err != nil {
 		return nil, mapError(err)
 	}
