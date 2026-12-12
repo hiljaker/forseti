@@ -1,0 +1,92 @@
+-- name: CreateExpectedPayment :one
+INSERT INTO expected_payments (
+    id, organization_id, provider_account_id, merchant_order_ref, merchant_invoice_ref,
+    merchant_expected_ref, expected_amount_minor, currency, status, reconciliation_status,
+    amount_allocated_minor, amount_unallocated_minor, due_at, version
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+RETURNING *;
+
+-- name: GetExpectedPayment :one
+SELECT * FROM expected_payments WHERE id = $1 AND organization_id = $2;
+
+-- name: ListExpectedPayments :many
+SELECT * FROM expected_payments
+WHERE organization_id = $1
+  AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
+ORDER BY created_at DESC, id DESC;
+
+-- name: CreatePaymentAttempt :one
+INSERT INTO payment_attempts (
+    id, organization_id, expected_payment_id, attempt_ref, provider_intent_ref,
+    payment_method, requested_amount_minor, currency, status, retry_of_attempt_id,
+    created_at, completed_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+RETURNING *;
+
+-- name: GetPaymentAttempt :one
+SELECT * FROM payment_attempts WHERE id = $1 AND organization_id = $2;
+
+-- name: ListPaymentAttemptsByExpectedPayment :many
+SELECT * FROM payment_attempts
+WHERE organization_id = $1 AND expected_payment_id = $2
+ORDER BY created_at, id;
+
+-- name: CreateProviderTransaction :one
+INSERT INTO provider_transactions (
+    id, organization_id, provider_account_id, payment_attempt_id, provider_transaction_id,
+    type, amount_minor, currency, status_raw, authorization_status, capture_status,
+    settlement_status, reconciliation_status, occurred_at, settled_at,
+    parent_provider_transaction_id, raw_source_id, version
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+RETURNING *;
+
+-- name: GetProviderTransaction :one
+SELECT * FROM provider_transactions WHERE id = $1 AND organization_id = $2;
+
+-- name: GetProviderTransactionByAttempt :one
+SELECT * FROM provider_transactions
+WHERE organization_id = $1 AND payment_attempt_id = $2;
+
+-- name: CreateModification :one
+INSERT INTO modifications (
+    id, organization_id, provider_account_id, provider_transaction_id,
+    provider_modification_id, type, amount_minor, currency, status, occurred_at,
+    original_reference, raw_source_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+RETURNING *;
+
+-- name: ListModificationsByTransaction :many
+SELECT * FROM modifications
+WHERE organization_id = $1 AND provider_transaction_id = $2
+ORDER BY occurred_at, id;
+
+-- name: CreateProviderEvent :one
+INSERT INTO provider_events (
+    id, organization_id, provider_account_id, provider_event_id, event_type,
+    provider_transaction_id, payload, signature_valid, occurred_at, received_at,
+    processed_at, processing_status, delivery_count, dedup_key
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+RETURNING *;
+
+-- name: ListProviderEventsByTransaction :many
+SELECT * FROM provider_events
+WHERE organization_id = $1 AND provider_transaction_id = $2
+ORDER BY occurred_at, id;
+
+-- name: IncrementProviderEventDelivery :one
+UPDATE provider_events
+SET delivery_count = delivery_count + 1
+WHERE id = $1 AND organization_id = $2
+RETURNING *;
+
+-- name: CreateAllocation :one
+INSERT INTO allocations (
+    id, organization_id, expected_payment_id, provider_transaction_id, match_group_id,
+    amount_minor, rule_id, rule_version, evidence, actor_type, actor_id, status
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+RETURNING *;
+
+-- name: ListAllocationsByExpectedPayment :many
+SELECT * FROM allocations
+WHERE organization_id = $1 AND expected_payment_id = $2
+ORDER BY created_at, id;

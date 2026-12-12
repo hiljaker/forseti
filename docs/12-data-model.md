@@ -418,6 +418,14 @@ Catatan: candidate tidak auto-match. Accept menghasilkan manual match yang mengi
 | status                  | TEXT        | active/reversed              |
 | created_at              | TIMESTAMPTZ |                              |
 
+Catatan implementasi Sprint 3:
+
+- `provider_transactions.raw_source_id` dan `modifications.raw_source_id` nullable tanpa FK sampai tabel `raw_sources` dibuat di Sprint 4.
+- `allocations.match_group_id` nullable tanpa FK sampai `match_groups` dibuat di Sprint 6.
+- `allocations.rule_id` mereferensikan `matching_rules.id`; `rule_version` disalin saat alokasi dibuat.
+- `provider_events` immutable pada identity dan payload. Trigger database hanya mengizinkan perubahan `delivery_count`, `processing_status`, dan `processed_at`.
+- Composite FK `(organization_id, id)` mencegah referensi lintas organisasi pada expected payment, attempt, transaction, dan config.
+
 ## 6. Tabel reserve dan settlement
 
 ### reserve_movements

@@ -9,6 +9,22 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Allocation struct {
+	ID                    uuid.UUID
+	OrganizationID        uuid.UUID
+	ExpectedPaymentID     uuid.UUID
+	ProviderTransactionID uuid.UUID
+	MatchGroupID          pgtype.UUID
+	AmountMinor           int64
+	RuleID                pgtype.UUID
+	RuleVersion           pgtype.Int4
+	Evidence              []byte
+	ActorType             string
+	ActorID               pgtype.UUID
+	Status                string
+	CreatedAt             pgtype.Timestamptz
+}
+
 type ApiKey struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
@@ -42,6 +58,24 @@ type BankAccount struct {
 	AccountNumberMasked string
 	Currency            string
 	Status              string
+}
+
+type ExpectedPayment struct {
+	ID                     uuid.UUID
+	OrganizationID         uuid.UUID
+	ProviderAccountID      uuid.UUID
+	MerchantOrderRef       pgtype.Text
+	MerchantInvoiceRef     pgtype.Text
+	MerchantExpectedRef    pgtype.Text
+	ExpectedAmountMinor    int64
+	Currency               string
+	Status                 string
+	ReconciliationStatus   string
+	AmountAllocatedMinor   int64
+	AmountUnallocatedMinor int64
+	DueAt                  pgtype.Timestamptz
+	Version                int32
+	CreatedAt              pgtype.Timestamptz
 }
 
 type ExpectedWindow struct {
@@ -87,12 +121,43 @@ type MatchingRule struct {
 	CreatedAt      pgtype.Timestamptz
 }
 
+type Modification struct {
+	ID                     uuid.UUID
+	OrganizationID         uuid.UUID
+	ProviderAccountID      uuid.UUID
+	ProviderTransactionID  uuid.UUID
+	ProviderModificationID string
+	Type                   string
+	AmountMinor            int64
+	Currency               string
+	Status                 string
+	OccurredAt             pgtype.Timestamptz
+	OriginalReference      pgtype.Text
+	RawSourceID            pgtype.UUID
+	CreatedAt              pgtype.Timestamptz
+}
+
 type Organization struct {
 	ID        uuid.UUID
 	Name      string
 	Slug      string
 	Status    string
 	CreatedAt pgtype.Timestamptz
+}
+
+type PaymentAttempt struct {
+	ID                   uuid.UUID
+	OrganizationID       uuid.UUID
+	ExpectedPaymentID    uuid.UUID
+	AttemptRef           string
+	ProviderIntentRef    pgtype.Text
+	PaymentMethod        string
+	RequestedAmountMinor int64
+	Currency             string
+	Status               string
+	RetryOfAttemptID     pgtype.UUID
+	CreatedAt            pgtype.Timestamptz
+	CompletedAt          pgtype.Timestamptz
 }
 
 type ProviderAccount struct {
@@ -103,6 +168,45 @@ type ProviderAccount struct {
 	ExternalAccountRef string
 	Config             []byte
 	Status             string
+}
+
+type ProviderEvent struct {
+	ID                    uuid.UUID
+	OrganizationID        uuid.UUID
+	ProviderAccountID     uuid.UUID
+	ProviderEventID       pgtype.Text
+	EventType             string
+	ProviderTransactionID pgtype.UUID
+	Payload               []byte
+	SignatureValid        bool
+	OccurredAt            pgtype.Timestamptz
+	ReceivedAt            pgtype.Timestamptz
+	ProcessedAt           pgtype.Timestamptz
+	ProcessingStatus      string
+	DeliveryCount         int32
+	DedupKey              string
+}
+
+type ProviderTransaction struct {
+	ID                          uuid.UUID
+	OrganizationID              uuid.UUID
+	ProviderAccountID           uuid.UUID
+	PaymentAttemptID            pgtype.UUID
+	ProviderTransactionID       string
+	Type                        string
+	AmountMinor                 int64
+	Currency                    string
+	StatusRaw                   string
+	AuthorizationStatus         string
+	CaptureStatus               string
+	SettlementStatus            string
+	ReconciliationStatus        string
+	OccurredAt                  pgtype.Timestamptz
+	SettledAt                   pgtype.Timestamptz
+	ParentProviderTransactionID pgtype.Text
+	RawSourceID                 pgtype.UUID
+	Version                     int32
+	CreatedAt                   pgtype.Timestamptz
 }
 
 type ReservePolicy struct {
