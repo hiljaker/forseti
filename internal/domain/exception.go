@@ -1,0 +1,60 @@
+package domain
+
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type ExceptionLayer string
+
+const (
+	ExceptionLayerPayment    ExceptionLayer = "payment"
+	ExceptionLayerSettlement ExceptionLayer = "settlement"
+	ExceptionLayerBank       ExceptionLayer = "bank"
+)
+
+type ExceptionSeverity string
+
+const (
+	ExceptionSeverityCritical ExceptionSeverity = "critical"
+	ExceptionSeverityHigh     ExceptionSeverity = "high"
+	ExceptionSeverityMedium   ExceptionSeverity = "medium"
+	ExceptionSeverityLow      ExceptionSeverity = "low"
+)
+
+type ExceptionStatus string
+
+const (
+	ExceptionStatusOpen            ExceptionStatus = "open"
+	ExceptionStatusAssigned        ExceptionStatus = "assigned"
+	ExceptionStatusInReview        ExceptionStatus = "in_review"
+	ExceptionStatusPendingApproval ExceptionStatus = "pending_approval"
+	ExceptionStatusResolved        ExceptionStatus = "resolved"
+	ExceptionStatusClosed          ExceptionStatus = "closed"
+	ExceptionStatusReopened        ExceptionStatus = "reopened"
+)
+
+type ExceptionCase struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Layer          ExceptionLayer
+	Type           string
+	ReasonCode     string
+	Severity       ExceptionSeverity
+	Status         ExceptionStatus
+	EntityType     string
+	EntityID       uuid.UUID
+	AmountMinor    *int64
+	Currency       string
+	AssigneeID     *uuid.UUID
+	RunID          *uuid.UUID
+	OpenedAt       time.Time
+	DueAt          *time.Time
+	ResolvedAt     *time.Time
+	ClosedAt       *time.Time
+	ResolutionType *string
+	ResolutionNote *string
+	Evidence       json.RawMessage
+}

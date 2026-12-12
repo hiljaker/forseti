@@ -60,6 +60,29 @@ type BankAccount struct {
 	Status              string
 }
 
+type ExceptionCase struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Layer          string
+	Type           string
+	ReasonCode     string
+	Severity       string
+	Status         string
+	EntityType     string
+	EntityID       uuid.UUID
+	AmountMinor    pgtype.Int8
+	Currency       string
+	AssigneeID     pgtype.UUID
+	RunID          pgtype.UUID
+	OpenedAt       pgtype.Timestamptz
+	DueAt          pgtype.Timestamptz
+	ResolvedAt     pgtype.Timestamptz
+	ClosedAt       pgtype.Timestamptz
+	ResolutionType pgtype.Text
+	ResolutionNote pgtype.Text
+	Evidence       []byte
+}
+
 type ExpectedPayment struct {
 	ID                     uuid.UUID
 	OrganizationID         uuid.UUID

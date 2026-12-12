@@ -1,0 +1,342 @@
+package repository
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/hiljaker/forseti/internal/domain"
+	"github.com/hiljaker/forseti/internal/repository/sqlcgen"
+)
+
+var ErrOverAllocation = errors.New("repository: allocation exceeds transaction amount")
+
+type OverpaymentError struct {
+	Exception domain.ExceptionCase
+}
+
+func (e *OverpaymentError) Error() string {
+	return "repository: allocation exceeds expected payment amount"
+}
+
+type CreateAllocationWithConstraintsParams struct {
+	Tenant                Tenant
+	ExpectedPaymentID     uuid.UUID
+	ProviderTransactionID uuid.UUID
+	AmountMinor           int64
+	RuleID                *uuid.UUID
+	RuleVersion           *int
+	Evidence              json.RawMessage
+	ActorType             domain.ActorType
+	ActorID               *uuid.UUID
+	Status                domain.AllocationStatus
+	Audit                 AuditInfo
+}
+
+type CreateAllocationResult struct {
+	Allocation      domain.Allocation
+	ExpectedPayment domain.ExpectedPayment
+	Transaction     domain.ProviderTransaction
+	Exception       *domain.ExceptionCase
+}
+
+func (r *Repository) CreateAllocationWithConstraints(ctx context.Context, params CreateAllocationWithConstraintsParams) (CreateAllocationResult, error) {
+	allocationID, err := newID()
+	if err != nil {
+		return CreateAllocationResult{}, err
+	}
+	status := params.Status
+	if status == "" {
+		status = domain.AllocationStatusActive
+	}
+	evidence := params.Evidence
+	if len(evidence) == 0 {
+		evidence = json.RawMessage(`{}`)
+	}
+
+	var result CreateAllocationResult
+	err = r.withTx(ctx, func(queries *sqlcgen.Queries) error {
+		expectedRow, err := queries.LockExpectedPayment(ctx, sqlcgen.LockExpectedPaymentParams{
+			ID:             params.ExpectedPaymentID,
+			OrganizationID: params.Tenant.OrganizationID(),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		expected := expectedPaymentFromRow(expectedRow)
+
+		transactionRow, err := queries.LockProviderTransaction(ctx, sqlcgen.LockProviderTransactionParams{
+			ID:             params.ProviderTransactionID,
+			OrganizationID: params.Tenant.OrganizationID(),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		transaction := providerTransactionFromRow(transactionRow)
+
+		expectedTotal, err := queries.SumAllocationsForExpectedPayment(ctx, sqlcgen.SumAllocationsForExpectedPaymentParams{
+			OrganizationID:    params.Tenant.OrganizationID(),
+			ExpectedPaymentID: params.ExpectedPaymentID,
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		transactionTotal, err := queries.SumAllocationsForTransaction(ctx, sqlcgen.SumAllocationsForTransactionParams{
+			OrganizationID:        params.Tenant.OrganizationID(),
+			ProviderTransactionID: params.ProviderTransactionID,
+		})
+		if err != nil {
+			return mapError(err)
+		}
+
+		if transactionTotal+params.AmountMinor > transaction.AmountMinor {
+			return ErrOverAllocation
+		}
+		if expectedTotal+params.AmountMinor > expected.ExpectedAmountMinor {
+			overpayment := expectedTotal + params.AmountMinor - expected.ExpectedAmountMinor
+			exception, err := r.createOverpaymentException(ctx, queries, params, expected, transaction, expectedTotal, overpayment)
+			if err != nil {
+				return err
+			}
+			result.Exception = &exception
+			return nil
+		}
+
+		allocationRow, err := queries.CreateAllocation(ctx, sqlcgen.CreateAllocationParams{
+			ID:                    allocationID,
+			OrganizationID:        params.Tenant.OrganizationID(),
+			ExpectedPaymentID:     params.ExpectedPaymentID,
+			ProviderTransactionID: params.ProviderTransactionID,
+			MatchGroupID:          pgtype.UUID{},
+			AmountMinor:           params.AmountMinor,
+			RuleID:                nullableUUID(params.RuleID),
+			RuleVersion:           nullableInt4(params.RuleVersion),
+			Evidence:              evidence,
+			ActorType:             string(params.ActorType),
+			ActorID:               nullableUUID(params.ActorID),
+			Status:                string(status),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		allocation := allocationFromRow(allocationRow)
+
+		newExpectedTotal := expectedTotal + params.AmountMinor
+		expectedStatus := domain.ExpectedPaymentStatusPartiallyPaid
+		if newExpectedTotal >= expected.ExpectedAmountMinor {
+			expectedStatus = domain.ExpectedPaymentStatusPaid
+		}
+		expectedReconciliation := domain.ReconciliationStatusPartiallyMatched
+		if newExpectedTotal >= expected.ExpectedAmountMinor {
+			expectedReconciliation = domain.ReconciliationStatusMatched
+		}
+		expectedRow, err = queries.UpdateExpectedPaymentAllocation(ctx, sqlcgen.UpdateExpectedPaymentAllocationParams{
+			ID:                     expected.ID,
+			OrganizationID:         params.Tenant.OrganizationID(),
+			AmountAllocatedMinor:   newExpectedTotal,
+			AmountUnallocatedMinor: expected.ExpectedAmountMinor - newExpectedTotal,
+			Status:                 string(expectedStatus),
+			ReconciliationStatus:   string(expectedReconciliation),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		expected = expectedPaymentFromRow(expectedRow)
+
+		newTransactionTotal := transactionTotal + params.AmountMinor
+		transactionReconciliation := domain.ReconciliationStatusPartiallyMatched
+		if newTransactionTotal >= transaction.AmountMinor {
+			transactionReconciliation = domain.ReconciliationStatusMatched
+		}
+		transactionRow, err = queries.UpdateProviderTransactionReconciliation(ctx, sqlcgen.UpdateProviderTransactionReconciliationParams{
+			ID:                   transaction.ID,
+			OrganizationID:       params.Tenant.OrganizationID(),
+			ReconciliationStatus: string(transactionReconciliation),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		transaction = providerTransactionFromRow(transactionRow)
+
+		after, err := json.Marshal(allocationAuditPayload(allocation))
+		if err != nil {
+			return fmt.Errorf("marshal allocation audit: %w", err)
+		}
+		if err := r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+			Tenant:     params.Tenant,
+			Audit:      params.Audit,
+			Action:     auditActionAllocationCreate,
+			EntityType: auditEntityAllocation,
+			EntityID:   allocation.ID,
+			After:      after,
+		}); err != nil {
+			return err
+		}
+
+		result.Allocation = allocation
+		result.ExpectedPayment = expected
+		result.Transaction = transaction
+		return nil
+	})
+	if err != nil {
+		return CreateAllocationResult{}, err
+	}
+	if result.Exception != nil {
+		return result, &OverpaymentError{Exception: *result.Exception}
+	}
+	return result, nil
+}
+
+func (r *Repository) GetExceptionCase(ctx context.Context, tenant Tenant, id uuid.UUID) (domain.ExceptionCase, error) {
+	row, err := r.queries.GetExceptionCase(ctx, sqlcgen.GetExceptionCaseParams{
+		ID:             id,
+		OrganizationID: tenant.OrganizationID(),
+	})
+	if err != nil {
+		return domain.ExceptionCase{}, mapError(err)
+	}
+	return exceptionCaseFromRow(row), nil
+}
+
+func (r *Repository) createOverpaymentException(ctx context.Context, queries *sqlcgen.Queries, params CreateAllocationWithConstraintsParams, expected domain.ExpectedPayment, transaction domain.ProviderTransaction, currentAllocated, overpayment int64) (domain.ExceptionCase, error) {
+	id, err := newID()
+	if err != nil {
+		return domain.ExceptionCase{}, err
+	}
+	evidence, err := json.Marshal(map[string]any{
+		"current_allocated_minor": currentAllocated,
+		"attempted_amount_minor":  params.AmountMinor,
+		"expected_amount_minor":   expected.ExpectedAmountMinor,
+		"provider_transaction_id": transaction.ID,
+	})
+	if err != nil {
+		return domain.ExceptionCase{}, fmt.Errorf("marshal overpayment evidence: %w", err)
+	}
+	row, err := queries.CreateExceptionCase(ctx, sqlcgen.CreateExceptionCaseParams{
+		ID:             id,
+		OrganizationID: params.Tenant.OrganizationID(),
+		Layer:          string(domain.ExceptionLayerPayment),
+		Type:           "overpayment",
+		ReasonCode:     "OVERPAYMENT",
+		Severity:       string(domain.ExceptionSeverityHigh),
+		Status:         string(domain.ExceptionStatusOpen),
+		EntityType:     "expected_payment",
+		EntityID:       expected.ID,
+		AmountMinor:    pgtype.Int8{Int64: overpayment, Valid: true},
+		Currency:       expected.Currency,
+		Evidence:       evidence,
+		OpenedAt:       pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true},
+	})
+	if err != nil {
+		return domain.ExceptionCase{}, mapError(err)
+	}
+	exception := exceptionCaseFromRow(row)
+
+	after, err := json.Marshal(exceptionAuditPayload(exception))
+	if err != nil {
+		return domain.ExceptionCase{}, fmt.Errorf("marshal exception audit: %w", err)
+	}
+	if err := r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+		Tenant:     params.Tenant,
+		Audit:      params.Audit,
+		Action:     auditActionExceptionCreate,
+		EntityType: auditEntityException,
+		EntityID:   exception.ID,
+		After:      after,
+	}); err != nil {
+		return domain.ExceptionCase{}, err
+	}
+	return exception, nil
+}
+
+func exceptionCaseFromRow(row sqlcgen.ExceptionCase) domain.ExceptionCase {
+	exception := domain.ExceptionCase{
+		ID:             row.ID,
+		OrganizationID: row.OrganizationID,
+		Layer:          domain.ExceptionLayer(row.Layer),
+		Type:           row.Type,
+		ReasonCode:     row.ReasonCode,
+		Severity:       domain.ExceptionSeverity(row.Severity),
+		Status:         domain.ExceptionStatus(row.Status),
+		EntityType:     row.EntityType,
+		EntityID:       row.EntityID,
+		Currency:       row.Currency,
+		OpenedAt:       row.OpenedAt.Time.UTC(),
+		Evidence:       json.RawMessage(row.Evidence),
+	}
+	if row.AmountMinor.Valid {
+		amount := row.AmountMinor.Int64
+		exception.AmountMinor = &amount
+	}
+	exception.AssigneeID = uuidPtr(row.AssigneeID)
+	exception.RunID = uuidPtr(row.RunID)
+	exception.DueAt = timePtr(row.DueAt)
+	exception.ResolvedAt = timePtr(row.ResolvedAt)
+	exception.ClosedAt = timePtr(row.ClosedAt)
+	exception.ResolutionType = textPtr(row.ResolutionType)
+	exception.ResolutionNote = textPtr(row.ResolutionNote)
+	return exception
+}
+
+type allocationAudit struct {
+	ID                    uuid.UUID       `json:"id"`
+	ExpectedPaymentID     uuid.UUID       `json:"expected_payment_id"`
+	ProviderTransactionID uuid.UUID       `json:"provider_transaction_id"`
+	AmountMinor           int64           `json:"amount_minor"`
+	RuleID                *uuid.UUID      `json:"rule_id,omitempty"`
+	RuleVersion           *int            `json:"rule_version,omitempty"`
+	Evidence              json.RawMessage `json:"evidence"`
+	ActorType             string          `json:"actor_type"`
+	ActorID               *uuid.UUID      `json:"actor_id,omitempty"`
+	Status                string          `json:"status"`
+}
+
+func allocationAuditPayload(allocation domain.Allocation) allocationAudit {
+	return allocationAudit{
+		ID:                    allocation.ID,
+		ExpectedPaymentID:     allocation.ExpectedPaymentID,
+		ProviderTransactionID: allocation.ProviderTransactionID,
+		AmountMinor:           allocation.AmountMinor,
+		RuleID:                allocation.RuleID,
+		RuleVersion:           allocation.RuleVersion,
+		Evidence:              allocation.Evidence,
+		ActorType:             string(allocation.ActorType),
+		ActorID:               allocation.ActorID,
+		Status:                string(allocation.Status),
+	}
+}
+
+type exceptionAudit struct {
+	ID          uuid.UUID       `json:"id"`
+	Layer       string          `json:"layer"`
+	Type        string          `json:"type"`
+	ReasonCode  string          `json:"reason_code"`
+	Severity    string          `json:"severity"`
+	Status      string          `json:"status"`
+	EntityType  string          `json:"entity_type"`
+	EntityID    uuid.UUID       `json:"entity_id"`
+	AmountMinor *int64          `json:"amount_minor,omitempty"`
+	Currency    string          `json:"currency"`
+	Evidence    json.RawMessage `json:"evidence"`
+}
+
+func exceptionAuditPayload(exception domain.ExceptionCase) exceptionAudit {
+	return exceptionAudit{
+		ID:          exception.ID,
+		Layer:       string(exception.Layer),
+		Type:        exception.Type,
+		ReasonCode:  exception.ReasonCode,
+		Severity:    string(exception.Severity),
+		Status:      string(exception.Status),
+		EntityType:  exception.EntityType,
+		EntityID:    exception.EntityID,
+		AmountMinor: exception.AmountMinor,
+		Currency:    exception.Currency,
+		Evidence:    exception.Evidence,
+	}
+}

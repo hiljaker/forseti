@@ -606,6 +606,11 @@ Unique: `(bank_entry_id, payout_id)`.
 
 ## 8. Tabel exception, period, audit
 
+Catatan implementasi Sprint 4:
+
+- `exception_cases` dibuat lebih awal untuk mencatat `OVERPAYMENT` saat allocation melebihi nominal expected payment. Lifecycle assignment/action/approval tetap Sprint 10.
+- Allocation memakai row lock pada expected payment dan provider transaction, menghitung total `active + pending_approval`, lalu menolak over-allocation. Overpayment membuat exception dan tidak membuat allocation.
+
 ### exception_cases
 
 | Kolom           | Tipe        | Catatan                                                           |
