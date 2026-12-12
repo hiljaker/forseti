@@ -322,7 +322,7 @@ Prasyarat akun: Vercel, Render, Neon, CloudAMQP, Cloudflare, UptimeRobot, opsion
 2. Buat CloudAMQP RabbitMQ; simpan `RABBITMQ_URL` (`amqps`).
 3. Buat bucket R2; aktifkan CORS untuk origin Vercel; simpan endpoint/key.
 4. Deploy Render web service:
-   - Dockerfile `deploy/docker/api.Dockerfile`.
+   - Dockerfile `deploy/docker/Dockerfile` (target default `api`).
    - Env: `APP_ENV=production`, `DATABASE_URL`, `RABBITMQ_URL`, `S3_*`.
    - `RUN_WORKER=true`.
    - `PORT` dari Render.

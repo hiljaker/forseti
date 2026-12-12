@@ -141,9 +141,9 @@ jobs:
       - name: Build binaries
         run: |
           mkdir -p dist
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags="-s -w" -o dist/api ./cmd/api
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags="-s -w" -o dist/worker ./cmd/worker
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags="-s -w" -o dist/migrate ./cmd/migrate
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags nomsgpack -buildvcs=false -trimpath -ldflags="-s -w" -o dist/api ./cmd/api
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags nomsgpack -buildvcs=false -trimpath -ldflags="-s -w" -o dist/worker ./cmd/worker
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags nomsgpack -buildvcs=false -trimpath -ldflags="-s -w" -o dist/migrate ./cmd/migrate
       - name: Upload binaries
         uses: actions/upload-artifact@v7
         with:
@@ -155,26 +155,32 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: deploy/docker/api.Dockerfile
+          file: deploy/docker/Dockerfile
+          target: api
+          build-args: GO_BUILD_PARALLEL=4
           push: false
           load: false
-          cache-from: type=gha,scope=api
-          cache-to: type=gha,mode=max,scope=api
+          cache-from: type=gha,scope=forseti
+          cache-to: type=gha,mode=max,scope=forseti
       - name: Build worker image
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: deploy/docker/worker.Dockerfile
+          file: deploy/docker/Dockerfile
+          target: worker
+          build-args: GO_BUILD_PARALLEL=4
           push: false
           load: false
-          cache-from: type=gha,scope=worker
-          cache-to: type=gha,mode=max,scope=worker
+          cache-from: type=gha,scope=forseti
+          cache-to: type=gha,mode=max,scope=forseti
       - name: Build migrate image
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: deploy/docker/migrate.Dockerfile
+          file: deploy/docker/Dockerfile
+          target: migrate
+          build-args: GO_BUILD_PARALLEL=4
           push: false
           load: false
-          cache-from: type=gha,scope=migrate
-          cache-to: type=gha,mode=max,scope=migrate
+          cache-from: type=gha,scope=forseti
+          cache-to: type=gha,mode=max,scope=forseti

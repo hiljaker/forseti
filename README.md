@@ -62,7 +62,7 @@ make down
 | Prometheus          |    `9090` |
 | Grafana             |    `3001` |
 
-`make up` membangun image API/worker/migrate, menjalankan migration, lalu menyalakan API dan worker setelah dependency sehat. Seed demo tersedia lewat `make seed-demo`.
+`make up` membangun image API/worker/migrate secara berurutan, menjalankan migration, lalu menyalakan API dan worker setelah dependency sehat. Seed demo tersedia lewat `make seed-demo`.
 
 Object storage lokal memakai S3Mock (`adobe/s3mock`), karena image MinIO sudah tidak dipublikasikan lagi. S3Mock membuat bucket otomatis dan menerima kredensial dummy. Data lokal bersifat sementara dan hilang saat container dihapus.
 
@@ -229,7 +229,7 @@ Workflow ada di [`.github/workflows/ci.yml`](.github/workflows/ci.yml) dan berja
 - **SQLC** — `sqlc generate` dan gagal jika generated code berubah.
 - **Unit tests** — `go test -race` plus artifact coverage.
 - **Integration tests** — Postgres 16 service, migration up/down, test repository.
-- **Build** — binary API/worker/migrate, artifact build, dan validasi tiga Dockerfile.
+- **Build** — binary API/worker/migrate, artifact build, dan validasi image dari satu Dockerfile multi-target.
 
 Setelah workflow pertama berjalan, aktifkan branch protection `main` dan jadikan job `Lint`, `SQLC`, `Unit tests`, `Integration tests`, dan `Build` sebagai required status checks. GitHub tidak menegakkan branch protection pada repo private di plan Free; opsi yang tersedia adalah menjadikan repo public atau upgrade ke GitHub Team.
 
@@ -251,7 +251,7 @@ internal/repository        # repository dan query sqlc
 internal/seed              # demo identity seed
 internal/transport/http    # router, handler, error, request ID
 migrations/                # SQL migration + embed
-deploy/docker              # Dockerfile API/worker/migrate
+deploy/docker              # Dockerfile multi-target (API/worker/migrate)
 deploy/observability       # OTel collector, Prometheus, Grafana
 docker-compose.yml         # stack lokal
 docs/                      # dokumentasi proyek
