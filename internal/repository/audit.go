@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -15,6 +16,7 @@ const (
 	auditEntityOrganization    = "organization"
 	auditEntityProviderAccount = "provider_account"
 	auditEntityBankAccount     = "bank_account"
+	auditEntityAPIKey          = "api_key"
 
 	auditActionOrganizationCreate    = "organization.create"
 	auditActionOrganizationUpdate    = "organization.update"
@@ -22,6 +24,8 @@ const (
 	auditActionProviderAccountUpdate = "provider_account.update"
 	auditActionBankAccountCreate     = "bank_account.create"
 	auditActionBankAccountUpdate     = "bank_account.update"
+	auditActionAPIKeyCreate          = "api_key.create"
+	auditActionAPIKeyRevoke          = "api_key.revoke"
 )
 
 // AuditInfo adalah aktor yang menulis audit event.
@@ -85,6 +89,55 @@ func (r *Repository) ListAuditEventsByEntity(ctx context.Context, tenant Tenant,
 	return events, nil
 }
 
+type ListAuditEventsParams struct {
+	Tenant          Tenant
+	EntityType      string
+	EntityID        *uuid.UUID
+	ActorID         *uuid.UUID
+	Action          string
+	From            *time.Time
+	To              *time.Time
+	BeforeCreatedAt *time.Time
+	BeforeID        *uuid.UUID
+	Limit           int
+}
+
+func (r *Repository) ListAuditEvents(ctx context.Context, params ListAuditEventsParams) ([]domain.AuditEvent, error) {
+	limit := params.Limit
+	if limit < 1 {
+		limit = 50
+	}
+
+	var beforeCreatedAt *time.Time
+	var beforeID pgtype.UUID
+	if params.BeforeCreatedAt != nil && params.BeforeID != nil {
+		beforeCreatedAt = params.BeforeCreatedAt
+		beforeID = nullableUUID(params.BeforeID)
+	}
+
+	rows, err := r.queries.ListAuditEvents(ctx, sqlcgen.ListAuditEventsParams{
+		OrganizationID:  params.Tenant.OrganizationID(),
+		EntityType:      nullableText(params.EntityType),
+		EntityID:        nullableUUID(params.EntityID),
+		ActorID:         nullableUUID(params.ActorID),
+		Action:          nullableText(params.Action),
+		FromTime:        nullableTimestamptz(params.From),
+		ToTime:          nullableTimestamptz(params.To),
+		BeforeCreatedAt: nullableTimestamptz(beforeCreatedAt),
+		BeforeID:        beforeID,
+		PageLimit:       int32(limit),
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+
+	events := make([]domain.AuditEvent, 0, len(rows))
+	for _, row := range rows {
+		events = append(events, auditEventFromRow(row))
+	}
+	return events, nil
+}
+
 func auditEventFromRow(row sqlcgen.AuditEvent) domain.AuditEvent {
 	var actorID *uuid.UUID
 	if row.ActorID.Valid {
@@ -120,4 +173,11 @@ func nullableText(value string) pgtype.Text {
 		return pgtype.Text{}
 	}
 	return pgtype.Text{String: value, Valid: true}
+}
+
+func nullableTimestamptz(value *time.Time) pgtype.Timestamptz {
+	if value == nil {
+		return pgtype.Timestamptz{}
+	}
+	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
 }

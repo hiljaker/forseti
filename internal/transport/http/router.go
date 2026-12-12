@@ -18,6 +18,8 @@ type RouterConfig struct {
 	Metrics             *observability.Metrics
 	Checkers            []health.Checker
 	Auth                AuthService
+	APIKeys             APIKeyService
+	Audit               AuditService
 	Accounts            AccountService
 	Organizations       OrganizationService
 	SessionCookieSecure bool
@@ -62,8 +64,18 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 		authRoutes.POST("/logout", handleLogout(cfg.Auth, cfg.SessionCookieSecure, logger))
 
 		protected := v1.Group("")
-		protected.Use(requireAuth(cfg.Auth, logger))
+		protected.Use(requireAuth(cfg.Auth, cfg.APIKeys, logger))
 		protect(protected, http.MethodGet, "/me", authz.PermissionProfileRead, handleMe, logger)
+
+		if cfg.APIKeys != nil {
+			protect(protected, http.MethodGet, "/api-keys", authz.PermissionAPIKeyWrite, handleListAPIKeys(cfg.APIKeys, logger), logger)
+			protect(protected, http.MethodPost, "/api-keys", authz.PermissionAPIKeyWrite, handleCreateAPIKey(cfg.APIKeys, logger), logger)
+			protect(protected, http.MethodPost, "/api-keys/:id/revoke", authz.PermissionAPIKeyWrite, handleRevokeAPIKey(cfg.APIKeys, logger), logger)
+		}
+
+		if cfg.Audit != nil {
+			protect(protected, http.MethodGet, "/audit-events", authz.PermissionAuditRead, handleListAuditEvents(cfg.Audit, logger), logger)
+		}
 
 		if cfg.Accounts != nil {
 			protect(protected, http.MethodGet, "/provider-accounts", authz.PermissionConfigRead, handleListProviderAccounts(cfg.Accounts, logger), logger)

@@ -20,6 +20,7 @@ type fakeStore struct {
 	usersByID           map[uuid.UUID]domain.User
 	roles               map[uuid.UUID][]domain.Role
 	sessions            map[string]domain.Session
+	apiKeys             map[uuid.UUID]domain.APIKey
 }
 
 func newFakeStore(t *testing.T) *fakeStore {
@@ -53,6 +54,7 @@ func newFakeStore(t *testing.T) *fakeStore {
 			acmeAnalyst.ID: {analystRole},
 		},
 		sessions: make(map[string]domain.Session),
+		apiKeys:  make(map[uuid.UUID]domain.APIKey),
 	}
 }
 

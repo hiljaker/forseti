@@ -23,6 +23,7 @@ const (
 	PermissionConfigProviderWrite  Permission = "config.provider.write"
 	PermissionConfigBankWrite      Permission = "config.bank.write"
 	PermissionConfigUserWrite      Permission = "config.user.write"
+	PermissionAPIKeyWrite          Permission = "api_key.write"
 	PermissionAuditRead            Permission = "audit.read"
 	PermissionReportExport         Permission = "report.export"
 )
@@ -65,6 +66,7 @@ var rolePermissions = map[domain.RoleName]map[Permission]struct{}{
 		PermissionConfigProviderWrite,
 		PermissionConfigBankWrite,
 		PermissionConfigUserWrite,
+		PermissionAPIKeyWrite,
 		PermissionAuditRead,
 		PermissionReportExport,
 	),

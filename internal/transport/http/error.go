@@ -67,6 +67,7 @@ func AbortDuplicate(c *gin.Context) {
 }
 
 func AbortUnauthorized(c *gin.Context) {
+	c.Header("WWW-Authenticate", "Bearer")
 	Abort(c, stdhttp.StatusUnauthorized, CodeUnauthorized, "unauthorized")
 }
 

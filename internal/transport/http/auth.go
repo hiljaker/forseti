@@ -13,6 +13,7 @@ import (
 
 	"github.com/hiljaker/forseti/internal/auth"
 	"github.com/hiljaker/forseti/internal/domain"
+	"github.com/hiljaker/forseti/internal/repository"
 )
 
 const (
@@ -24,6 +25,13 @@ type AuthService interface {
 	Login(ctx context.Context, input auth.LoginInput) (auth.LoginResult, error)
 	Logout(ctx context.Context, token string) error
 	Authenticate(ctx context.Context, token string) (auth.Principal, error)
+}
+
+type APIKeyService interface {
+	CreateAPIKey(ctx context.Context, tenant repository.Tenant, audit auth.AuditInfo, input auth.CreateAPIKeyInput) (domain.APIKey, string, error)
+	ListAPIKeys(ctx context.Context, tenant repository.Tenant) ([]domain.APIKey, error)
+	RevokeAPIKey(ctx context.Context, tenant repository.Tenant, audit auth.AuditInfo, keyID uuid.UUID) (domain.APIKey, error)
+	AuthenticateAPIKey(ctx context.Context, token string) (auth.Principal, error)
 }
 
 type loginRequest struct {
@@ -45,7 +53,21 @@ type authOrganizationResponse struct {
 }
 
 type authResponse struct {
+	AuthType     string                   `json:"auth_type"`
 	User         authUserResponse         `json:"user"`
+	Organization authOrganizationResponse `json:"organization"`
+	Roles        []string                 `json:"roles"`
+}
+
+type authAPIKeyResponse struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	Role string    `json:"role"`
+}
+
+type apiKeyAuthResponse struct {
+	AuthType     string                   `json:"auth_type"`
+	APIKey       authAPIKeyResponse       `json:"api_key"`
 	Organization authOrganizationResponse `json:"organization"`
 	Roles        []string                 `json:"roles"`
 }
@@ -108,21 +130,38 @@ func handleLogout(service AuthService, secureCookie bool, logger *slog.Logger) g
 	}
 }
 
-func requireAuth(service AuthService, logger *slog.Logger) gin.HandlerFunc {
+func requireAuth(service AuthService, apiKeyService APIKeyService, logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		token, err := c.Cookie(sessionCookieName)
-		if err != nil || token == "" {
+		token, cookieErr := c.Cookie(sessionCookieName)
+		if cookieErr == nil && token != "" {
+			principal, err := service.Authenticate(c.Request.Context(), token)
+			if errors.Is(err, auth.ErrUnauthorized) {
+				AbortUnauthorized(c)
+				return
+			}
+			if err != nil {
+				logger.Error("authenticate failed", "error", err, "request_id", RequestID(c))
+				AbortInternal(c)
+				return
+			}
+			c.Set(authPrincipalKey, principal)
+			c.Next()
+			return
+		}
+
+		apiKey := bearerToken(c.GetHeader("Authorization"))
+		if apiKey == "" || apiKeyService == nil {
 			AbortUnauthorized(c)
 			return
 		}
 
-		principal, err := service.Authenticate(c.Request.Context(), token)
+		principal, err := apiKeyService.AuthenticateAPIKey(c.Request.Context(), apiKey)
 		if errors.Is(err, auth.ErrUnauthorized) {
 			AbortUnauthorized(c)
 			return
 		}
 		if err != nil {
-			logger.Error("authenticate failed", "error", err, "request_id", RequestID(c))
+			logger.Error("authenticate api key failed", "error", err, "request_id", RequestID(c))
 			AbortInternal(c)
 			return
 		}
@@ -132,10 +171,22 @@ func requireAuth(service AuthService, logger *slog.Logger) gin.HandlerFunc {
 	}
 }
 
+func bearerToken(header string) string {
+	const prefix = "bearer "
+	if len(header) <= len(prefix) || !strings.EqualFold(header[:len(prefix)], prefix) {
+		return ""
+	}
+	return strings.TrimSpace(header[len(prefix):])
+}
+
 func handleMe(c *gin.Context) {
 	principal, ok := principalFrom(c)
 	if !ok {
 		AbortUnauthorized(c)
+		return
+	}
+	if principal.APIKey != nil {
+		c.JSON(stdhttp.StatusOK, apiKeyAuthResponseFor(principal))
 		return
 	}
 	c.JSON(stdhttp.StatusOK, authResponseFor(principal.User, principal.Organization, principal.Roles))
@@ -171,6 +222,7 @@ func authResponseFor(user domain.User, organization domain.Organization, roles [
 	}
 
 	return authResponse{
+		AuthType: "session",
 		User: authUserResponse{
 			ID:    user.ID,
 			Email: user.Email,
@@ -180,6 +232,30 @@ func authResponseFor(user domain.User, organization domain.Organization, roles [
 			ID:   organization.ID,
 			Slug: organization.Slug,
 			Name: organization.Name,
+		},
+		Roles: roleNames,
+	}
+}
+
+func apiKeyAuthResponseFor(principal auth.Principal) apiKeyAuthResponse {
+	if principal.APIKey == nil {
+		return apiKeyAuthResponse{}
+	}
+	roleNames := make([]string, 0, len(principal.Roles))
+	for _, role := range principal.Roles {
+		roleNames = append(roleNames, string(role.Name))
+	}
+	return apiKeyAuthResponse{
+		AuthType: "api_key",
+		APIKey: authAPIKeyResponse{
+			ID:   principal.APIKey.ID,
+			Name: principal.APIKey.Name,
+			Role: string(principal.APIKey.Role),
+		},
+		Organization: authOrganizationResponse{
+			ID:   principal.Organization.ID,
+			Slug: principal.Organization.Slug,
+			Name: principal.Organization.Name,
 		},
 		Roles: roleNames,
 	}

@@ -128,6 +128,19 @@ curl -i -b /tmp/forseti.cookies -X POST localhost:8080/v1/auth/logout
 
 Session disimpan di database; cookie `forseti_session` hanya berisi token acak, `HttpOnly`, `SameSite=Lax`, dan `Secure` saat `APP_ENV=production`.
 
+API client memakai API key yang dibuat admin. Plaintext key hanya muncul sekali:
+
+```bash
+curl -s -b /tmp/forseti.cookies \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Ingestion worker","role":"analyst"}' \
+  localhost:8080/v1/api-keys
+
+curl -s -H 'Authorization: Bearer fsk_...' localhost:8080/v1/me
+```
+
+Aksi API key tercatat di audit sebagai actor `system`. Audit event immutable dan bisa dibaca lewat `GET /v1/audit-events` dengan filter `entity_type`, `entity_id`, `actor_id`, `action`, `from`, `to`.
+
 ## Konfigurasi
 
 | Env                           | Default                                 | Nilai                                     |

@@ -339,7 +339,75 @@ Request reopen membuat status `pending_reopen` + approval record `entity_type = 
 | ------ | ------------------ | --------------------------------------------------------- |
 | GET    | `/v1/audit-events` | all (scoped org; analyst hanya entity yang boleh diakses) |
 
-Filter: `entity_type`, `entity_id`, `actor_id`, `from`, `to`.
+Filter: `entity_type`, `entity_id`, `actor_id`, `action`, `from`, `to`, `limit`, `cursor`.
+`from`/`to` menerima RFC3339 atau `YYYY-MM-DD`. Response memakai pagination cursor:
+
+```json
+{
+  "data": [
+    {
+      "id": "aud_01H...",
+      "actor_type": "user",
+      "actor_id": "usr_01H...",
+      "action": "provider_account.update",
+      "entity_type": "provider_account",
+      "entity_id": "pa_01H...",
+      "before": {},
+      "after": {},
+      "reason": null,
+      "request_id": "req_...",
+      "created_at": "2026-12-12T07:15:00Z"
+    }
+  ],
+  "next_cursor": null
+}
+```
+
+Audit event immutable: tidak ada endpoint update/delete.
+
+### 4.13 API keys
+
+| Method | Path                        | Role  |
+| ------ | --------------------------- | ----- |
+| GET    | `/v1/api-keys`              | admin |
+| POST   | `/v1/api-keys`              | admin |
+| POST   | `/v1/api-keys/{id}/revoke`  | admin |
+
+Create:
+
+```json
+POST /v1/api-keys
+{
+  "name": "Ingestion worker",
+  "role": "analyst"
+}
+```
+
+Response `201` memuat plaintext key satu kali:
+
+```json
+{
+  "id": "key_01H...",
+  "name": "Ingestion worker",
+  "role": "analyst",
+  "status": "active",
+  "created_at": "2026-12-12T07:15:00Z",
+  "key": "fsk_..."
+}
+```
+
+List dan revoke tidak pernah mengembalikan `key` atau `key_hash`. Revoke idempotent. Request API memakai `Authorization: Bearer fsk_...`. Jika cookie session dan Bearer dikirim bersamaan, session cookie dipakai.
+
+`GET /v1/me` untuk API key mengembalikan `auth_type = "api_key"` tanpa objek `user`:
+
+```json
+{
+  "auth_type": "api_key",
+  "api_key": {"id": "key_01H...", "name": "Ingestion worker", "role": "analyst"},
+  "organization": {"id": "org_01H...", "slug": "nus", "name": "Nusantara Demo"},
+  "roles": ["analyst"]
+}
+```
 
 ### 4.14 Resource pendukung
 

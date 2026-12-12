@@ -96,14 +96,18 @@ Unique: `slug`.
 
 ### api_keys
 
-| Kolom           | Tipe        | Catatan        |
-| --------------- | ----------- | -------------- |
-| id              | UUID        | PK             |
-| organization_id | UUID        | FK             |
-| name            | TEXT        |                |
-| key_hash        | TEXT        | unique         |
-| status          | TEXT        | active/revoked |
-| created_at      | TIMESTAMPTZ |                |
+| Kolom           | Tipe        | Catatan                  |
+| --------------- | ----------- | ------------------------ |
+| id              | UUID        | PK                       |
+| organization_id | UUID        | FK                       |
+| name            | TEXT        |                          |
+| key_hash        | TEXT        | unique; hash SHA-256     |
+| role            | TEXT        | analyst/supervisor/admin |
+| status          | TEXT        | active/revoked           |
+| created_at      | TIMESTAMPTZ |                          |
+| revoked_at      | TIMESTAMPTZ | nullable                 |
+
+API key mewarisi permission role-nya. Plaintext key hanya dikembalikan sekali saat create; database menyimpan hash. Aksi API key tercatat di audit sebagai `actor_type = system` dengan `actor_id = api_keys.id`.
 
 ### sessions
 

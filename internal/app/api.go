@@ -15,6 +15,8 @@ type APIDependencies struct {
 	Metrics             *observability.Metrics
 	Checkers            []health.Checker
 	Auth                transport.AuthService
+	APIKeys             transport.APIKeyService
+	Audit               transport.AuditService
 	Accounts            transport.AccountService
 	Organizations       transport.OrganizationService
 	SessionCookieSecure bool
@@ -30,6 +32,8 @@ func NewAPI(addr string, deps APIDependencies) *http.Server {
 			Metrics:             deps.Metrics,
 			Checkers:            deps.Checkers,
 			Auth:                deps.Auth,
+			APIKeys:             deps.APIKeys,
+			Audit:               deps.Audit,
 			Accounts:            deps.Accounts,
 			Organizations:       deps.Organizations,
 			SessionCookieSecure: deps.SessionCookieSecure,
