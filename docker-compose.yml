@@ -46,7 +46,8 @@ services:
   migrate:
     build:
       context: .
-      dockerfile: deploy/docker/migrate.Dockerfile
+      dockerfile: deploy/docker/Dockerfile
+      target: migrate
     environment:
       APP_ENV: ${APP_ENV:-development}
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -60,7 +61,8 @@ services:
   api:
     build:
       context: .
-      dockerfile: deploy/docker/api.Dockerfile
+      dockerfile: deploy/docker/Dockerfile
+      target: api
     environment:
       APP_ENV: ${APP_ENV:-development}
       PORT: "8080"
@@ -102,7 +104,8 @@ services:
   worker:
     build:
       context: .
-      dockerfile: deploy/docker/worker.Dockerfile
+      dockerfile: deploy/docker/Dockerfile
+      target: worker
     environment:
       APP_ENV: ${APP_ENV:-development}
       LOG_LEVEL: ${LOG_LEVEL:-info}

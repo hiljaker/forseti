@@ -56,8 +56,8 @@ hooks:
 	chmod +x .githooks/*
 	@echo "git hooks installed: .githooks"
 
-up:
-	docker compose up -d --build
+up: docker-build
+	docker compose up -d --no-build
 
 down:
 	docker compose down
@@ -71,5 +71,9 @@ ps:
 compose-config:
 	docker compose config
 
+# Build sequentially so a small Docker VM (for example 2 GB) only compiles one
+# image at a time. The shared build stage is reused from the layer cache.
 docker-build:
-	docker compose build
+	docker compose build migrate
+	docker compose build api
+	docker compose build worker
