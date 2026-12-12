@@ -260,6 +260,7 @@ type ProviderTransaction struct {
 	RawSourceID                 pgtype.UUID
 	Version                     int32
 	CreatedAt                   pgtype.Timestamptz
+	RawRowID                    pgtype.Text
 }
 
 type RawSource struct {

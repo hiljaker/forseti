@@ -10,8 +10,13 @@ import (
 	"time"
 
 	"github.com/hiljaker/forseti/internal/app"
+	"github.com/hiljaker/forseti/internal/ingestion"
 	"github.com/hiljaker/forseti/internal/platform/config"
+	"github.com/hiljaker/forseti/internal/platform/database"
 	"github.com/hiljaker/forseti/internal/platform/observability"
+	"github.com/hiljaker/forseti/internal/platform/queue"
+	"github.com/hiljaker/forseti/internal/platform/storage"
+	"github.com/hiljaker/forseti/internal/repository"
 )
 
 const tracingShutdownTimeout = 5 * time.Second
@@ -49,7 +54,41 @@ func run() error {
 	}
 	defer shutdownTraces(logger, shutdownTracing)
 
-	if err := app.RunWorker(ctx, logger); err != nil {
+	pool, err := database.Open(ctx, cfg.DatabaseURL, cfg.DBMaxConns)
+	if err != nil {
+		return fmt.Errorf("database: %w", err)
+	}
+	defer pool.Close()
+
+	objectStore, err := storage.NewS3(
+		cfg.S3Endpoint,
+		cfg.S3Bucket,
+		cfg.S3Region,
+		cfg.S3AccessKey,
+		cfg.S3SecretKey,
+	)
+	if err != nil {
+		return fmt.Errorf("storage client: %w", err)
+	}
+
+	rabbit, err := queue.NewRabbit(cfg.RabbitMQURL)
+	if err != nil {
+		return fmt.Errorf("queue: %w", err)
+	}
+	defer func() {
+		_ = rabbit.Close()
+	}()
+
+	repo := repository.New(pool)
+	processor := ingestion.NewProcessor(repo, objectStore, 1000000)
+
+	if err := app.RunWorker(ctx, app.WorkerDependencies{
+		Logger:    logger,
+		Outbox:    repo,
+		Publisher: rabbit,
+		Consumer:  rabbit,
+		Processor: processor,
+	}); err != nil {
 		return fmt.Errorf("worker: %w", err)
 	}
 	return nil

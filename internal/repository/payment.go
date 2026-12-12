@@ -154,6 +154,7 @@ type CreateProviderTransactionParams struct {
 	SettledAt                   *time.Time
 	ParentProviderTransactionID string
 	RawSourceID                 *uuid.UUID
+	RawRowID                    string
 }
 
 func (r *Repository) CreateProviderTransaction(ctx context.Context, params CreateProviderTransactionParams) (domain.ProviderTransaction, error) {
@@ -200,6 +201,7 @@ func (r *Repository) CreateProviderTransaction(ctx context.Context, params Creat
 		SettledAt:                   nullableTimestamptz(params.SettledAt),
 		ParentProviderTransactionID: nullableText(params.ParentProviderTransactionID),
 		RawSourceID:                 nullableUUID(params.RawSourceID),
+		RawRowID:                    nullableText(params.RawRowID),
 		Version:                     1,
 	})
 	if err != nil {
@@ -212,6 +214,30 @@ func (r *Repository) GetProviderTransaction(ctx context.Context, tenant Tenant, 
 	row, err := r.queries.GetProviderTransaction(ctx, sqlcgen.GetProviderTransactionParams{
 		ID:             id,
 		OrganizationID: tenant.OrganizationID(),
+	})
+	if err != nil {
+		return domain.ProviderTransaction{}, mapError(err)
+	}
+	return providerTransactionFromRow(row), nil
+}
+
+func (r *Repository) GetProviderTransactionByExternalID(ctx context.Context, tenant Tenant, providerAccountID uuid.UUID, externalID string) (domain.ProviderTransaction, error) {
+	row, err := r.queries.GetProviderTransactionByExternalID(ctx, sqlcgen.GetProviderTransactionByExternalIDParams{
+		OrganizationID:        tenant.OrganizationID(),
+		ProviderAccountID:     providerAccountID,
+		ProviderTransactionID: externalID,
+	})
+	if err != nil {
+		return domain.ProviderTransaction{}, mapError(err)
+	}
+	return providerTransactionFromRow(row), nil
+}
+
+func (r *Repository) GetProviderTransactionByRawRow(ctx context.Context, tenant Tenant, rawSourceID uuid.UUID, rawRowID string) (domain.ProviderTransaction, error) {
+	row, err := r.queries.GetProviderTransactionByRawRow(ctx, sqlcgen.GetProviderTransactionByRawRowParams{
+		OrganizationID: tenant.OrganizationID(),
+		RawSourceID:    nullableUUID(&rawSourceID),
+		RawRowID:       nullableText(rawRowID),
 	})
 	if err != nil {
 		return domain.ProviderTransaction{}, mapError(err)
@@ -481,6 +507,7 @@ func providerTransactionFromRow(row sqlcgen.ProviderTransaction) domain.Provider
 		SettledAt:                   timePtr(row.SettledAt),
 		ParentProviderTransactionID: textPtr(row.ParentProviderTransactionID),
 		RawSourceID:                 uuidPtr(row.RawSourceID),
+		RawRowID:                    textPtr(row.RawRowID),
 		Version:                     int(row.Version),
 		CreatedAt:                   row.CreatedAt.Time.UTC(),
 	}

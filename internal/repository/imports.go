@@ -75,7 +75,10 @@ func (r *Repository) CreateImport(ctx context.Context, params CreateImportParams
 		}
 		batch = importBatchFromRow(row)
 
-		payload, err := json.Marshal(map[string]string{"import_id": batch.ID.String()})
+		payload, err := json.Marshal(map[string]string{
+			"import_id":       batch.ID.String(),
+			"organization_id": params.Tenant.OrganizationID().String(),
+		})
 		if err != nil {
 			return fmt.Errorf("marshal import outbox payload: %w", err)
 		}

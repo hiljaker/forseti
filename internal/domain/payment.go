@@ -171,6 +171,7 @@ type ProviderTransaction struct {
 	SettledAt                   *time.Time
 	ParentProviderTransactionID *string
 	RawSourceID                 *uuid.UUID
+	RawRowID                    *string
 	Version                     int
 	CreatedAt                   time.Time
 }

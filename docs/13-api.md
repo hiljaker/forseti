@@ -262,6 +262,15 @@ Response `202`:
 
 Upload bersifat async: API menyimpan raw source, import batch, dan outbox event; worker memproses parser. File dengan checksum sama mengembalikan import lama dengan `duplicate: true`. Status import: `received`, `parsing`, `validating`, `completed`, `completed_with_errors`, `failed`. Error baris tersedia di `GET /v1/imports/{id}/errors`.
 
+Format CSV provider report Sprint 4:
+
+```csv
+provider_transaction_id,amount_minor,currency,status_raw,occurred_at,settled_at,parent_provider_transaction_id
+py_beta_7001,1000000,IDR,SUCCEEDED,2026-12-12T10:00:00Z,,
+```
+
+Baris valid menjadi `provider_transactions` dengan status multi-axis. Baris invalid tidak menggagalkan seluruh file; error disimpan per baris dengan `error_code` seperti `INVALID_AMOUNT`, `INVALID_CURRENCY`, `INVALID_TIMESTAMP`, `UNKNOWN_STATUS`, `DUPLICATE_TRANSACTION`, `DUPLICATE_ROW`, dan `INVALID_COLUMNS`. Header/encoding/file invalid membuat import `failed`. XLSX dan expected payment CSV ditunda.
+
 ### 4.5 Webhook
 
 | Method | Path                                                 | Keterangan       |

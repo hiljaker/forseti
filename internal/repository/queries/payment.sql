@@ -36,8 +36,8 @@ INSERT INTO provider_transactions (
     id, organization_id, provider_account_id, payment_attempt_id, provider_transaction_id,
     type, amount_minor, currency, status_raw, authorization_status, capture_status,
     settlement_status, reconciliation_status, occurred_at, settled_at,
-    parent_provider_transaction_id, raw_source_id, version
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+    parent_provider_transaction_id, raw_source_id, raw_row_id, version
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
 RETURNING *;
 
 -- name: GetProviderTransaction :one
@@ -46,6 +46,14 @@ SELECT * FROM provider_transactions WHERE id = $1 AND organization_id = $2;
 -- name: GetProviderTransactionByAttempt :one
 SELECT * FROM provider_transactions
 WHERE organization_id = $1 AND payment_attempt_id = $2;
+
+-- name: GetProviderTransactionByExternalID :one
+SELECT * FROM provider_transactions
+WHERE organization_id = $1 AND provider_account_id = $2 AND provider_transaction_id = $3;
+
+-- name: GetProviderTransactionByRawRow :one
+SELECT * FROM provider_transactions
+WHERE organization_id = $1 AND raw_source_id = $2 AND raw_row_id = $3;
 
 -- name: CreateModification :one
 INSERT INTO modifications (

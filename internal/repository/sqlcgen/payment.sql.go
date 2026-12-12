@@ -316,9 +316,9 @@ INSERT INTO provider_transactions (
     id, organization_id, provider_account_id, payment_attempt_id, provider_transaction_id,
     type, amount_minor, currency, status_raw, authorization_status, capture_status,
     settlement_status, reconciliation_status, occurred_at, settled_at,
-    parent_provider_transaction_id, raw_source_id, version
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
-RETURNING id, organization_id, provider_account_id, payment_attempt_id, provider_transaction_id, type, amount_minor, currency, status_raw, authorization_status, capture_status, settlement_status, reconciliation_status, occurred_at, settled_at, parent_provider_transaction_id, raw_source_id, version, created_at
+    parent_provider_transaction_id, raw_source_id, raw_row_id, version
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+RETURNING id, organization_id, provider_account_id, payment_attempt_id, provider_transaction_id, type, amount_minor, currency, status_raw, authorization_status, capture_status, settlement_status, reconciliation_status, occurred_at, settled_at, parent_provider_transaction_id, raw_source_id, version, created_at, raw_row_id
 `
 
 type CreateProviderTransactionParams struct {
@@ -339,6 +339,7 @@ type CreateProviderTransactionParams struct {
 	SettledAt                   pgtype.Timestamptz
 	ParentProviderTransactionID pgtype.Text
 	RawSourceID                 pgtype.UUID
+	RawRowID                    pgtype.Text
 	Version                     int32
 }
 
@@ -361,6 +362,7 @@ func (q *Queries) CreateProviderTransaction(ctx context.Context, arg CreateProvi
 		arg.SettledAt,
 		arg.ParentProviderTransactionID,
 		arg.RawSourceID,
+		arg.RawRowID,
 		arg.Version,
 	)
 	var i ProviderTransaction
@@ -384,6 +386,7 @@ func (q *Queries) CreateProviderTransaction(ctx context.Context, arg CreateProvi
 		&i.RawSourceID,
 		&i.Version,
 		&i.CreatedAt,
+		&i.RawRowID,
 	)
 	return i, err
 }
@@ -450,7 +453,7 @@ func (q *Queries) GetPaymentAttempt(ctx context.Context, arg GetPaymentAttemptPa
 }
 
 const getProviderTransaction = `-- name: GetProviderTransaction :one
-SELECT id, organization_id, provider_account_id, payment_attempt_id, provider_transaction_id, type, amount_minor, currency, status_raw, authorization_status, capture_status, settlement_status, reconciliation_status, occurred_at, settled_at, parent_provider_transaction_id, raw_source_id, version, created_at FROM provider_transactions WHERE id = $1 AND organization_id = $2
+SELECT id, organization_id, provider_account_id, payment_attempt_id, provider_transaction_id, type, amount_minor, currency, status_raw, authorization_status, capture_status, settlement_status, reconciliation_status, occurred_at, settled_at, parent_provider_transaction_id, raw_source_id, version, created_at, raw_row_id FROM provider_transactions WHERE id = $1 AND organization_id = $2
 `
 
 type GetProviderTransactionParams struct {
@@ -481,12 +484,13 @@ func (q *Queries) GetProviderTransaction(ctx context.Context, arg GetProviderTra
 		&i.RawSourceID,
 		&i.Version,
 		&i.CreatedAt,
+		&i.RawRowID,
 	)
 	return i, err
 }
 
 const getProviderTransactionByAttempt = `-- name: GetProviderTransactionByAttempt :one
-SELECT id, organization_id, provider_account_id, payment_attempt_id, provider_transaction_id, type, amount_minor, currency, status_raw, authorization_status, capture_status, settlement_status, reconciliation_status, occurred_at, settled_at, parent_provider_transaction_id, raw_source_id, version, created_at FROM provider_transactions
+SELECT id, organization_id, provider_account_id, payment_attempt_id, provider_transaction_id, type, amount_minor, currency, status_raw, authorization_status, capture_status, settlement_status, reconciliation_status, occurred_at, settled_at, parent_provider_transaction_id, raw_source_id, version, created_at, raw_row_id FROM provider_transactions
 WHERE organization_id = $1 AND payment_attempt_id = $2
 `
 
@@ -518,6 +522,85 @@ func (q *Queries) GetProviderTransactionByAttempt(ctx context.Context, arg GetPr
 		&i.RawSourceID,
 		&i.Version,
 		&i.CreatedAt,
+		&i.RawRowID,
+	)
+	return i, err
+}
+
+const getProviderTransactionByExternalID = `-- name: GetProviderTransactionByExternalID :one
+SELECT id, organization_id, provider_account_id, payment_attempt_id, provider_transaction_id, type, amount_minor, currency, status_raw, authorization_status, capture_status, settlement_status, reconciliation_status, occurred_at, settled_at, parent_provider_transaction_id, raw_source_id, version, created_at, raw_row_id FROM provider_transactions
+WHERE organization_id = $1 AND provider_account_id = $2 AND provider_transaction_id = $3
+`
+
+type GetProviderTransactionByExternalIDParams struct {
+	OrganizationID        uuid.UUID
+	ProviderAccountID     uuid.UUID
+	ProviderTransactionID string
+}
+
+func (q *Queries) GetProviderTransactionByExternalID(ctx context.Context, arg GetProviderTransactionByExternalIDParams) (ProviderTransaction, error) {
+	row := q.db.QueryRow(ctx, getProviderTransactionByExternalID, arg.OrganizationID, arg.ProviderAccountID, arg.ProviderTransactionID)
+	var i ProviderTransaction
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderAccountID,
+		&i.PaymentAttemptID,
+		&i.ProviderTransactionID,
+		&i.Type,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.StatusRaw,
+		&i.AuthorizationStatus,
+		&i.CaptureStatus,
+		&i.SettlementStatus,
+		&i.ReconciliationStatus,
+		&i.OccurredAt,
+		&i.SettledAt,
+		&i.ParentProviderTransactionID,
+		&i.RawSourceID,
+		&i.Version,
+		&i.CreatedAt,
+		&i.RawRowID,
+	)
+	return i, err
+}
+
+const getProviderTransactionByRawRow = `-- name: GetProviderTransactionByRawRow :one
+SELECT id, organization_id, provider_account_id, payment_attempt_id, provider_transaction_id, type, amount_minor, currency, status_raw, authorization_status, capture_status, settlement_status, reconciliation_status, occurred_at, settled_at, parent_provider_transaction_id, raw_source_id, version, created_at, raw_row_id FROM provider_transactions
+WHERE organization_id = $1 AND raw_source_id = $2 AND raw_row_id = $3
+`
+
+type GetProviderTransactionByRawRowParams struct {
+	OrganizationID uuid.UUID
+	RawSourceID    pgtype.UUID
+	RawRowID       pgtype.Text
+}
+
+func (q *Queries) GetProviderTransactionByRawRow(ctx context.Context, arg GetProviderTransactionByRawRowParams) (ProviderTransaction, error) {
+	row := q.db.QueryRow(ctx, getProviderTransactionByRawRow, arg.OrganizationID, arg.RawSourceID, arg.RawRowID)
+	var i ProviderTransaction
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderAccountID,
+		&i.PaymentAttemptID,
+		&i.ProviderTransactionID,
+		&i.Type,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.StatusRaw,
+		&i.AuthorizationStatus,
+		&i.CaptureStatus,
+		&i.SettlementStatus,
+		&i.ReconciliationStatus,
+		&i.OccurredAt,
+		&i.SettledAt,
+		&i.ParentProviderTransactionID,
+		&i.RawSourceID,
+		&i.Version,
+		&i.CreatedAt,
+		&i.RawRowID,
 	)
 	return i, err
 }
