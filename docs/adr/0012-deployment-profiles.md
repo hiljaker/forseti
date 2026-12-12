@@ -4,7 +4,9 @@
 - Date: 2026-12-07
 - Deciders: owner, implementation agent
 - Refines: [ADR-0001](0001-modular-monolith-worker.md), [ADR-0003](0003-rabbitmq-outbox.md), [ADR-0004](0004-minio-raw-storage.md), [ADR-0006](0006-auth-rbac-tenancy.md), [ADR-0007](0007-observability.md)
-- Related: [ADR-0011](0011-frontend-stack.md)
+- Related: [ADR-0011](0011-frontend-stack.md), [ADR-0013](0013-local-object-storage.md)
+
+> Update 2026-12-11: raw storage lokal memakai S3Mock, bukan MinIO. Lihat [ADR-0013](0013-local-object-storage.md).
 
 ## Context
 

@@ -4,6 +4,8 @@
 - Date: 2026-12-07
 - Deciders: owner, implementation agent
 
+> Update 2026-12-11: MinIO mengarsipkan repo dan berhenti menerbitkan image Docker. Keputusan S3-compatible tetap; implementasi lokal pindah ke S3Mock. Lihat [ADR-0013](0013-local-object-storage.md).
+
 ## Context
 
 FORSETI harus menyimpan raw file/payload immutable:

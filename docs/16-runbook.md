@@ -14,7 +14,7 @@ Panduan menjalankan, memantau, dan memulihkan FORSETI di environment demo/dev.
 - Go 1.26+.
 - Node.js 20+ (dashboard).
 - `make`, `psql`, `curl`.
-- Port bebas: 8080 (API), 3000 (dashboard), 5432 (Postgres), 5672/15672 (RabbitMQ), 9000/9001 (MinIO), 4317/4318 (OTel), 9090 (Prometheus), 3001 (Grafana).
+- Port bebas: 8080 (API), 3000 (dashboard), 5432 (Postgres; pakai 5433 jika bentrok dengan Postgres native), 5672/15672 (RabbitMQ), 9000 (S3Mock), 4317/4318 (OTel), 9090 (Prometheus), 3001 (Grafana).
 
 ## 3. Environment variable
 
@@ -52,11 +52,7 @@ RABBITMQ_DEFAULT_PASS=forseti
 RABBITMQ_PORT=5672
 RABBITMQ_MANAGEMENT_PORT=15672
 
-MINIO_ROOT_USER=forseti
-MINIO_ROOT_PASSWORD=forseti-secret
-MINIO_PORT=9000
-MINIO_CONSOLE_PORT=9001
-MINIO_BUCKET=forseti-raw
+S3_HOST_PORT=9000
 
 API_HOST_PORT=8080
 
@@ -73,6 +69,8 @@ TEST_DATABASE_URL=postgres://forseti:forseti@localhost:5432/forseti_test?sslmode
 
 Config aplikasi membaca `APP_ENV`, `PORT`/`API_PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`, `SESSION_TTL`, `DATABASE_URL`, `DB_MAX_CONNS`, `RABBITMQ_URL`, `S3_*`, dan `OTEL_EXPORTER_OTLP_*`. `cmd/migrate` memakai `MIGRATE_DATABASE_URL`, dengan fallback ke `DATABASE_URL`. Variabel infra dipakai Docker Compose. Di luar `production`, `DATABASE_URL` kosong memakai DSN lokal default; di `production` variabel itu wajib. Jangan commit secret asli.
 
+Object storage lokal memakai S3Mock, bukan MinIO: image MinIO sudah tidak dipublikasikan dan repo-nya diarsipkan. S3Mock membuat bucket dari `S3_BUCKET` saat start, menerima kredensial dummy, dan menyimpan data secara sementara. Untuk production tetap gunakan R2/S3.
+
 ## 4. Services
 
 ```text
@@ -81,8 +79,7 @@ worker
 migrate             # one-shot, jalan sebelum api/worker
 postgres
 rabbitmq
-minio
-minio-init
+s3mock
 otel-collector
 prometheus
 grafana
@@ -183,7 +180,10 @@ curl localhost:8080/readyz
 `readyz` memeriksa database, RabbitMQ, dan object storage. Respons sukses:
 
 ```json
-{"status":"ok","checks":{"database":"ok","queue":"ok","storage":"ok"}}
+{
+  "status": "ok",
+  "checks": { "database": "ok", "queue": "ok", "storage": "ok" }
+}
 ```
 
 Jika salah satu dependency gagal atau belum dikonfigurasi, status menjadi `503`. Nilai check bisa `ok`, `unavailable`, atau `not configured`.
@@ -265,7 +265,7 @@ Jika salah satu dependency gagal atau belum dikonfigurasi, status menjadi `503`.
 
 ### 9.10 Storage penuh
 
-1. Cek MinIO/volume.
+1. Cek log S3Mock dan volume data (jika dipersist).
 2. Cek retensi raw.
 3. Arsipkan/hapus sesuai policy.
 4. Jangan hapus data audit.
@@ -273,7 +273,7 @@ Jika salah satu dependency gagal atau belum dikonfigurasi, status menjadi `503`.
 ## 10. Backup dan restore
 
 - Backup Postgres harian (demo).
-- Backup MinIO/raw.
+- Backup object storage/raw (production: R2).
 - Test restore minimal sekali.
 - Simpan backup di luar container.
 
@@ -374,7 +374,7 @@ Jangan simpan secret di repo atau client bundle.
 ## 13. Security
 
 - Ganti secret default.
-- Jangan expose Postgres/RabbitMQ/MinIO ke publik.
+- Jangan expose Postgres/RabbitMQ/S3Mock ke publik.
 - Aktifkan TLS jika di VPS.
 - Batasi akses dashboard.
 - Review audit.

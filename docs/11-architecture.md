@@ -46,7 +46,7 @@ Alasan:
                    │
         ┌──────────┼──────────┐
         ▼          ▼          ▼
-   PostgreSQL   RabbitMQ   MinIO
+   PostgreSQL   RabbitMQ   S3Mock
         │          │          │
         └──────────┼──────────┘
                    ▼
@@ -68,7 +68,7 @@ Alasan:
 | **Worker**                  | Normalisasi, matching, settlement, reserve, payout, bank, exception, period job |
 | **PostgreSQL**              | Sumber kebenaran data                                                           |
 | **RabbitMQ**                | Job queue, retry, DLQ                                                           |
-| **MinIO**                   | Raw file/payload                                                                |
+| **S3-compatible**           | Raw file/payload; S3Mock saat lokal, R2 saat production                         |
 | **Dashboard**               | Operasional finance                                                             |
 | **OTel/Prometheus/Grafana** | Observability                                                                   |
 
@@ -108,7 +108,7 @@ File/API/Webhook
     ↓
 Validasi awal
     ↓
-Simpan raw source (MinIO/DB)
+Simpan raw source (object storage/DB)
     ↓
 Buat import/event record
     ↓
@@ -220,7 +220,7 @@ Aturan:
 
 ## 11. Deployment
 
-Docker Compose v1:
+Docker Compose:
 
 ```yaml
 services:
@@ -228,7 +228,7 @@ services:
   worker:
   postgres:
   rabbitmq:
-  minio:
+  s3mock:
   dashboard:
   prometheus:
   grafana:
@@ -236,7 +236,7 @@ services:
 ```
 
 - Migration dijalankan saat startup/CI.
-- Volume untuk Postgres/MinIO.
+- Volume untuk Postgres; data S3Mock lokal ephemeral (volume opsional).
 - Health check.
 - `.env.example`.
 - Tidak ada Kubernetes di v1.
@@ -250,7 +250,7 @@ services:
 | Worker        | `cmd/worker`       | satu proses dengan API               | Render worker   |
 | Database      | Postgres container | Neon Free                            | Render Postgres |
 | Queue         | RabbitMQ container | CloudAMQP Free                       | CloudAMQP paid  |
-| Raw storage   | MinIO              | Cloudflare R2 Free                   | R2/S3           |
+| Raw storage   | S3Mock             | Cloudflare R2 Free                   | R2/S3           |
 | Observability | OTel/Prom/Grafana  | Render logs + Grafana Cloud opsional | Grafana Cloud   |
 
 ### Production rules
@@ -273,7 +273,7 @@ services:
 | DB            | PostgreSQL                                                    | Transaksi, constraint, JSONB             | ADR-0002          |
 | DB access     | pgx/v5 + sqlc                                                 | SQL eksplisit, type-safe                 | ADR-0002          |
 | Queue         | RabbitMQ                                                      | Retry, DLQ, sederhana                    | ADR-0003          |
-| Storage       | MinIO/S3                                                      | Raw file                                 | ADR-0004          |
+| Storage       | S3-compatible (S3Mock lokal, R2 production)                   | Raw file                                 | ADR-0004/ADR-0013 |
 | Dashboard     | Next.js + TypeScript + MUI + TanStack Query + Axios + RHF/Zod | UI operasional, data padat               | ADR-0005/ADR-0011 |
 | Observability | OTel + Prometheus + Grafana                                   | Standar                                  | ADR-0007          |
 | Container     | Docker Compose                                                | Sederhana                                | ADR-0001          |
@@ -288,7 +288,7 @@ services:
 | Separate worker  | Async, scaling terpisah       | Dua process untuk dioperasikan          |
 | PostgreSQL       | Kuat, transaksional           | Perlu tuning untuk volume besar         |
 | RabbitMQ         | Retry/DLQ matang              | Operasional tambahan                    |
-| MinIO            | Lokal, S3-compatible          | Bukan S3 produksi                       |
+| S3Mock lokal     | S3-compatible, ringan         | Mock; presigned tidak divalidasi        |
 | Next.js          | UI cepat                      | Stack tambahan                          |
 | Gin              | Populer                       | Bukan stdlib murni                      |
 | pgx/sqlc         | SQL eksplisit                 | Generate code, kurva belajar            |
@@ -320,6 +320,9 @@ Semua sudah accepted:
 - [ADR-0008 — Idempotency dan dedup](adr/0008-idempotency-dedup.md)
 - [ADR-0009 — Money dan time](adr/0009-money-time.md)
 - [ADR-0010 — CI dan load test](adr/0010-ci-load-test.md)
+- [ADR-0011 — Frontend stack](adr/0011-frontend-stack.md)
+- [ADR-0012 — Deployment profiles](adr/0012-deployment-profiles.md)
+- [ADR-0013 — Local object storage](adr/0013-local-object-storage.md)
 
 ## 16. Open questions
 

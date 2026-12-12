@@ -120,6 +120,7 @@ Dokumen ini mencatat keputusan domain dan teknis yang sudah diambil, alasannya, 
 | D-112 | Deployment       | Observability production: Render logs + Grafana Cloud opsional                                                     | Free profile tidak deploy Prometheus/Grafana               | Full stack observability    | Accepted | Sedang        |
 | D-113 | Deployment       | Region Singapore untuk Render/Vercel function jika tersedia                                                        | Latensi Indonesia                                          | Region default              | Accepted | Sedang        |
 | D-114 | Deployment       | Paid profile: worker terpisah, Render Postgres, tanpa keep-warm                                                    | Stabilitas lebih baik                                      | Tetap free profile          | Accepted | Tinggi        |
+| D-115 | Local dev        | Object storage lokal memakai S3Mock (ADR-0013)                                                                     | Image MinIO tidak tersedia; repo diarsipkan                | MinIO beku / versitygw      | Accepted | Sedang        |
 
 ## ADR
 
@@ -137,3 +138,4 @@ Keputusan teknis detail ada di folder [`adr/`](adr/):
 - [ADR-0010 — CI dan load test](adr/0010-ci-load-test.md)
 - [ADR-0011 — Frontend stack](adr/0011-frontend-stack.md)
 - [ADR-0012 — Deployment profiles](adr/0012-deployment-profiles.md)
+- [ADR-0013 — Local object storage](adr/0013-local-object-storage.md)

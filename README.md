@@ -24,7 +24,7 @@ Atau jalankan service dari host:
 
 ```bash
 cp .env.example .env
-docker compose up -d postgres rabbitmq minio otel-collector
+docker compose up -d postgres rabbitmq s3mock otel-collector
 set -a; . ./.env; set +a
 make migrate-up
 go run ./cmd/api
@@ -56,14 +56,15 @@ make down
 | Postgres            |    `5432` |
 | RabbitMQ AMQP       |    `5672` |
 | RabbitMQ management |   `15672` |
-| MinIO API           |    `9000` |
-| MinIO console       |    `9001` |
+| S3Mock (S3 API)     |    `9000` |
 | OTel collector gRPC |    `4317` |
 | OTel collector HTTP |    `4318` |
 | Prometheus          |    `9090` |
 | Grafana             |    `3001` |
 
-`make up` membangun image API/worker/migrate, menjalankan migration, lalu menyalakan API dan worker setelah dependency sehat. Seed demo belum tersedia.
+`make up` membangun image API/worker/migrate, menjalankan migration, lalu menyalakan API dan worker setelah dependency sehat. Seed demo tersedia lewat `make seed-demo`.
+
+Object storage lokal memakai S3Mock (`adobe/s3mock`), karena image MinIO sudah tidak dipublikasikan lagi. S3Mock membuat bucket otomatis dan menerima kredensial dummy. Data lokal bersifat sementara dan hilang saat container dihapus.
 
 ## Database dan migration
 
@@ -129,27 +130,29 @@ Session disimpan di database; cookie `forseti_session` hanya berisi token acak, 
 
 ## Konfigurasi
 
-| Env                           | Default                                 | Nilai                                    |
-| ----------------------------- | --------------------------------------- | ---------------------------------------- |
-| `APP_ENV`                     | `development`                           | `development`, `test`, `production`      |
-| `PORT`                        | `8080`                                  | 1–65535                                  |
-| `API_PORT`                    | —                                       | Fallback jika `PORT` kosong              |
-| `LOG_LEVEL`                   | `info`                                  | `debug`, `info`, `warn`, `error`         |
-| `SHUTDOWN_TIMEOUT`            | `10s`                                   | Duration > 0                             |
-| `SESSION_TTL`                 | `24h`                                   | Duration > 0                             |
-| `DATABASE_URL`                | DSN lokal `forseti` di `localhost:5432` | Wajib diisi saat `APP_ENV=production`    |
-| `MIGRATE_DATABASE_URL`        | fallback ke `DATABASE_URL`              | URL Postgres untuk `cmd/migrate`         |
-| `DB_MAX_CONNS`                | `10`                                    | Integer > 0                              |
-| `RABBITMQ_URL`                | —                                       | URL `amqp://` atau `amqps://`            |
-| `S3_ENDPOINT`                 | —                                       | URL S3-compatible                        |
-| `S3_BUCKET`                   | —                                       | Nama bucket                              |
-| `S3_REGION`                   | —                                       | `us-east-1` untuk MinIO, `auto` untuk R2 |
-| `S3_ACCESS_KEY`               | —                                       | Access key                               |
-| `S3_SECRET_KEY`               | —                                       | Secret key                               |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | —                                       | URL OTLP HTTP collector                  |
-| `OTEL_EXPORTER_OTLP_HEADERS`  | —                                       | Header OTLP, mis. Grafana Cloud          |
+| Env                           | Default                                 | Nilai                                     |
+| ----------------------------- | --------------------------------------- | ----------------------------------------- |
+| `APP_ENV`                     | `development`                           | `development`, `test`, `production`       |
+| `PORT`                        | `8080`                                  | 1–65535                                   |
+| `API_PORT`                    | —                                       | Fallback jika `PORT` kosong               |
+| `LOG_LEVEL`                   | `info`                                  | `debug`, `info`, `warn`, `error`          |
+| `SHUTDOWN_TIMEOUT`            | `10s`                                   | Duration > 0                              |
+| `SESSION_TTL`                 | `24h`                                   | Duration > 0                              |
+| `DATABASE_URL`                | DSN lokal `forseti` di `localhost:5432` | Wajib diisi saat `APP_ENV=production`     |
+| `MIGRATE_DATABASE_URL`        | fallback ke `DATABASE_URL`              | URL Postgres untuk `cmd/migrate`          |
+| `DB_MAX_CONNS`                | `10`                                    | Integer > 0                               |
+| `RABBITMQ_URL`                | —                                       | URL `amqp://` atau `amqps://`             |
+| `S3_ENDPOINT`                 | —                                       | URL S3-compatible                         |
+| `S3_BUCKET`                   | —                                       | Nama bucket                               |
+| `S3_REGION`                   | —                                       | `us-east-1` untuk S3Mock, `auto` untuk R2 |
+| `S3_ACCESS_KEY`               | —                                       | Access key                                |
+| `S3_SECRET_KEY`               | —                                       | Secret key                                |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | —                                       | URL OTLP HTTP collector                   |
+| `OTEL_EXPORTER_OTLP_HEADERS`  | —                                       | Header OTLP, mis. Grafana Cloud           |
 
 `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, dan `S3_SECRET_KEY` harus diisi bersama. Contoh ada di [`.env.example`](.env.example). File `.env` tidak dimuat otomatis; gunakan shell atau Compose.
+
+Jika port `5432` sudah dipakai PostgreSQL native, set `POSTGRES_PORT=5433` dan sesuaikan port di `DATABASE_URL`/`TEST_DATABASE_URL`. Port host Compose tidak mengubah port internal container, jadi API dan worker tetap memakai `postgres:5432`.
 
 ## Observability
 

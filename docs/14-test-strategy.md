@@ -199,7 +199,7 @@ load test (manual/nightly)
 ## 14. Tools
 
 - Go `testing`, `httptest`, `testing/fstest`.
-- `testcontainers-go` untuk Postgres/RabbitMQ/MinIO.
+- `testcontainers-go` untuk Postgres/RabbitMQ/S3Mock.
 - `golangci-lint`.
 - k6.
 - GitHub Actions.

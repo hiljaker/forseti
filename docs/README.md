@@ -59,6 +59,7 @@ FORSETI adalah **payment reconciliation platform** untuk proyek portofolio backe
 - [ADR-0010 — CI dan load test](adr/0010-ci-load-test.md)
 - [ADR-0011 — Frontend stack](adr/0011-frontend-stack.md)
 - [ADR-0012 — Deployment profiles](adr/0012-deployment-profiles.md)
+- [ADR-0013 — Local object storage](adr/0013-local-object-storage.md)
 
 ## Aturan dokumen
 
