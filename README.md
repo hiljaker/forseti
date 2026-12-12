@@ -4,7 +4,7 @@ Payment reconciliation platform untuk proyek portofolio. Dokumentasi domain, req
 
 ## Status
 
-Sprint 1 selesai: foundation, PostgreSQL/migration/sqlc, Docker Compose, CI, dan observability baseline. Sprint 2 berjalan: FST-32 seed identity, FST-30 login/session/logout/me, FST-35 RBAC middleware, FST-25 tenant scoping, dan FST-38 provider/bank account CRUD. Permission matrix mengikuti [`docs/09-prd.md`](docs/09-prd.md#7-permission-matrix); organization config menyusul.
+Sprint 1 selesai: foundation, PostgreSQL/migration/sqlc, Docker Compose, CI, dan observability baseline. Sprint 2 (scope selesai): FST-32 seed identity, FST-30 login/session/logout/me, FST-35 RBAC middleware, FST-25 tenant scoping, FST-38 provider/bank account CRUD, dan FST-34 organization config. Permission matrix mengikuti [`docs/09-prd.md`](docs/09-prd.md#7-permission-matrix). Sprint 3 menyusul.
 
 ## Prasyarat
 

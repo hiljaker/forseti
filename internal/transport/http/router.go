@@ -19,6 +19,7 @@ type RouterConfig struct {
 	Checkers            []health.Checker
 	Auth                AuthService
 	Accounts            AccountService
+	Organizations       OrganizationService
 	SessionCookieSecure bool
 }
 
@@ -74,6 +75,14 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			protect(protected, http.MethodPost, "/bank-accounts", authz.PermissionConfigBankWrite, handleCreateBankAccount(cfg.Accounts, logger), logger)
 			protect(protected, http.MethodGet, "/bank-accounts/:id", authz.PermissionConfigRead, handleGetBankAccount(cfg.Accounts, logger), logger)
 			protect(protected, http.MethodPatch, "/bank-accounts/:id", authz.PermissionConfigBankWrite, handleUpdateBankAccount(cfg.Accounts, logger), logger)
+		}
+
+		if cfg.Organizations != nil {
+			protect(protected, http.MethodGet, "/organization", authz.PermissionOrganizationRead, handleGetOrganization(cfg.Organizations, logger), logger)
+			protect(protected, http.MethodPatch, "/organization", authz.PermissionOrganizationWrite, handleUpdateOrganization(cfg.Organizations, logger), logger)
+			// List admin-only; organization.write dipakai sebagai capability admin.
+			protect(protected, http.MethodGet, "/organizations", authz.PermissionOrganizationWrite, handleListOrganizations(cfg.Organizations, logger), logger)
+			protect(protected, http.MethodPost, "/organizations", authz.PermissionOrganizationWrite, handleCreateOrganization(cfg.Organizations, logger), logger)
 		}
 	}
 

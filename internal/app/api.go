@@ -16,6 +16,7 @@ type APIDependencies struct {
 	Checkers            []health.Checker
 	Auth                transport.AuthService
 	Accounts            transport.AccountService
+	Organizations       transport.OrganizationService
 	SessionCookieSecure bool
 }
 
@@ -30,6 +31,7 @@ func NewAPI(addr string, deps APIDependencies) *http.Server {
 			Checkers:            deps.Checkers,
 			Auth:                deps.Auth,
 			Accounts:            deps.Accounts,
+			Organizations:       deps.Organizations,
 			SessionCookieSecure: deps.SessionCookieSecure,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,

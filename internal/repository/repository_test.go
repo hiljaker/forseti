@@ -120,6 +120,105 @@ func TestOrganizationCreateAndGet(t *testing.T) {
 	}
 }
 
+func TestOrganizationUpdateAndAudit(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+
+	actorOrg, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{
+		Name: "PT Actor",
+		Slug: "org-" + uuid.NewString(),
+	})
+	if err != nil {
+		t.Fatalf("CreateOrganization(actor) error = %v", err)
+	}
+	actorTenant, err := repository.NewTenant(actorOrg.ID)
+	if err != nil {
+		t.Fatalf("NewTenant(actor) error = %v", err)
+	}
+	audit := testAuditInfo()
+
+	created, err := repo.CreateOrganizationWithAudit(ctx, actorTenant, repository.CreateOrganizationParams{
+		Name: "Provisioned Org",
+		Slug: "org-" + uuid.NewString(),
+	}, audit)
+	if err != nil {
+		t.Fatalf("CreateOrganizationWithAudit() error = %v", err)
+	}
+
+	createEvents, err := repo.ListAuditEventsByEntity(ctx, actorTenant, "organization", created.ID)
+	if err != nil {
+		t.Fatalf("ListAuditEventsByEntity(create) error = %v", err)
+	}
+	if len(createEvents) != 1 || createEvents[0].Action != "organization.create" {
+		t.Fatalf("create audit = %+v, want one organization.create", createEvents)
+	}
+	if createEvents[0].ActorID == nil || *createEvents[0].ActorID != *audit.ActorID {
+		t.Errorf("create audit actor = %+v", createEvents[0])
+	}
+
+	createdTenant, err := repository.NewTenant(created.ID)
+	if err != nil {
+		t.Fatalf("NewTenant(created) error = %v", err)
+	}
+	updated, err := repo.UpdateOrganization(ctx, createdTenant, repository.UpdateOrganizationParams{
+		ID:   created.ID,
+		Name: "Updated Org",
+		Slug: created.Slug,
+	}, audit)
+	if err != nil {
+		t.Fatalf("UpdateOrganization() error = %v", err)
+	}
+	if updated.Name != "Updated Org" {
+		t.Errorf("name = %q, want Updated Org", updated.Name)
+	}
+
+	updateEvents, err := repo.ListAuditEventsByEntity(ctx, createdTenant, "organization", created.ID)
+	if err != nil {
+		t.Fatalf("ListAuditEventsByEntity(update) error = %v", err)
+	}
+	if len(updateEvents) != 1 || updateEvents[0].Action != "organization.update" {
+		t.Fatalf("update audit = %+v, want one organization.update", updateEvents)
+	}
+	if !json.Valid(updateEvents[0].Before) || !json.Valid(updateEvents[0].After) {
+		t.Fatalf("update audit payload invalid: before=%s after=%s", updateEvents[0].Before, updateEvents[0].After)
+	}
+	if !strings.Contains(string(updateEvents[0].Before), "Provisioned Org") || !strings.Contains(string(updateEvents[0].After), "Updated Org") {
+		t.Errorf("update audit before/after = %s / %s", updateEvents[0].Before, updateEvents[0].After)
+	}
+
+	if _, err := repo.UpdateOrganization(ctx, actorTenant, repository.UpdateOrganizationParams{
+		ID:   created.ID,
+		Name: "Cross Org",
+		Slug: created.Slug,
+	}, audit); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("UpdateOrganization(cross-org) error = %v, want ErrNotFound", err)
+	}
+
+	if _, err := repo.CreateOrganizationWithAudit(ctx, actorTenant, repository.CreateOrganizationParams{
+		Name: "Duplicate Slug",
+		Slug: created.Slug,
+	}, audit); !errors.Is(err, repository.ErrConflict) {
+		t.Errorf("CreateOrganizationWithAudit(duplicate slug) error = %v, want ErrConflict", err)
+	}
+
+	user, err := repo.CreateUser(ctx, repository.CreateUserParams{
+		Tenant:       createdTenant,
+		Email:        "org-" + uuid.NewString() + "@example.test",
+		PasswordHash: "hash",
+		Name:         "Org User",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser() error = %v", err)
+	}
+	organizations, err := repo.ListOrganizationsByUser(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("ListOrganizationsByUser() error = %v", err)
+	}
+	if len(organizations) != 1 || organizations[0].ID != created.ID {
+		t.Errorf("organizations = %+v, want only %s", organizations, created.ID)
+	}
+}
+
 func TestUserAndRoles(t *testing.T) {
 	repo := newTestRepository(t)
 	ctx := context.Background()

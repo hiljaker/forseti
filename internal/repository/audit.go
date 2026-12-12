@@ -12,9 +12,12 @@ import (
 )
 
 const (
+	auditEntityOrganization    = "organization"
 	auditEntityProviderAccount = "provider_account"
 	auditEntityBankAccount     = "bank_account"
 
+	auditActionOrganizationCreate    = "organization.create"
+	auditActionOrganizationUpdate    = "organization.update"
 	auditActionProviderAccountCreate = "provider_account.create"
 	auditActionProviderAccountUpdate = "provider_account.update"
 	auditActionBankAccountCreate     = "bank_account.create"

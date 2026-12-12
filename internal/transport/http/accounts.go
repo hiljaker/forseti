@@ -73,7 +73,7 @@ type bankAccountResponse struct {
 
 func handleListProviderAccounts(service AccountService, logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		tenant, ok := accountTenant(c)
+		tenant, ok := requestTenant(c)
 		if !ok {
 			return
 		}
@@ -94,7 +94,7 @@ func handleListProviderAccounts(service AccountService, logger *slog.Logger) gin
 
 func handleGetProviderAccount(service AccountService, logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		tenant, ok := accountTenant(c)
+		tenant, ok := requestTenant(c)
 		if !ok {
 			return
 		}
@@ -172,7 +172,7 @@ func handleUpdateProviderAccount(service AccountService, logger *slog.Logger) gi
 
 func handleListBankAccounts(service AccountService, logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		tenant, ok := accountTenant(c)
+		tenant, ok := requestTenant(c)
 		if !ok {
 			return
 		}
@@ -193,7 +193,7 @@ func handleListBankAccounts(service AccountService, logger *slog.Logger) gin.Han
 
 func handleGetBankAccount(service AccountService, logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		tenant, ok := accountTenant(c)
+		tenant, ok := requestTenant(c)
 		if !ok {
 			return
 		}
@@ -268,7 +268,7 @@ func handleUpdateBankAccount(service AccountService, logger *slog.Logger) gin.Ha
 	}
 }
 
-func accountTenant(c *gin.Context) (repository.Tenant, bool) {
+func requestTenant(c *gin.Context) (repository.Tenant, bool) {
 	principal, ok := principalFrom(c)
 	if !ok {
 		AbortUnauthorized(c)

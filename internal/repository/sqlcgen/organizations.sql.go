@@ -75,3 +75,63 @@ func (q *Queries) GetOrganizationBySlug(ctx context.Context, slug string) (Organ
 	)
 	return i, err
 }
+
+const listOrganizationsByUser = `-- name: ListOrganizationsByUser :many
+SELECT organizations.id, organizations.name, organizations.slug, organizations.status, organizations.created_at
+FROM organizations
+JOIN users ON users.organization_id = organizations.id
+WHERE users.id = $1
+ORDER BY organizations.name, organizations.id
+`
+
+func (q *Queries) ListOrganizationsByUser(ctx context.Context, id uuid.UUID) ([]Organization, error) {
+	rows, err := q.db.Query(ctx, listOrganizationsByUser, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Organization{}
+	for rows.Next() {
+		var i Organization
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Slug,
+			&i.Status,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const updateOrganization = `-- name: UpdateOrganization :one
+UPDATE organizations
+SET name = $2, slug = $3
+WHERE id = $1
+RETURNING id, name, slug, status, created_at
+`
+
+type UpdateOrganizationParams struct {
+	ID   uuid.UUID
+	Name string
+	Slug string
+}
+
+func (q *Queries) UpdateOrganization(ctx context.Context, arg UpdateOrganizationParams) (Organization, error) {
+	row := q.db.QueryRow(ctx, updateOrganization, arg.ID, arg.Name, arg.Slug)
+	var i Organization
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Slug,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
