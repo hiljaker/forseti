@@ -41,9 +41,9 @@ type CreateImportBatchParams struct {
 	Filename           string
 	Checksum           string
 	Status             string
-	TotalRows          int32
-	ValidRows          int32
-	InvalidRows        int32
+	TotalRows          int
+	ValidRows          int
+	InvalidRows        int
 	SupersedesImportID pgtype.UUID
 	RawSourceID        uuid.UUID
 	ReceivedAt         pgtype.Timestamptz
@@ -99,7 +99,7 @@ type CreateImportRowErrorParams struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
 	ImportBatchID  uuid.UUID
-	RowNumber      int32
+	RowNumber      int
 	Field          string
 	RawValue       string
 	ErrorCode      string
@@ -500,9 +500,9 @@ type UpdateImportBatchStatusParams struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
 	Status         string
-	TotalRows      int32
-	ValidRows      int32
-	InvalidRows    int32
+	TotalRows      int
+	ValidRows      int
+	InvalidRows    int
 	CompletedAt    pgtype.Timestamptz
 }
 

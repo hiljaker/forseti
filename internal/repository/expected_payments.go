@@ -110,7 +110,7 @@ func (r *Repository) CreateExpectedPaymentIdempotent(ctx context.Context, params
 		if err := queries.UpdateIdempotencyResponse(ctx, sqlcgen.UpdateIdempotencyResponseParams{
 			ID:             keyRecord.ID,
 			OrganizationID: params.Tenant.OrganizationID(),
-			ResponseStatus: int32(status),
+			ResponseStatus: status,
 			ResponseBody:   body,
 		}); err != nil {
 			return mapError(err)

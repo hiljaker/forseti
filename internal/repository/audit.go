@@ -145,7 +145,7 @@ func (r *Repository) ListAuditEvents(ctx context.Context, params ListAuditEvents
 		ToTime:          nullableTimestamptz(params.To),
 		BeforeCreatedAt: nullableTimestamptz(beforeCreatedAt),
 		BeforeID:        beforeID,
-		PageLimit:       int32(limit),
+		PageLimit:       int32FromInt(limit),
 	})
 	if err != nil {
 		return nil, mapError(err)
