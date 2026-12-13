@@ -533,7 +533,7 @@ Unique: `(provider_account_id, payout_ref)`.
 | checksum        | TEXT        |                                                        |
 | raw_source_id   | UUID        | FK                                                     |
 | import_batch_id | UUID        | FK                                                     |
-| status          | TEXT        | received/parsed/completed/completed_with_errors/failed |
+| status          | TEXT        | received/parsing/validating/completed/completed_with_errors/failed |
 | imported_at     | TIMESTAMPTZ |                                                        |
 
 Unique: `(bank_account_id, checksum)`.

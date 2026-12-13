@@ -2,7 +2,7 @@
 
 FORSETI adalah **payment reconciliation platform** untuk proyek portofolio backend. Dokumen di folder ini adalah sumber cerita proyek: kenapa dibuat, bagaimana domainnya, keputusan apa yang diambil, dan bagaimana sistem akan dibangun.
 
-> **Status:** seluruh dokumen v1 (domain A–E, BRD/PRD/SRS, arsitektur, data model, API, test, acceptance, runbook, case study, ADR) selesai sebagai draft. **Implementasi belum dimulai dan menunggu konfirmasi owner.**
+> **Status:** seluruh dokumen v1 (domain A–E, BRD/PRD/SRS, arsitektur, data model, API, test, acceptance, runbook, case study, ADR) selesai sebagai draft. Implementasi Sprint 1–4 selesai; Sprint 5 (ingestion dan normalization) aktif.
 
 ## Urutan baca
 
