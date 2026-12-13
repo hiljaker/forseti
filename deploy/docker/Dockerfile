@@ -23,7 +23,7 @@ RUN mkdir -p /out \
         -buildvcs=false -trimpath -ldflags="-s -w" \
         -o /out/ ./cmd/api ./cmd/worker ./cmd/migrate
 
-FROM alpine:3.21 AS runtime
+FROM alpine:3.25 AS runtime
 
 RUN apk add --no-cache ca-certificates \
     && addgroup -S app \
