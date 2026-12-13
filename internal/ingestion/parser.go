@@ -18,6 +18,8 @@ import (
 var (
 	ErrInvalidHeader   = errors.New("ingestion: invalid csv header")
 	ErrInvalidEncoding = errors.New("ingestion: invalid utf-8 encoding")
+	ErrTooManyRows     = errors.New("ingestion: too many rows")
+	ErrTooManyErrors   = errors.New("ingestion: too many row errors")
 )
 
 var providerReportHeader = []string{
@@ -59,6 +61,14 @@ type ParseResult struct {
 }
 
 func ParseProviderReport(reader io.Reader, providerCode string) (ParseResult, error) {
+	return ParseProviderReportWithLimits(reader, providerCode, 0, 0)
+}
+
+// ParseProviderReportWithLimits parses a provider report while enforcing
+// caller-provided row and error limits. Limits are checked during parsing so a
+// hostile or broken file cannot force the worker to build an unbounded result
+// set before being rejected. Zero means unlimited.
+func ParseProviderReportWithLimits(reader io.Reader, providerCode string, maxRows, maxErrors int) (ParseResult, error) {
 	csvReader := csv.NewReader(reader)
 	csvReader.FieldsPerRecord = -1
 	csvReader.TrimLeadingSpace = true
@@ -89,6 +99,10 @@ func ParseProviderReport(reader io.Reader, providerCode string) (ParseResult, er
 	seenTransactions := make(map[string]struct{})
 	rowNumber := 1
 	for {
+		if maxErrors > 0 && len(result.Errors) > maxErrors {
+			return ParseResult{}, ErrTooManyErrors
+		}
+
 		record, err := csvReader.Read()
 		if errors.Is(err, io.EOF) {
 			break
@@ -98,6 +112,9 @@ func ParseProviderReport(reader io.Reader, providerCode string) (ParseResult, er
 		}
 		rowNumber++
 		result.TotalRows++
+		if maxRows > 0 && result.TotalRows > maxRows {
+			return ParseResult{}, ErrTooManyRows
+		}
 
 		if len(record) != len(providerReportHeader) {
 			result.Errors = append(result.Errors, RowError{
@@ -201,6 +218,9 @@ func ParseProviderReport(reader io.Reader, providerCode string) (ParseResult, er
 			ParentProviderTransactionID: strings.TrimSpace(record[6]),
 			Axes:                        axes,
 		})
+	}
+	if maxErrors > 0 && len(result.Errors) > maxErrors {
+		return ParseResult{}, ErrTooManyErrors
 	}
 	return result, nil
 }

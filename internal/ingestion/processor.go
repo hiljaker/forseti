@@ -2,7 +2,10 @@ package ingestion
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"io"
 	"strings"
 	"time"
 
@@ -11,6 +14,10 @@ import (
 	"github.com/hiljaker/forseti/internal/domain"
 	"github.com/hiljaker/forseti/internal/repository"
 )
+
+type importLocker interface {
+	WithImportLock(ctx context.Context, importID uuid.UUID, fn func() error) (bool, error)
+}
 
 type ProcessorStore interface {
 	GetImport(ctx context.Context, tenant repository.Tenant, importID uuid.UUID) (domain.ImportBatch, error)
@@ -22,6 +29,8 @@ type ProcessorStore interface {
 	GetProviderTransactionByExternalID(ctx context.Context, tenant repository.Tenant, providerAccountID uuid.UUID, externalID string) (domain.ProviderTransaction, error)
 	GetProviderTransactionByRawRow(ctx context.Context, tenant repository.Tenant, rawSourceID uuid.UUID, rawRowID string) (domain.ProviderTransaction, error)
 }
+
+const defaultMaxImportErrors = 10000
 
 type Processor struct {
 	store   ProcessorStore
@@ -37,6 +46,22 @@ func NewProcessor(store ProcessorStore, objectStore ObjectStore, maxRows int) *P
 }
 
 func (p *Processor) ProcessImport(ctx context.Context, tenant repository.Tenant, importID uuid.UUID) error {
+	if locker, ok := p.store.(importLocker); ok {
+		locked, err := locker.WithImportLock(ctx, importID, func() error {
+			return p.processImport(ctx, tenant, importID)
+		})
+		if err != nil {
+			return err
+		}
+		if !locked {
+			return nil
+		}
+		return nil
+	}
+	return p.processImport(ctx, tenant, importID)
+}
+
+func (p *Processor) processImport(ctx context.Context, tenant repository.Tenant, importID uuid.UUID) error {
 	batch, err := p.store.GetImport(ctx, tenant, importID)
 	if errors.Is(err, repository.ErrNotFound) {
 		return nil
@@ -82,12 +107,25 @@ func (p *Processor) ProcessImport(ctx context.Context, tenant repository.Tenant,
 		_ = reader.Close()
 	}()
 
-	result, err := ParseProviderReport(reader, account.ProviderCode)
+	hasher := sha256.New()
+	result, err := ParseProviderReportWithLimits(io.TeeReader(reader, hasher), account.ProviderCode, p.maxRows, defaultMaxImportErrors)
+	if errors.Is(err, ErrTooManyRows) {
+		return p.failImport(ctx, tenant, batch, "TOO_MANY_ROWS", "file exceeds maximum row count")
+	}
+	if errors.Is(err, ErrTooManyErrors) {
+		return p.failImport(ctx, tenant, batch, "TOO_MANY_ERRORS", "file exceeds maximum row error count")
+	}
 	if err != nil {
 		return p.failImport(ctx, tenant, batch, "PARSE_FAILED", err.Error())
 	}
 	if result.TotalRows > p.maxRows {
 		return p.failImport(ctx, tenant, batch, "TOO_MANY_ROWS", "file exceeds maximum row count")
+	}
+	if rawSource.Checksum != "" {
+		actualChecksum := hex.EncodeToString(hasher.Sum(nil))
+		if !strings.EqualFold(actualChecksum, rawSource.Checksum) {
+			return p.failImport(ctx, tenant, batch, "CHECKSUM_MISMATCH", "raw source checksum does not match stored metadata")
+		}
 	}
 
 	validRows := 0

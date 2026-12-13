@@ -1,4 +1,4 @@
-.PHONY: build test test-integration vet fmt fmt-check install-golangci-lint golangci-lint lint ci run-api run-worker seed-demo tidy hooks sqlc migrate-up migrate-down migrate-status up down logs ps compose-config docker-build
+.PHONY: build test test-integration vet fmt fmt-check install-golangci-lint golangci-lint lint security ci run-api run-worker seed-demo tidy hooks sqlc migrate-up migrate-down migrate-status up down logs ps compose-config docker-build
 
 GOLANGCI_LINT_VERSION ?= v2.15.0
 
@@ -36,6 +36,9 @@ golangci-lint:
 	golangci-lint run --timeout=5m
 
 lint: fmt-check vet golangci-lint test
+
+security:
+	go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
 ci: fmt-check vet golangci-lint test build
 

@@ -15,6 +15,8 @@ const (
 	CodeIdempotencyConflict = "IDEMPOTENCY_CONFLICT"
 	CodeUnprocessable       = "UNPROCESSABLE"
 	CodePayloadTooLarge     = "PAYLOAD_TOO_LARGE"
+	CodeUnsupportedMedia    = "UNSUPPORTED_MEDIA_TYPE"
+	CodeRateLimited         = "RATE_LIMITED"
 	CodeUnavailable         = "SERVICE_UNAVAILABLE"
 	CodeMethodNotAllowed    = "METHOD_NOT_ALLOWED"
 	CodeUnauthorized        = "UNAUTHORIZED"
@@ -81,6 +83,15 @@ func AbortUnprocessable(c *gin.Context, message string) {
 
 func AbortPayloadTooLarge(c *gin.Context) {
 	Abort(c, stdhttp.StatusRequestEntityTooLarge, CodePayloadTooLarge, "payload too large")
+}
+
+func AbortUnsupportedMediaType(c *gin.Context) {
+	Abort(c, stdhttp.StatusUnsupportedMediaType, CodeUnsupportedMedia, "content type must be application/json")
+}
+
+func AbortRateLimited(c *gin.Context) {
+	c.Header("Retry-After", "60")
+	Abort(c, stdhttp.StatusTooManyRequests, CodeRateLimited, "too many requests")
 }
 
 func AbortUnavailable(c *gin.Context, message string) {

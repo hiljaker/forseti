@@ -145,7 +145,12 @@ func TestOrganizationUpdateAndAudit(t *testing.T) {
 		t.Fatalf("CreateOrganizationWithAudit() error = %v", err)
 	}
 
-	createEvents, err := repo.ListAuditEventsByEntity(ctx, actorTenant, "organization", created.ID)
+	createdTenant, err := repository.NewTenant(created.ID)
+	if err != nil {
+		t.Fatalf("NewTenant(created) error = %v", err)
+	}
+
+	createEvents, err := repo.ListAuditEventsByEntity(ctx, createdTenant, "organization", created.ID)
 	if err != nil {
 		t.Fatalf("ListAuditEventsByEntity(create) error = %v", err)
 	}
@@ -156,9 +161,14 @@ func TestOrganizationUpdateAndAudit(t *testing.T) {
 		t.Errorf("create audit actor = %+v", createEvents[0])
 	}
 
-	createdTenant, err := repository.NewTenant(created.ID)
+	// The creator tenant must not receive another tenant's organization
+	// metadata in its audit feed.
+	actorEvents, err := repo.ListAuditEventsByEntity(ctx, actorTenant, "organization", created.ID)
 	if err != nil {
-		t.Fatalf("NewTenant(created) error = %v", err)
+		t.Fatalf("ListAuditEventsByEntity(actor) error = %v", err)
+	}
+	if len(actorEvents) != 0 {
+		t.Errorf("creator org audit = %+v, want empty", actorEvents)
 	}
 	updated, err := repo.UpdateOrganization(ctx, createdTenant, repository.UpdateOrganizationParams{
 		ID:   created.ID,
@@ -176,14 +186,20 @@ func TestOrganizationUpdateAndAudit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListAuditEventsByEntity(update) error = %v", err)
 	}
-	if len(updateEvents) != 1 || updateEvents[0].Action != "organization.update" {
+	var updateEvent domain.AuditEvent
+	for _, event := range updateEvents {
+		if event.Action == "organization.update" {
+			updateEvent = event
+		}
+	}
+	if updateEvent.ID == uuid.Nil {
 		t.Fatalf("update audit = %+v, want one organization.update", updateEvents)
 	}
-	if !json.Valid(updateEvents[0].Before) || !json.Valid(updateEvents[0].After) {
-		t.Fatalf("update audit payload invalid: before=%s after=%s", updateEvents[0].Before, updateEvents[0].After)
+	if !json.Valid(updateEvent.Before) || !json.Valid(updateEvent.After) {
+		t.Fatalf("update audit payload invalid: before=%s after=%s", updateEvent.Before, updateEvent.After)
 	}
-	if !strings.Contains(string(updateEvents[0].Before), "Provisioned Org") || !strings.Contains(string(updateEvents[0].After), "Updated Org") {
-		t.Errorf("update audit before/after = %s / %s", updateEvents[0].Before, updateEvents[0].After)
+	if !strings.Contains(string(updateEvent.Before), "Provisioned Org") || !strings.Contains(string(updateEvent.After), "Updated Org") {
+		t.Errorf("update audit before/after = %s / %s", updateEvent.Before, updateEvent.After)
 	}
 
 	if _, err := repo.UpdateOrganization(ctx, actorTenant, repository.UpdateOrganizationParams{

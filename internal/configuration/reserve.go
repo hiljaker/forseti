@@ -2,6 +2,7 @@ package configuration
 
 import (
 	"context"
+	"math"
 	"strings"
 
 	"github.com/google/uuid"
@@ -56,8 +57,8 @@ func (s *Service) CreateReservePolicy(ctx context.Context, tenant repository.Ten
 	if !ok {
 		fields = append(fields, FieldError{Field: "rate", Message: "must be a decimal between 0 and 1 with up to 4 decimal places"})
 	}
-	if input.ReleaseDelayDays < 0 {
-		fields = append(fields, FieldError{Field: "release_delay_days", Message: "must be greater than or equal to 0"})
+	if input.ReleaseDelayDays < 0 || input.ReleaseDelayDays > math.MaxInt32 {
+		fields = append(fields, FieldError{Field: "release_delay_days", Message: "must be between 0 and 2147483647"})
 	}
 
 	frequency := domain.ReleaseFrequency(strings.ToLower(strings.TrimSpace(input.ReleaseFrequency)))

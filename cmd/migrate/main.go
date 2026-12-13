@@ -34,7 +34,7 @@ func main() {
 	}
 
 	if err != nil {
-		log.Fatalf("migrate %s: %v", action, err)
+		log.Fatalf("migrate %q: %v", action, err)
 	}
 }
 

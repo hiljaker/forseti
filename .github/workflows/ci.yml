@@ -41,6 +41,19 @@ jobs:
           version: v2.15.0
           args: --timeout=5m
 
+  security:
+    name: Security scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
   sqlc:
     name: SQLC
     runs-on: ubuntu-latest
