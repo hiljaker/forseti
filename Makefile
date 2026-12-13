@@ -1,6 +1,8 @@
-.PHONY: build test test-integration test-e2e vet fmt fmt-check install-golangci-lint golangci-lint lint security ci run-api run-worker seed-demo tidy hooks sqlc migrate-up migrate-down migrate-status up down logs ps compose-config docker-build
+.PHONY: build test test-integration test-e2e vet fmt fmt-check install-golangci-lint golangci-lint install-gitleaks gitleaks install-gosec gosec lint security ci run-api run-worker seed-demo tidy hooks sqlc migrate-up migrate-down migrate-status up down logs ps compose-config docker-build
 
 GOLANGCI_LINT_VERSION ?= v2.15.0
+GITLEAKS_VERSION ?= v8.30.1
+GOSEC_VERSION ?= v2.29.0
 
 build:
 	go build ./...
@@ -38,9 +40,29 @@ golangci-lint:
 	}
 	golangci-lint run --timeout=5m
 
+install-gitleaks:
+	go install github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION)
+
+gitleaks:
+	@command -v gitleaks >/dev/null 2>&1 || { \
+		echo "gitleaks not found. Run: make install-gitleaks"; \
+		exit 1; \
+	}
+	gitleaks detect --source . --no-git --redact --config .gitleaks.toml -v
+
+install-gosec:
+	go install github.com/securego/gosec/v2/cmd/gosec@$(GOSEC_VERSION)
+
+gosec:
+	@command -v gosec >/dev/null 2>&1 || { \
+		echo "gosec not found. Run: make install-gosec"; \
+		exit 1; \
+	}
+	gosec -quiet -exclude-dir=internal/repository/sqlcgen ./...
+
 lint: fmt-check vet golangci-lint test
 
-security:
+security: gitleaks gosec
 	go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
 ci: fmt-check vet golangci-lint test build

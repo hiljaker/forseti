@@ -1,0 +1,22 @@
+title = "FORSETI gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Dummy local credentials and test fixtures"
+paths = [
+  '''\.env\.example''',
+  '''\.env\.render\.example''',
+  '''docker-compose\.yml''',
+  '''deploy/observability/.*''',
+  '''test/.*''',
+  '''docs/.*''',
+]
+regexes = [
+  '''forseti-secret''',
+  '''forseti-demo''',
+  '''localhost:5432/forseti''',
+  '''localhost:5672''',
+  '''localhost:9000''',
+]

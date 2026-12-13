@@ -14,6 +14,7 @@ e2e-compose.log
 .env
 .env.*
 !.env.example
+!.env.render.example
 
 # OS/editor
 .DS_Store

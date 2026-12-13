@@ -23,7 +23,7 @@ const (
 	PermissionConfigProviderWrite  Permission = "config.provider.write"
 	PermissionConfigBankWrite      Permission = "config.bank.write"
 	PermissionConfigUserWrite      Permission = "config.user.write"
-	PermissionAPIKeyWrite          Permission = "api_key.write"
+	PermissionAPIKeyWrite          Permission = "api_key.write" // #nosec G101 -- permission name, not a credential
 	PermissionAuditRead            Permission = "audit.read"
 	PermissionReportExport         Permission = "report.export"
 )

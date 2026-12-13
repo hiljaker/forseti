@@ -33,7 +33,7 @@ const (
 	auditActionBankAccountCreate     = "bank_account.create"
 	auditActionBankAccountUpdate     = "bank_account.update"
 	auditActionAPIKeyCreate          = "api_key.create"
-	auditActionAPIKeyRevoke          = "api_key.revoke"
+	auditActionAPIKeyRevoke          = "api_key.revoke" // #nosec G101 -- audit action name, not a credential
 	auditActionFeeScheduleCreate     = "fee_schedule.create"
 	auditActionFeeScheduleUpdate     = "fee_schedule.update"
 	auditActionReservePolicyCreate   = "reserve_policy.create"
