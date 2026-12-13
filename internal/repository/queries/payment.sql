@@ -26,6 +26,15 @@ RETURNING *;
 -- name: GetPaymentAttempt :one
 SELECT * FROM payment_attempts WHERE id = $1 AND organization_id = $2;
 
+-- name: UpdatePaymentAttemptStatus :one
+UPDATE payment_attempts
+SET status = $3,
+    completed_at = $4
+WHERE id = $1
+  AND organization_id = $2
+  AND status IN ('initiated', 'pending')
+RETURNING *;
+
 -- name: ListPaymentAttemptsByExpectedPayment :many
 SELECT * FROM payment_attempts
 WHERE organization_id = $1 AND expected_payment_id = $2
@@ -67,6 +76,21 @@ INSERT INTO modifications (
     original_reference, raw_source_id
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 RETURNING *;
+
+-- name: CreateModificationIfAbsent :one
+INSERT INTO modifications (
+    id, organization_id, provider_account_id, provider_transaction_id,
+    provider_modification_id, type, amount_minor, currency, status, occurred_at,
+    original_reference, raw_source_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+ON CONFLICT (provider_account_id, provider_modification_id) DO NOTHING
+RETURNING *;
+
+-- name: GetModificationByExternalID :one
+SELECT * FROM modifications
+WHERE organization_id = $1
+  AND provider_account_id = $2
+  AND provider_modification_id = $3;
 
 -- name: ListModificationsByTransaction :many
 SELECT * FROM modifications

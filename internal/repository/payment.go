@@ -125,6 +125,37 @@ func (r *Repository) CreatePaymentAttempt(ctx context.Context, params CreatePaym
 	return paymentAttemptFromRow(row), nil
 }
 
+func (r *Repository) GetPaymentAttempt(ctx context.Context, tenant Tenant, id uuid.UUID) (domain.PaymentAttempt, error) {
+	row, err := r.queries.GetPaymentAttempt(ctx, sqlcgen.GetPaymentAttemptParams{
+		ID:             id,
+		OrganizationID: tenant.OrganizationID(),
+	})
+	if err != nil {
+		return domain.PaymentAttempt{}, mapError(err)
+	}
+	return paymentAttemptFromRow(row), nil
+}
+
+type UpdatePaymentAttemptStatusParams struct {
+	Tenant      Tenant
+	ID          uuid.UUID
+	Status      domain.PaymentAttemptStatus
+	CompletedAt *time.Time
+}
+
+func (r *Repository) UpdatePaymentAttemptStatus(ctx context.Context, params UpdatePaymentAttemptStatusParams) (domain.PaymentAttempt, error) {
+	row, err := r.queries.UpdatePaymentAttemptStatus(ctx, sqlcgen.UpdatePaymentAttemptStatusParams{
+		ID:             params.ID,
+		OrganizationID: params.Tenant.OrganizationID(),
+		Status:         string(params.Status),
+		CompletedAt:    nullableTimestamptz(params.CompletedAt),
+	})
+	if err != nil {
+		return domain.PaymentAttempt{}, mapError(err)
+	}
+	return paymentAttemptFromRow(row), nil
+}
+
 func (r *Repository) ListPaymentAttemptsByExpectedPayment(ctx context.Context, tenant Tenant, expectedPaymentID uuid.UUID) ([]domain.PaymentAttempt, error) {
 	rows, err := r.queries.ListPaymentAttemptsByExpectedPayment(ctx, sqlcgen.ListPaymentAttemptsByExpectedPaymentParams{
 		OrganizationID:    tenant.OrganizationID(),
@@ -295,6 +326,54 @@ func (r *Repository) CreateModification(ctx context.Context, params CreateModifi
 		OccurredAt:             nullableTimestamptz(&params.OccurredAt),
 		OriginalReference:      nullableText(params.OriginalReference),
 		RawSourceID:            nullableUUID(params.RawSourceID),
+	})
+	if err != nil {
+		return domain.Modification{}, mapError(err)
+	}
+	return modificationFromRow(row), nil
+}
+
+func (r *Repository) CreateModificationIfAbsent(ctx context.Context, params CreateModificationParams) (domain.Modification, bool, error) {
+	id, err := newID()
+	if err != nil {
+		return domain.Modification{}, false, err
+	}
+	status := params.Status
+	if status == "" {
+		status = domain.ModificationStatusPending
+	}
+	row, err := r.queries.CreateModificationIfAbsent(ctx, sqlcgen.CreateModificationIfAbsentParams{
+		ID:                     id,
+		OrganizationID:         params.Tenant.OrganizationID(),
+		ProviderAccountID:      params.ProviderAccountID,
+		ProviderTransactionID:  params.ProviderTransactionID,
+		ProviderModificationID: params.ProviderModificationID,
+		Type:                   string(params.Type),
+		AmountMinor:            params.AmountMinor,
+		Currency:               params.Currency,
+		Status:                 string(status),
+		OccurredAt:             nullableTimestamptz(&params.OccurredAt),
+		OriginalReference:      nullableText(params.OriginalReference),
+		RawSourceID:            nullableUUID(params.RawSourceID),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		existing, getErr := r.GetModificationByExternalID(ctx, params.Tenant, params.ProviderAccountID, params.ProviderModificationID)
+		if getErr != nil {
+			return domain.Modification{}, false, getErr
+		}
+		return existing, false, nil
+	}
+	if err != nil {
+		return domain.Modification{}, false, mapError(err)
+	}
+	return modificationFromRow(row), true, nil
+}
+
+func (r *Repository) GetModificationByExternalID(ctx context.Context, tenant Tenant, providerAccountID uuid.UUID, externalID string) (domain.Modification, error) {
+	row, err := r.queries.GetModificationByExternalID(ctx, sqlcgen.GetModificationByExternalIDParams{
+		OrganizationID:         tenant.OrganizationID(),
+		ProviderAccountID:      providerAccountID,
+		ProviderModificationID: externalID,
 	})
 	if err != nil {
 		return domain.Modification{}, mapError(err)

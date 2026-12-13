@@ -275,6 +275,27 @@ paths:
                   type: string
                 status:
                   type: string
+                modification:
+                  type: object
+                  properties:
+                    provider_modification_id:
+                      type: string
+                    type:
+                      type: string
+                      enum: [capture, refund, cancel, reversal, chargeback]
+                    amount_minor:
+                      type: integer
+                      format: int64
+                    currency:
+                      type: string
+                    status:
+                      type: string
+                      enum: [pending, succeeded, failed, reversed]
+                    occurred_at:
+                      type: string
+                      format: date-time
+                    original_reference:
+                      type: string
       responses:
         "202":
           description: Event diterima untuk diproses async

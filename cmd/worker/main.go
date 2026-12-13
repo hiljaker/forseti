@@ -11,6 +11,7 @@ import (
 
 	"github.com/hiljaker/forseti/internal/app"
 	"github.com/hiljaker/forseti/internal/ingestion"
+	"github.com/hiljaker/forseti/internal/payment"
 	"github.com/hiljaker/forseti/internal/platform/config"
 	"github.com/hiljaker/forseti/internal/platform/database"
 	"github.com/hiljaker/forseti/internal/platform/observability"
@@ -80,8 +81,9 @@ func run() error {
 	}()
 
 	repo := repository.New(pool)
+	paymentService := payment.NewService(repo)
 	processor := ingestion.NewProcessor(repo, objectStore, 1000000)
-	eventService := ingestion.NewEventService(repo)
+	eventService := ingestion.NewEventService(repo, paymentService)
 	providerSyncProcessor := ingestion.NewProviderSyncProcessor(repo, eventService)
 	workerMetrics := observability.NewWorkerMetrics()
 

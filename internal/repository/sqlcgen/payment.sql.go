@@ -191,6 +191,65 @@ func (q *Queries) CreateModification(ctx context.Context, arg CreateModification
 	return i, err
 }
 
+const createModificationIfAbsent = `-- name: CreateModificationIfAbsent :one
+INSERT INTO modifications (
+    id, organization_id, provider_account_id, provider_transaction_id,
+    provider_modification_id, type, amount_minor, currency, status, occurred_at,
+    original_reference, raw_source_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+ON CONFLICT (provider_account_id, provider_modification_id) DO NOTHING
+RETURNING id, organization_id, provider_account_id, provider_transaction_id, provider_modification_id, type, amount_minor, currency, status, occurred_at, original_reference, raw_source_id, created_at
+`
+
+type CreateModificationIfAbsentParams struct {
+	ID                     uuid.UUID
+	OrganizationID         uuid.UUID
+	ProviderAccountID      uuid.UUID
+	ProviderTransactionID  uuid.UUID
+	ProviderModificationID string
+	Type                   string
+	AmountMinor            int64
+	Currency               string
+	Status                 string
+	OccurredAt             pgtype.Timestamptz
+	OriginalReference      pgtype.Text
+	RawSourceID            pgtype.UUID
+}
+
+func (q *Queries) CreateModificationIfAbsent(ctx context.Context, arg CreateModificationIfAbsentParams) (Modification, error) {
+	row := q.db.QueryRow(ctx, createModificationIfAbsent,
+		arg.ID,
+		arg.OrganizationID,
+		arg.ProviderAccountID,
+		arg.ProviderTransactionID,
+		arg.ProviderModificationID,
+		arg.Type,
+		arg.AmountMinor,
+		arg.Currency,
+		arg.Status,
+		arg.OccurredAt,
+		arg.OriginalReference,
+		arg.RawSourceID,
+	)
+	var i Modification
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderAccountID,
+		&i.ProviderTransactionID,
+		&i.ProviderModificationID,
+		&i.Type,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.Status,
+		&i.OccurredAt,
+		&i.OriginalReference,
+		&i.RawSourceID,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const createPaymentAttempt = `-- name: CreatePaymentAttempt :one
 INSERT INTO payment_attempts (
     id, organization_id, expected_payment_id, attempt_ref, provider_intent_ref,
@@ -485,6 +544,40 @@ func (q *Queries) GetExpectedPayment(ctx context.Context, arg GetExpectedPayment
 		&i.AmountUnallocatedMinor,
 		&i.DueAt,
 		&i.Version,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getModificationByExternalID = `-- name: GetModificationByExternalID :one
+SELECT id, organization_id, provider_account_id, provider_transaction_id, provider_modification_id, type, amount_minor, currency, status, occurred_at, original_reference, raw_source_id, created_at FROM modifications
+WHERE organization_id = $1
+  AND provider_account_id = $2
+  AND provider_modification_id = $3
+`
+
+type GetModificationByExternalIDParams struct {
+	OrganizationID         uuid.UUID
+	ProviderAccountID      uuid.UUID
+	ProviderModificationID string
+}
+
+func (q *Queries) GetModificationByExternalID(ctx context.Context, arg GetModificationByExternalIDParams) (Modification, error) {
+	row := q.db.QueryRow(ctx, getModificationByExternalID, arg.OrganizationID, arg.ProviderAccountID, arg.ProviderModificationID)
+	var i Modification
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderAccountID,
+		&i.ProviderTransactionID,
+		&i.ProviderModificationID,
+		&i.Type,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.Status,
+		&i.OccurredAt,
+		&i.OriginalReference,
+		&i.RawSourceID,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -1130,6 +1223,48 @@ func (q *Queries) LockProviderTransaction(ctx context.Context, arg LockProviderT
 		&i.CreatedAt,
 		&i.RawRowID,
 		&i.LastEventOccurredAt,
+	)
+	return i, err
+}
+
+const updatePaymentAttemptStatus = `-- name: UpdatePaymentAttemptStatus :one
+UPDATE payment_attempts
+SET status = $3,
+    completed_at = $4
+WHERE id = $1
+  AND organization_id = $2
+  AND status IN ('initiated', 'pending')
+RETURNING id, organization_id, expected_payment_id, attempt_ref, provider_intent_ref, payment_method, requested_amount_minor, currency, status, retry_of_attempt_id, created_at, completed_at
+`
+
+type UpdatePaymentAttemptStatusParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Status         string
+	CompletedAt    pgtype.Timestamptz
+}
+
+func (q *Queries) UpdatePaymentAttemptStatus(ctx context.Context, arg UpdatePaymentAttemptStatusParams) (PaymentAttempt, error) {
+	row := q.db.QueryRow(ctx, updatePaymentAttemptStatus,
+		arg.ID,
+		arg.OrganizationID,
+		arg.Status,
+		arg.CompletedAt,
+	)
+	var i PaymentAttempt
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ExpectedPaymentID,
+		&i.AttemptRef,
+		&i.ProviderIntentRef,
+		&i.PaymentMethod,
+		&i.RequestedAmountMinor,
+		&i.Currency,
+		&i.Status,
+		&i.RetryOfAttemptID,
+		&i.CreatedAt,
+		&i.CompletedAt,
 	)
 	return i, err
 }

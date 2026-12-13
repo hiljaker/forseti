@@ -191,7 +191,7 @@ func TestIngestionEndToEnd(t *testing.T) {
 		t.Errorf("bank duplicate = %+v, want duplicate %s", bankDuplicate, bankUpload.ImportID)
 	}
 
-	webhookPayload := webhookPayloadFor(t, pool, providerAccountID)
+	webhookPayload, modificationID := webhookPayloadFor(t, pool, providerAccountID)
 	sendWebhook(t, baseURL, providerAccountID, webhookPayload, true, http.StatusAccepted)
 	sendWebhook(t, baseURL, providerAccountID, webhookPayload, true, http.StatusAccepted)
 	sendWebhook(t, baseURL, providerAccountID, webhookPayload, false, http.StatusUnauthorized)
@@ -219,6 +219,15 @@ func TestIngestionEndToEnd(t *testing.T) {
 	}
 	if !bytes.Contains(storedPayload, []byte(`"event_id"`)) {
 		t.Errorf("stored webhook payload = %s", storedPayload)
+	}
+	var modificationCount int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM modifications
+		WHERE provider_account_id = $1 AND provider_modification_id = $2`, providerAccountID, modificationID).Scan(&modificationCount); err != nil {
+		t.Fatalf("count modifications: %v", err)
+	}
+	if modificationCount != 1 {
+		t.Errorf("modifications = %d, want 1", modificationCount)
 	}
 }
 
@@ -297,7 +306,7 @@ func bankStatementCSV() []byte {
 		"2026-12-12,2026-12-12,BAD FEE," + reference + "-BAD,0,out,1967250,IDR\n")
 }
 
-func webhookPayloadFor(t *testing.T, pool *pgxpool.Pool, providerAccountID uuid.UUID) []byte {
+func webhookPayloadFor(t *testing.T, pool *pgxpool.Pool, providerAccountID uuid.UUID) ([]byte, string) {
 	t.Helper()
 	var transactionID string
 	if err := pool.QueryRow(context.Background(), `
@@ -306,17 +315,27 @@ func webhookPayloadFor(t *testing.T, pool *pgxpool.Pool, providerAccountID uuid.
 		ORDER BY id LIMIT 1`, providerAccountID).Scan(&transactionID); err != nil {
 		t.Fatalf("get provider transaction for webhook: %v", err)
 	}
-	payload, err := json.Marshal(map[string]string{
+	modificationID := "rf_e2e_" + uuid.NewString()
+	payload, err := json.Marshal(map[string]any{
 		"event_id":                "evt_e2e_" + uuid.NewString(),
-		"event_type":              "payment.succeeded",
+		"event_type":              "payment.refunded",
 		"occurred_at":             time.Now().UTC().Format(time.RFC3339),
 		"provider_transaction_id": transactionID,
 		"status":                  "SUCCEEDED",
+		"modification": map[string]any{
+			"provider_modification_id": modificationID,
+			"type":                     "refund",
+			"amount_minor":             1000,
+			"currency":                 "IDR",
+			"status":                   "succeeded",
+			"occurred_at":              time.Now().UTC().Format(time.RFC3339),
+			"original_reference":       transactionID,
+		},
 	})
 	if err != nil {
 		t.Fatalf("marshal webhook payload: %v", err)
 	}
-	return payload
+	return payload, modificationID
 }
 
 func webhookEventID(payload []byte) string {

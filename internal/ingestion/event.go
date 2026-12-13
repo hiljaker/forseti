@@ -13,6 +13,7 @@ import (
 
 	"github.com/hiljaker/forseti/internal/domain"
 	"github.com/hiljaker/forseti/internal/normalization"
+	"github.com/hiljaker/forseti/internal/payment"
 	"github.com/hiljaker/forseti/internal/repository"
 )
 
@@ -26,12 +27,21 @@ type EventStore interface {
 	UpdateProviderEventProcessing(ctx context.Context, params repository.UpdateProviderEventProcessingParams) (domain.ProviderEvent, error)
 }
 
-type EventService struct {
-	store EventStore
+type ModificationRecorder interface {
+	RecordModification(ctx context.Context, tenant repository.Tenant, input payment.RecordModificationInput) (domain.Modification, error)
 }
 
-func NewEventService(store EventStore) *EventService {
-	return &EventService{store: store}
+type EventService struct {
+	store         EventStore
+	modifications ModificationRecorder
+}
+
+func NewEventService(store EventStore, recorders ...ModificationRecorder) *EventService {
+	service := &EventService{store: store}
+	if len(recorders) > 0 {
+		service.modifications = recorders[0]
+	}
+	return service
 }
 
 type ProcessEventInput struct {
@@ -45,6 +55,17 @@ type ProcessEventInput struct {
 	SignatureValid        bool
 	OccurredAt            time.Time
 	DedupKey              string
+	Modification          *ModificationInput
+}
+
+type ModificationInput struct {
+	ProviderModificationID string                    `json:"provider_modification_id"`
+	Type                   domain.ModificationType   `json:"type"`
+	AmountMinor            int64                     `json:"amount_minor"`
+	Currency               string                    `json:"currency"`
+	Status                 domain.ModificationStatus `json:"status"`
+	OccurredAt             time.Time                 `json:"occurred_at"`
+	OriginalReference      string                    `json:"original_reference"`
 }
 
 type EventAcceptResult struct {
@@ -150,6 +171,7 @@ func (s *EventService) ProcessAcceptedEvent(ctx context.Context, tenant reposito
 		SignatureValid:        event.SignatureValid,
 		OccurredAt:            event.OccurredAt,
 		DedupKey:              event.DedupKey,
+		Modification:          modificationFromPayload(event.Payload),
 	})
 }
 
@@ -217,6 +239,25 @@ func (s *EventService) applyEvent(ctx context.Context, tenant repository.Tenant,
 	}); err != nil {
 		return ProcessEventResult{}, err
 	}
+	if input.Modification != nil && s.modifications != nil {
+		if _, err := s.modifications.RecordModification(ctx, tenant, payment.RecordModificationInput{
+			ProviderAccountID:      input.ProviderAccountID,
+			ProviderTransactionID:  transaction.ID,
+			ProviderModificationID: input.Modification.ProviderModificationID,
+			Type:                   input.Modification.Type,
+			AmountMinor:            input.Modification.AmountMinor,
+			Currency:               input.Modification.Currency,
+			Status:                 input.Modification.Status,
+			OccurredAt:             input.Modification.OccurredAt,
+			OriginalReference:      input.Modification.OriginalReference,
+		}); err != nil {
+			var validation *payment.ValidationError
+			if errors.As(err, &validation) {
+				return s.quarantine(ctx, tenant, eventID, err)
+			}
+			return ProcessEventResult{}, err
+		}
+	}
 	if _, err := s.store.UpdateProviderEventProcessing(ctx, repository.UpdateProviderEventProcessingParams{
 		Tenant: tenant,
 		ID:     eventID,
@@ -266,6 +307,16 @@ func fallbackDedupKey(input ProcessEventInput) string {
 	value := objectID + "|" + strings.TrimSpace(input.EventType) + "|" + input.OccurredAt.UTC().Format(time.RFC3339Nano)
 	sum := sha256.Sum256([]byte(value))
 	return hex.EncodeToString(sum[:])
+}
+
+func modificationFromPayload(payload json.RawMessage) *ModificationInput {
+	var value struct {
+		Modification *ModificationInput `json:"modification"`
+	}
+	if err := json.Unmarshal(payload, &value); err != nil {
+		return nil
+	}
+	return value.Modification
 }
 
 func statusFromPayload(payload json.RawMessage) string {
