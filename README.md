@@ -13,6 +13,8 @@ Sprint 1 selesai: foundation, PostgreSQL/migration/sqlc, Docker Compose, CI, dan
 - Git
 - Docker + Docker Compose
 - `golangci-lint` v2.15.0 untuk `make lint`/`make ci` (`make install-golangci-lint`)
+- `gitleaks` dan `gosec` untuk `make security` (`make install-gitleaks`, `make install-gosec`)
+- Node.js 20+ untuk `make openapi-lint`
 
 ## Cepat mulai
 
@@ -226,9 +228,15 @@ make fmt
 make fmt-check
 make install-golangci-lint
 make golangci-lint
+make install-gitleaks
+make gitleaks
+make install-gosec
+make gosec
+make openapi-lint
 make lint
 make security
 make ci
+make test-e2e
 make sqlc
 make migrate-up
 make migrate-status
@@ -238,7 +246,7 @@ make run-worker
 make hooks
 ```
 
-`make lint` memeriksa format, vet, golangci-lint, dan unit test tanpa mengubah file. Gunakan `make fmt` untuk merapikan kode. `make ci` menjalankan gate lokal yang sama plus build, tanpa Postgres; integration test tetap lewat `make test-integration` dengan `TEST_DATABASE_URL`.
+`make lint` memeriksa format, vet, golangci-lint, dan unit test tanpa mengubah file. `make security` menjalankan gitleaks, gosec, dan govulncheck. `make test-e2e` menjalankan harness ingestion RabbitMQ/S3Mock. Gunakan `make fmt` untuk merapikan kode. `make ci` menjalankan gate lokal yang sama plus build, tanpa Postgres; integration test tetap lewat `make test-integration` dengan `TEST_DATABASE_URL`.
 
 ## CI
 

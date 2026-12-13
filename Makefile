@@ -1,8 +1,9 @@
-.PHONY: build test test-integration test-e2e vet fmt fmt-check install-golangci-lint golangci-lint install-gitleaks gitleaks install-gosec gosec lint security ci run-api run-worker seed-demo tidy hooks sqlc migrate-up migrate-down migrate-status up down logs ps compose-config docker-build
+.PHONY: build test test-integration test-e2e vet fmt fmt-check install-golangci-lint golangci-lint install-gitleaks gitleaks install-gosec gosec openapi-lint lint security ci run-api run-worker seed-demo tidy hooks sqlc migrate-up migrate-down migrate-status up down logs ps compose-config docker-build
 
 GOLANGCI_LINT_VERSION ?= v2.15.0
 GITLEAKS_VERSION ?= v8.30.1
 GOSEC_VERSION ?= v2.29.0
+REDOCLY_VERSION ?= 2.91.0
 
 build:
 	go build ./...
@@ -59,6 +60,9 @@ gosec:
 		exit 1; \
 	}
 	gosec -quiet -exclude-dir=internal/repository/sqlcgen ./...
+
+openapi-lint:
+	npx --yes @redocly/cli@$(REDOCLY_VERSION) lint docs/openapi.yaml
 
 lint: fmt-check vet golangci-lint test
 

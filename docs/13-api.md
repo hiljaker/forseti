@@ -603,7 +603,7 @@ Operator conditions yang didukung: `eq`, `neq`, `in`, `contains`, `starts_with`,
 
 ## 8. OpenAPI
 
-Spesifikasi lengkap akan ditulis di `docs/openapi.yaml` setelah implementasi kontrak stabil. Dokumen ini adalah kontrak perilaku, bukan schema final.
+Spesifikasi mesin ada di [`docs/openapi.yaml`](openapi.yaml) dan divalidasi dengan `make openapi-lint`. Dokumen ini tetap menjadi kontrak perilaku naratif.
 
 ## 9. Open questions
 
