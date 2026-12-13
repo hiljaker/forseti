@@ -184,6 +184,36 @@ func TestProcessImportFileFailure(t *testing.T) {
 	}
 }
 
+func TestProcessImportChecksumMismatch(t *testing.T) {
+	store := newFakeProcessorStore()
+	rawSourceID := uuid.New()
+	store.batch = domain.ImportBatch{
+		ID:                uuid.New(),
+		OrganizationID:    uuid.New(),
+		SourceType:        domain.ImportSourceTypeProviderReport,
+		ProviderAccountID: ptrUUID(uuid.New()),
+		Status:            domain.ImportStatusReceived,
+		RawSourceID:       rawSourceID,
+	}
+	store.rawSource = domain.RawSource{ID: rawSourceID, StorageURI: "s3://bucket/key", Checksum: "deadbeef"}
+	store.account = domain.ProviderAccount{ID: *store.batch.ProviderAccountID, ProviderCode: "beta", Status: domain.ProviderAccountStatusActive}
+	processor := NewProcessor(store, &fakeProcessorStorage{content: providerHeader + "py_1,1000,IDR,SUCCEEDED,2026-12-12T10:00:00Z,,\n"}, 100)
+	tenant, _ := repository.NewTenant(store.batch.OrganizationID)
+
+	if err := processor.ProcessImport(context.Background(), tenant, store.batch.ID); err != nil {
+		t.Fatalf("ProcessImport() error = %v", err)
+	}
+	if store.batch.Status != domain.ImportStatusFailed {
+		t.Errorf("status = %q, want failed", store.batch.Status)
+	}
+	if len(store.rowErrors) != 1 || store.rowErrors[0].ErrorCode != "CHECKSUM_MISMATCH" {
+		t.Errorf("row errors = %+v", store.rowErrors)
+	}
+	if len(store.transactions) != 0 {
+		t.Errorf("transactions = %d, want 0", len(store.transactions))
+	}
+}
+
 func TestProcessImportSkipsCompleted(t *testing.T) {
 	store := newFakeProcessorStore()
 	store.batch = domain.ImportBatch{ID: uuid.New(), OrganizationID: uuid.New(), Status: domain.ImportStatusCompleted}

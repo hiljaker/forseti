@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -42,6 +43,10 @@ func run() error {
 	}
 	defer pool.Close()
 
+	if err := validateSeedEnvironment(cfg.AppEnv); err != nil {
+		return err
+	}
+
 	plainPassword := strings.TrimSpace(os.Getenv("SEED_PASSWORD"))
 	if plainPassword == "" {
 		plainPassword = seed.DefaultPassword
@@ -57,5 +62,20 @@ func run() error {
 		"users_created", result.UsersCreated,
 		"existing_users", result.ExistingUsers,
 	)
+	return nil
+}
+
+// validateSeedEnvironment prevents the demo seed, which creates known
+// credentials, from being run against production by accident.
+func validateSeedEnvironment(appEnv config.AppEnv) error {
+	if appEnv != config.AppEnvProduction {
+		return nil
+	}
+	if strings.TrimSpace(os.Getenv("ALLOW_DEMO_SEED")) != "true" {
+		return errors.New("refusing to seed demo data in production; set ALLOW_DEMO_SEED=true to override")
+	}
+	if strings.TrimSpace(os.Getenv("SEED_PASSWORD")) == "" {
+		return errors.New("SEED_PASSWORD is required when seeding demo data in production")
+	}
 	return nil
 }

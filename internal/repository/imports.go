@@ -112,6 +112,35 @@ func (r *Repository) CreateImport(ctx context.Context, params CreateImportParams
 	return batch, nil
 }
 
+// WithImportLock runs fn while holding a PostgreSQL advisory lock scoped to a
+// single import. It returns false when another worker already owns the lock.
+// Holding the lock on a dedicated pool connection prevents two consumers from
+// parsing and writing the same import concurrently. The lock is released when
+// the connection is returned to the pool, including after a worker crash.
+func (r *Repository) WithImportLock(ctx context.Context, importID uuid.UUID, fn func() error) (bool, error) {
+	conn, err := r.pool.Acquire(ctx)
+	if err != nil {
+		return false, fmt.Errorf("acquire import lock connection: %w", err)
+	}
+	defer conn.Release()
+
+	var acquired bool
+	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock(hashtextextended($1, 0))", importID.String()).Scan(&acquired); err != nil {
+		return false, mapError(err)
+	}
+	if !acquired {
+		return false, nil
+	}
+	defer func() {
+		_, _ = conn.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock(hashtextextended($1, 0))", importID.String())
+	}()
+
+	if err := fn(); err != nil {
+		return true, err
+	}
+	return true, nil
+}
+
 func (r *Repository) GetImport(ctx context.Context, tenant Tenant, importID uuid.UUID) (domain.ImportBatch, error) {
 	row, err := r.queries.GetImportBatch(ctx, sqlcgen.GetImportBatchParams{
 		ID:             importID,

@@ -27,6 +27,7 @@ type RouterConfig struct {
 	Accounts            AccountService
 	Organizations       OrganizationService
 	SessionCookieSecure bool
+	loginRateLimiter    *rateLimiter
 }
 
 // NewRouter menyiapkan router HTTP. Handler bisnis akan ditambahkan bertahap
@@ -44,6 +45,11 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 
 	gin.DefaultWriter = io.Discard
 
+	loginRateLimiter := cfg.loginRateLimiter
+	if loginRateLimiter == nil {
+		loginRateLimiter = newRateLimiter(0, 0)
+	}
+
 	router := gin.New()
 	router.HandleMethodNotAllowed = true
 	router.Use(
@@ -51,20 +57,22 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 		otelgin.Middleware(observability.ServiceAPI),
 		accessLogMiddleware(logger, metrics),
 		recoveryMiddleware(logger),
+		securityHeadersMiddleware(),
+		requestGuardsMiddleware(),
 	)
 
 	router.NoRoute(handleNoRoute)
 	router.NoMethod(handleNoMethod)
 
 	router.GET("/healthz", handleHealth)
-	router.GET("/readyz", handleReady(cfg.Checkers, logger))
+	router.GET("/readyz", handleReady(cfg.Checkers, logger, newReadinessCache(readinessTTL)))
 	router.GET("/metrics", gin.WrapH(metrics.Handler()))
 
 	if cfg.Auth != nil {
 		v1 := router.Group("/v1")
 
 		authRoutes := v1.Group("/auth")
-		authRoutes.POST("/login", handleLogin(cfg.Auth, cfg.SessionCookieSecure, logger))
+		authRoutes.POST("/login", handleLogin(cfg.Auth, cfg.SessionCookieSecure, loginRateLimiter, logger))
 		authRoutes.POST("/logout", handleLogout(cfg.Auth, cfg.SessionCookieSecure, logger))
 
 		protected := v1.Group("")

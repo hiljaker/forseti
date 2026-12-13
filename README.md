@@ -112,7 +112,7 @@ make seed-demo
 
 Seed membuat dua organisasi (`nus`, `acme`), masing-masing tiga user (`analyst@example.test`, `supervisor@example.test`, `admin@example.test`) dengan role Analyst/Supervisor/Admin. Email yang sama sengaja dipakai di kedua organisasi untuk menguji login multi-org.
 
-Password default `forseti-demo`; override dengan `SEED_PASSWORD`. Seed idempotent: organisasi/user yang sudah ada tidak dibuat ulang dan password user lama tidak ditimpa. Jalankan migration sebelum seed. `SEED_PASSWORD` hanya dibaca oleh `cmd/seed`.
+Password default `forseti-demo`; override dengan `SEED_PASSWORD`. Seed idempotent: organisasi/user yang sudah ada tidak dibuat ulang dan password user lama tidak ditimpa. Jalankan migration sebelum seed. `SEED_PASSWORD` hanya dibaca oleh `cmd/seed`. Saat `APP_ENV=production`, seed demo ditolak kecuali `ALLOW_DEMO_SEED=true` dan `SEED_PASSWORD` diisi.
 
 ## Auth
 
@@ -226,6 +226,7 @@ make fmt-check
 make install-golangci-lint
 make golangci-lint
 make lint
+make security
 make ci
 make sqlc
 make migrate-up
@@ -248,7 +249,7 @@ Workflow ada di [`.github/workflows/ci.yml`](.github/workflows/ci.yml) dan berja
 - **Integration tests** — Postgres 16 service, migration up/down, test repository.
 - **Build** — binary API/worker/migrate, artifact build, dan validasi image dari satu Dockerfile multi-target.
 
-Setelah workflow pertama berjalan, aktifkan branch protection `main` dan jadikan job `Lint`, `SQLC`, `Unit tests`, `Integration tests`, dan `Build` sebagai required status checks. GitHub tidak menegakkan branch protection pada repo private di plan Free; opsi yang tersedia adalah menjadikan repo public atau upgrade ke GitHub Team.
+Setelah workflow pertama berjalan, aktifkan branch protection `main` dan jadikan job `Lint`, `Security scan`, `SQLC`, `Unit tests`, `Integration tests`, dan `Build` sebagai required status checks. GitHub tidak menegakkan branch protection pada repo private di plan Free; opsi yang tersedia adalah menjadikan repo public atau upgrade ke GitHub Team.
 
 ## Struktur
 

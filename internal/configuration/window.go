@@ -2,6 +2,7 @@ package configuration
 
 import (
 	"context"
+	"math"
 	"strings"
 	"time"
 
@@ -42,8 +43,8 @@ func (s *Service) CreateExpectedWindow(ctx context.Context, tenant repository.Te
 	if paymentMethod == "" {
 		fields = append(fields, FieldError{Field: "payment_method", Message: "is required"})
 	}
-	if input.WindowDays < 0 {
-		fields = append(fields, FieldError{Field: "window_days", Message: "must be greater than or equal to 0"})
+	if input.WindowDays < 0 || input.WindowDays > math.MaxInt32 {
+		fields = append(fields, FieldError{Field: "window_days", Message: "must be between 0 and 2147483647"})
 	}
 
 	effectiveFrom, fieldErr := validateEffectiveFrom(input.EffectiveFrom)

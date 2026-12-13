@@ -3,6 +3,7 @@ package repository_test
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -87,6 +88,61 @@ func TestCreateImportWithRawSourceAndOutbox(t *testing.T) {
 	}
 	if _, err := testPool.Exec(ctx, `DELETE FROM raw_sources WHERE id = $1`, rawSourceID); err == nil {
 		t.Error("DELETE raw_sources succeeded, want error")
+	}
+}
+
+func TestWithImportLock(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+	importID := uuid.New()
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	lockErr := make(chan error, 1)
+	var waitGroup sync.WaitGroup
+
+	waitGroup.Add(1)
+	go func() {
+		defer waitGroup.Done()
+		locked, err := repo.WithImportLock(ctx, importID, func() error {
+			close(started)
+			<-release
+			return nil
+		})
+		if err != nil {
+			lockErr <- err
+			return
+		}
+		if !locked {
+			lockErr <- errors.New("first caller did not acquire lock")
+		}
+	}()
+
+	<-started
+	acquired, err := repo.WithImportLock(ctx, importID, func() error {
+		return errors.New("second caller must not run")
+	})
+	if err != nil {
+		t.Fatalf("WithImportLock(second) error = %v", err)
+	}
+	if acquired {
+		t.Error("WithImportLock(second) acquired lock, want false")
+	}
+
+	close(release)
+	waitGroup.Wait()
+	select {
+	case err := <-lockErr:
+		t.Fatalf("WithImportLock(first) error = %v", err)
+	default:
+	}
+
+	acquired, err = repo.WithImportLock(ctx, importID, func() error { return nil })
+	if err != nil {
+		t.Fatalf("WithImportLock(after release) error = %v", err)
+	}
+	if !acquired {
+		t.Error("WithImportLock(after release) = false, want true")
 	}
 }
 

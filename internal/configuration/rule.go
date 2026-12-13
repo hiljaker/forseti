@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"math"
 	"strconv"
 	"strings"
 
@@ -66,8 +67,8 @@ func (s *Service) CreateMatchingRule(ctx context.Context, tenant repository.Tena
 	if name == "" {
 		fields = append(fields, FieldError{Field: "name", Message: "is required"})
 	}
-	if input.Priority <= 0 {
-		fields = append(fields, FieldError{Field: "priority", Message: "must be greater than 0"})
+	if input.Priority <= 0 || input.Priority > math.MaxInt32 {
+		fields = append(fields, FieldError{Field: "priority", Message: "must be between 1 and 2147483647"})
 	}
 
 	matchType := strings.ToLower(strings.TrimSpace(input.MatchType))

@@ -65,6 +65,34 @@ func TestParseProviderReportPartialAcceptance(t *testing.T) {
 	}
 }
 
+func TestParseProviderReportLimits(t *testing.T) {
+	input := providerHeader +
+		"py_1,1000,IDR,SUCCEEDED,2026-12-12T10:00:00Z,,\n" +
+		"py_2,2000,IDR,SUCCEEDED,2026-12-12T11:00:00Z,,\n"
+
+	if _, err := ParseProviderReportWithLimits(strings.NewReader(input), "beta", 1, 0); !errors.Is(err, ErrTooManyRows) {
+		t.Errorf("max rows error = %v, want ErrTooManyRows", err)
+	}
+
+	invalid := providerHeader +
+		"py_1,0,IDR,SUCCEEDED,2026-12-12T10:00:00Z,,\n" +
+		"py_2,0,IDR,SUCCEEDED,2026-12-12T11:00:00Z,,\n"
+	if _, err := ParseProviderReportWithLimits(strings.NewReader(invalid), "beta", 0, 1); !errors.Is(err, ErrTooManyErrors) {
+		t.Errorf("max errors error = %v, want ErrTooManyErrors", err)
+	}
+
+	mixed := providerHeader +
+		"py_1,0,IDR,SUCCEEDED,2026-12-12T10:00:00Z,,\n" +
+		"py_2,1000,IDR,SUCCEEDED,2026-12-12T11:00:00Z,,\n"
+	result, err := ParseProviderReportWithLimits(strings.NewReader(mixed), "beta", 0, 1)
+	if err != nil {
+		t.Fatalf("max errors at limit error = %v, want nil", err)
+	}
+	if len(result.Errors) != 1 || len(result.Rows) != 1 {
+		t.Errorf("result = %+v, want one error and one row", result)
+	}
+}
+
 func TestParseProviderReportHeaderAndEncoding(t *testing.T) {
 	if _, err := ParseProviderReport(strings.NewReader("wrong,header\n"), "beta"); !errors.Is(err, ErrInvalidHeader) {
 		t.Errorf("header error = %v, want ErrInvalidHeader", err)

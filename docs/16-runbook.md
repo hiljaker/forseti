@@ -149,7 +149,7 @@ Seed saat ini membuat identity demo:
 - organization `nus` dan `acme`;
 - user `analyst@example.test`, `supervisor@example.test`, `admin@example.test` di masing-masing organization;
 - role Analyst/Supervisor/Admin untuk tiap user;
-- password default `forseti-demo`, override dengan `SEED_PASSWORD`.
+- password default `forseti-demo`, override dengan `SEED_PASSWORD`. Saat `APP_ENV=production`, seed demo ditolak kecuali `ALLOW_DEMO_SEED=true` dan `SEED_PASSWORD` diisi.
 
 Email sama di dua organization dipakai untuk menguji login multi-org. Seed idempotent dan tidak menimpa password user yang sudah ada.
 

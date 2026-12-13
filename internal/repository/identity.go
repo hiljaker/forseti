@@ -88,8 +88,15 @@ func (r *Repository) CreateOrganizationWithAudit(ctx context.Context, tenant Ten
 		if err != nil {
 			return fmt.Errorf("marshal organization audit: %w", err)
 		}
+		// The created organization is a separate tenant. Keeping its creation
+		// audit under the creator tenant would expose the new organization's
+		// metadata to every audit reader in the creator tenant.
+		createdTenant, err := NewTenant(organization.ID)
+		if err != nil {
+			return fmt.Errorf("create organization tenant: %w", err)
+		}
 		return r.createAuditEvent(ctx, queries, CreateAuditEventParams{
-			Tenant:     tenant,
+			Tenant:     createdTenant,
 			Audit:      audit,
 			Action:     auditActionOrganizationCreate,
 			EntityType: auditEntityOrganization,

@@ -72,7 +72,7 @@ type apiKeyAuthResponse struct {
 	Roles        []string                 `json:"roles"`
 }
 
-func handleLogin(service AuthService, secureCookie bool, logger *slog.Logger) gin.HandlerFunc {
+func handleLogin(service AuthService, secureCookie bool, limiter *rateLimiter, logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var request loginRequest
 		if err := c.ShouldBindJSON(&request); err != nil {
@@ -92,6 +92,13 @@ func handleLogin(service AuthService, secureCookie bool, logger *slog.Logger) gi
 		}
 		if len(fields) > 0 {
 			AbortValidation(c, fields)
+			return
+		}
+
+		ipKey := "ip:" + c.ClientIP()
+		accountKey := "account:" + strings.ToLower(strings.TrimSpace(request.OrganizationSlug)) + "|" + strings.ToLower(strings.TrimSpace(request.Email))
+		if !limiter.Allow(ipKey) || !limiter.Allow(accountKey) {
+			AbortRateLimited(c)
 			return
 		}
 
