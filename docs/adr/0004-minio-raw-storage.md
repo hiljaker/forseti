@@ -5,6 +5,8 @@
 - Deciders: owner, implementation agent
 
 > Update 2026-12-11: MinIO mengarsipkan repo dan berhenti menerbitkan image Docker. Keputusan S3-compatible tetap; implementasi lokal pindah ke S3Mock. Lihat [ADR-0013](0013-local-object-storage.md).
+>
+> Update 2026-12-13: payload webhook disimpan di `provider_events.payload` JSONB karena dibatasi 1 MiB; object storage dipakai untuk file. Lihat [ADR-0015](0015-webhook-signature-dedup.md).
 
 ## Context
 

@@ -338,7 +338,7 @@ Unique: `(provider_account_id, provider_modification_id)`.
 
 Unique: `(provider_account_id, dedup_key)`.
 Unique: `(provider_account_id, provider_event_id)` jika tidak null.
-Catatan: `dedup_key` wajib; jika event ID tidak ada, isi dengan hash `(object_id, event_type, occurred_at)` yang dinormalisasi.
+Catatan: `dedup_key` wajib; jika event ID tidak ada, isi dengan hash `(object_id, event_type, occurred_at)` yang dinormalisasi. Payload webhook disimpan di kolom ini sebagai JSONB immutable dan dibatasi 1 MiB; object storage tidak dipakai untuk payload webhook. Lihat [ADR-0015](adr/0015-webhook-signature-dedup.md).
 
 ### allocations
 
@@ -578,11 +578,16 @@ Check: minimal salah satu `value_date`/`booking_date` tidak null; `effective_dat
 | currency           | CHAR(3)     |                                                                                           |
 | effective_date     | DATE        | tanggal efektif bank                                                                      |
 | reference          | TEXT        |                                                                                           |
-| provenance         | JSONB       |                                                                                           |
+| raw_source_id      | UUID        | nullable; FK                                                                              |
+| import_batch_id    | UUID        | nullable; FK                                                                              |
+| raw_row_id         | TEXT        | nullable                                                                                  |
+| provenance         | JSONB       | metadata tambahan                                                                         |
 | status             | TEXT        | active/reversed                                                                           |
 | created_at         | TIMESTAMPTZ |                                                                                           |
 
 Catatan: `bank_entries` adalah ledger bank-side, terpisah dari `financial_entries` provider. Ini tempat `bank_credit`, `bank_fee_debit`, `bank_return_debit`, dan `bank_adjustment_*`. `net_bank_credit = bank_credit - bank_fee_debit - bank_return_debit + bank_adjustment_credit - bank_adjustment_debit`.
+
+Catatan import bank: setiap baris statement valid membuat satu `bank_statement_entries` dan satu `bank_entries`. `statement_entry_id` unik. Arah `in` memetakan ke `bank_credit`; arah `out` awalnya `bank_adjustment_debit` netral sampai klasifikasi fee/return di sprint rekonsiliasi bank. Provenance eksplisit disimpan di `raw_source_id`, `import_batch_id`, dan `raw_row_id`; kolom nullable untuk entry manual. Lihat [ADR-0014](adr/0014-bank-statement-import.md).
 
 ### bank_matches
 
@@ -849,6 +854,7 @@ Catatan implementasi Sprint 4:
 - `reserve_movements (provider_account_id, status, release_eligible_at)`
 - `payouts (organization_id, status, paid_at)`
 - `bank_statement_entries (bank_statement_id, row_number)` unique
+- `bank_entries (statement_entry_id)` unique
 - `exception_cases (organization_id, status, severity, due_at)`
 - `audit_events (organization_id, created_at)`
 - `outbox_events (status, created_at)`

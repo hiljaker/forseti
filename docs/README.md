@@ -60,6 +60,10 @@ FORSETI adalah **payment reconciliation platform** untuk proyek portofolio backe
 - [ADR-0011 — Frontend stack](adr/0011-frontend-stack.md)
 - [ADR-0012 — Deployment profiles](adr/0012-deployment-profiles.md)
 - [ADR-0013 — Local object storage](adr/0013-local-object-storage.md)
+- [ADR-0014 — Bank statement import CSV/XLSX](adr/0014-bank-statement-import.md)
+- [ADR-0015 — Webhook signature, dedup, dan provider sync](adr/0015-webhook-signature-dedup.md)
+- [ADR-0016 — Scope rule evaluator dan rule set hash](adr/0016-rule-evaluator-scope.md)
+- [ADR-0017 — Retry, failed attempt, dan modification](adr/0017-retry-modification-scope.md)
 
 ## Aturan dokumen
 
