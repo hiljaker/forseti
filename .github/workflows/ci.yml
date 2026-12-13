@@ -53,6 +53,10 @@ jobs:
           cache: true
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - name: gitleaks
+        run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 detect --source . --no-git --redact --config .gitleaks.toml -v
+      - name: gosec
+        run: go run github.com/securego/gosec/v2/cmd/gosec@v2.29.0 -quiet -exclude-dir=internal/repository/sqlcgen ./...
 
   sqlc:
     name: SQLC
@@ -138,9 +142,46 @@ jobs:
           go run ./cmd/migrate down
           go run ./cmd/migrate up
 
+  openapi:
+    name: OpenAPI lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Lint OpenAPI
+        run: npx --yes @redocly/cli@2.91.0 lint docs/openapi.yaml
+
+  e2e:
+    name: E2E ingestion
+    needs: [integration, sqlc]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Run E2E ingestion
+        run: make test-e2e
+      - name: Upload E2E logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-logs
+          path: |
+            e2e-api.log
+            e2e-worker.log
+            e2e-compose.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   build:
     name: Build
-    needs: [integration, sqlc]
+    needs: [integration, sqlc, e2e, openapi]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

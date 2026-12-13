@@ -10,7 +10,7 @@ func clearEnv(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
 		"APP_ENV", "PORT", "API_PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT", "SESSION_TTL",
-		"DATABASE_URL", "DB_MAX_CONNS", "IMPORT_MAX_BYTES",
+		"DATABASE_URL", "DB_MAX_CONNS", "IMPORT_MAX_BYTES", "WORKER_METRICS_ADDR",
 		"MIGRATE_DATABASE_URL",
 		"RABBITMQ_URL",
 		"S3_ENDPOINT", "S3_BUCKET", "S3_REGION", "S3_ACCESS_KEY", "S3_SECRET_KEY",
@@ -55,6 +55,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.ImportMaxBytes != defaultImportMaxBytes {
 		t.Errorf("ImportMaxBytes = %d, want %d", cfg.ImportMaxBytes, defaultImportMaxBytes)
 	}
+	if cfg.WorkerMetricsAddr != defaultWorkerMetricsAddr {
+		t.Errorf("WorkerMetricsAddr = %q, want %q", cfg.WorkerMetricsAddr, defaultWorkerMetricsAddr)
+	}
 	if cfg.S3Configured() {
 		t.Error("S3Configured() = true, want false")
 	}
@@ -77,6 +80,7 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("MIGRATE_DATABASE_URL", "postgres://user:pass@db-direct:5432/forseti?sslmode=require")
 	t.Setenv("DB_MAX_CONNS", "25")
 	t.Setenv("IMPORT_MAX_BYTES", "1048576")
+	t.Setenv("WORKER_METRICS_ADDR", ":9191")
 	t.Setenv("RABBITMQ_URL", "amqps://user:pass@rabbit.example.test/vhost")
 	t.Setenv("S3_ENDPOINT", "https://account.r2.cloudflarestorage.com")
 	t.Setenv("S3_BUCKET", "forseti-raw")
@@ -117,6 +121,9 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.ImportMaxBytes != 1048576 {
 		t.Errorf("ImportMaxBytes = %d, want 1048576", cfg.ImportMaxBytes)
+	}
+	if cfg.WorkerMetricsAddr != ":9191" {
+		t.Errorf("WorkerMetricsAddr = %q, want :9191", cfg.WorkerMetricsAddr)
 	}
 	if cfg.RabbitMQURL != "amqps://user:pass@rabbit.example.test/vhost" {
 		t.Errorf("RabbitMQURL = %q, want override", cfg.RabbitMQURL)
@@ -184,6 +191,7 @@ func TestLoadInvalid(t *testing.T) {
 		{name: "import max bytes not number", key: "IMPORT_MAX_BYTES", value: "abc"},
 		{name: "import max bytes zero", key: "IMPORT_MAX_BYTES", value: "0"},
 		{name: "import max bytes negative", key: "IMPORT_MAX_BYTES", value: "-1"},
+		{name: "worker metrics addr", key: "WORKER_METRICS_ADDR", value: "not-a-port"},
 		{name: "rabbitmq scheme", key: "RABBITMQ_URL", value: "http://rabbit.example.test"},
 		{name: "s3 endpoint invalid", key: "S3_ENDPOINT", value: "not-a-url"},
 		{name: "otel endpoint invalid", key: "OTEL_EXPORTER_OTLP_ENDPOINT", value: "not-a-url"},

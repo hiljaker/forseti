@@ -50,8 +50,8 @@ type CreateExpectedWindowParams struct {
 	OrganizationID    uuid.UUID
 	ProviderAccountID uuid.UUID
 	PaymentMethod     string
-	Version           int32
-	WindowDays        int32
+	Version           int
+	WindowDays        int
 	EffectiveFrom     pgtype.Date
 	EffectiveTo       pgtype.Date
 	Status            string
@@ -97,7 +97,7 @@ type CreateFeeScheduleParams struct {
 	ID                uuid.UUID
 	OrganizationID    uuid.UUID
 	ProviderAccountID uuid.UUID
-	Version           int32
+	Version           int
 	Percentage        pgtype.Numeric
 	FixedFeeMinor     int64
 	VatRate           pgtype.Numeric
@@ -155,8 +155,8 @@ type CreateMatchingRuleParams struct {
 	OrganizationID uuid.UUID
 	Layer          string
 	Name           string
-	Priority       int32
-	Version        int32
+	Priority       int
+	Version        int
 	Conditions     []byte
 	MatchType      string
 	ToleranceMinor int64
@@ -206,10 +206,10 @@ type CreateReservePolicyParams struct {
 	ID                   uuid.UUID
 	OrganizationID       uuid.UUID
 	ProviderAccountID    uuid.UUID
-	Version              int32
+	Version              int
 	Basis                string
 	Rate                 pgtype.Numeric
-	ReleaseDelayDays     int32
+	ReleaseDelayDays     int
 	ReleaseFrequency     string
 	MinimumBalanceMinor  int64
 	AllowedNegativeMinor int64

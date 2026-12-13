@@ -97,7 +97,7 @@ type ExpectedPayment struct {
 	AmountAllocatedMinor   int64
 	AmountUnallocatedMinor int64
 	DueAt                  pgtype.Timestamptz
-	Version                int32
+	Version                int
 	CreatedAt              pgtype.Timestamptz
 }
 
@@ -106,8 +106,8 @@ type ExpectedWindow struct {
 	OrganizationID    uuid.UUID
 	ProviderAccountID uuid.UUID
 	PaymentMethod     string
-	Version           int32
-	WindowDays        int32
+	Version           int
+	WindowDays        int
 	EffectiveFrom     pgtype.Date
 	EffectiveTo       pgtype.Date
 	Status            string
@@ -118,7 +118,7 @@ type FeeSchedule struct {
 	ID                uuid.UUID
 	OrganizationID    uuid.UUID
 	ProviderAccountID uuid.UUID
-	Version           int32
+	Version           int
 	Percentage        pgtype.Numeric
 	FixedFeeMinor     int64
 	VatRate           pgtype.Numeric
@@ -135,7 +135,7 @@ type IdempotencyKey struct {
 	OrganizationID uuid.UUID
 	Key            string
 	RequestHash    string
-	ResponseStatus int32
+	ResponseStatus int
 	ResponseBody   []byte
 	CreatedAt      pgtype.Timestamptz
 	ExpiresAt      pgtype.Timestamptz
@@ -150,9 +150,9 @@ type ImportBatch struct {
 	Filename           string
 	Checksum           string
 	Status             string
-	TotalRows          int32
-	ValidRows          int32
-	InvalidRows        int32
+	TotalRows          int
+	ValidRows          int
+	InvalidRows        int
 	SupersedesImportID pgtype.UUID
 	RawSourceID        uuid.UUID
 	ReceivedAt         pgtype.Timestamptz
@@ -163,7 +163,7 @@ type ImportRowError struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
 	ImportBatchID  uuid.UUID
-	RowNumber      int32
+	RowNumber      int
 	Field          string
 	RawValue       string
 	ErrorCode      string
@@ -176,8 +176,8 @@ type MatchingRule struct {
 	OrganizationID uuid.UUID
 	Layer          string
 	Name           string
-	Priority       int32
-	Version        int32
+	Priority       int
+	Version        int
 	Conditions     []byte
 	MatchType      string
 	ToleranceMinor int64
@@ -218,7 +218,7 @@ type OutboxEvent struct {
 	Status        string
 	CreatedAt     pgtype.Timestamptz
 	PublishedAt   pgtype.Timestamptz
-	RetryCount    int32
+	RetryCount    int
 }
 
 type PaymentAttempt struct {
@@ -259,7 +259,7 @@ type ProviderEvent struct {
 	ReceivedAt            pgtype.Timestamptz
 	ProcessedAt           pgtype.Timestamptz
 	ProcessingStatus      string
-	DeliveryCount         int32
+	DeliveryCount         int
 	DedupKey              string
 	ProcessingError       pgtype.Text
 }
@@ -282,7 +282,7 @@ type ProviderTransaction struct {
 	SettledAt                   pgtype.Timestamptz
 	ParentProviderTransactionID pgtype.Text
 	RawSourceID                 pgtype.UUID
-	Version                     int32
+	Version                     int
 	CreatedAt                   pgtype.Timestamptz
 	RawRowID                    pgtype.Text
 	LastEventOccurredAt         pgtype.Timestamptz
@@ -304,10 +304,10 @@ type ReservePolicy struct {
 	ID                   uuid.UUID
 	OrganizationID       uuid.UUID
 	ProviderAccountID    uuid.UUID
-	Version              int32
+	Version              int
 	Basis                string
 	Rate                 pgtype.Numeric
-	ReleaseDelayDays     int32
+	ReleaseDelayDays     int
 	ReleaseFrequency     string
 	MinimumBalanceMinor  int64
 	AllowedNegativeMinor int64

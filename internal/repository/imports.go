@@ -210,9 +210,9 @@ func (r *Repository) UpdateImportStatus(ctx context.Context, params UpdateImport
 		ID:             params.ID,
 		OrganizationID: params.Tenant.OrganizationID(),
 		Status:         string(params.Status),
-		TotalRows:      int32(params.TotalRows),
-		ValidRows:      int32(params.ValidRows),
-		InvalidRows:    int32(params.InvalidRows),
+		TotalRows:      params.TotalRows,
+		ValidRows:      params.ValidRows,
+		InvalidRows:    params.InvalidRows,
 		CompletedAt:    nullableTimestamptz(params.CompletedAt),
 	})
 	if err != nil {
@@ -241,7 +241,7 @@ func (r *Repository) CreateImportRowError(ctx context.Context, params CreateImpo
 		ID:             id,
 		OrganizationID: params.Tenant.OrganizationID(),
 		ImportBatchID:  params.ImportBatchID,
-		RowNumber:      int32(params.RowNumber),
+		RowNumber:      params.RowNumber,
 		Field:          params.Field,
 		RawValue:       params.RawValue,
 		ErrorCode:      params.ErrorCode,
@@ -264,7 +264,7 @@ func (r *Repository) GetRawSource(ctx context.Context, tenant Tenant, id uuid.UU
 func (r *Repository) ProcessPendingOutbox(ctx context.Context, limit int, publish func(domain.OutboxEvent) error) (int, error) {
 	published := 0
 	err := r.withTx(ctx, func(queries *sqlcgen.Queries) error {
-		rows, err := queries.ListPendingOutboxEvents(ctx, int32(limit))
+		rows, err := queries.ListPendingOutboxEvents(ctx, int32FromInt(limit))
 		if err != nil {
 			return mapError(err)
 		}
@@ -372,4 +372,12 @@ func importAuditPayload(batch domain.ImportBatch) importAudit {
 		Status:            string(batch.Status),
 		RawSourceID:       batch.RawSourceID,
 	}
+}
+
+func (r *Repository) CountPendingOutbox(ctx context.Context) (int, error) {
+	count, err := r.queries.CountPendingOutbox(ctx)
+	if err != nil {
+		return 0, mapError(err)
+	}
+	return int(count), nil
 }

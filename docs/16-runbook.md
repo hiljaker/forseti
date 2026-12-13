@@ -27,6 +27,7 @@ SESSION_TTL=24h
 
 DATABASE_URL=postgres://forseti:forseti@localhost:5432/forseti?sslmode=disable
 DB_MAX_CONNS=10
+WORKER_METRICS_ADDR=:9091
 
 # Opsional; kosong = DATABASE_URL. Isi direct URL Neon untuk migration.
 MIGRATE_DATABASE_URL=

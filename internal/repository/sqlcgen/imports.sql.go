@@ -12,6 +12,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countPendingOutbox = `-- name: CountPendingOutbox :one
+SELECT count(*) FROM outbox_events WHERE status = 'pending'
+`
+
+func (q *Queries) CountPendingOutbox(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countPendingOutbox)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createImportBatch = `-- name: CreateImportBatch :one
 INSERT INTO import_batches (
     id, organization_id, source_type, provider_account_id, bank_account_id,
@@ -30,9 +41,9 @@ type CreateImportBatchParams struct {
 	Filename           string
 	Checksum           string
 	Status             string
-	TotalRows          int32
-	ValidRows          int32
-	InvalidRows        int32
+	TotalRows          int
+	ValidRows          int
+	InvalidRows        int
 	SupersedesImportID pgtype.UUID
 	RawSourceID        uuid.UUID
 	ReceivedAt         pgtype.Timestamptz
@@ -88,7 +99,7 @@ type CreateImportRowErrorParams struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
 	ImportBatchID  uuid.UUID
-	RowNumber      int32
+	RowNumber      int
 	Field          string
 	RawValue       string
 	ErrorCode      string
@@ -489,9 +500,9 @@ type UpdateImportBatchStatusParams struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
 	Status         string
-	TotalRows      int32
-	ValidRows      int32
-	InvalidRows    int32
+	TotalRows      int
+	ValidRows      int
+	InvalidRows    int
 	CompletedAt    pgtype.Timestamptz
 }
 

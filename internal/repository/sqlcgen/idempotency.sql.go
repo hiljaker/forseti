@@ -25,7 +25,7 @@ type CreateIdempotencyKeyParams struct {
 	OrganizationID uuid.UUID
 	Key            string
 	RequestHash    string
-	ResponseStatus int32
+	ResponseStatus int
 	ExpiresAt      pgtype.Timestamptz
 }
 
@@ -116,7 +116,7 @@ WHERE id = $1 AND organization_id = $2
 type UpdateIdempotencyResponseParams struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
-	ResponseStatus int32
+	ResponseStatus int
 	ResponseBody   []byte
 }
 

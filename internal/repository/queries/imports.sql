@@ -78,3 +78,6 @@ UPDATE outbox_events
 SET retry_count = retry_count + 1,
     status = CASE WHEN retry_count + 1 >= 5 THEN 'failed' ELSE status END
 WHERE id = $1;
+
+-- name: CountPendingOutbox :one
+SELECT count(*) FROM outbox_events WHERE status = 'pending';

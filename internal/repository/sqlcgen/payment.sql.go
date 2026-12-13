@@ -92,7 +92,7 @@ type CreateExpectedPaymentParams struct {
 	AmountAllocatedMinor   int64
 	AmountUnallocatedMinor int64
 	DueAt                  pgtype.Timestamptz
-	Version                int32
+	Version                int
 }
 
 func (q *Queries) CreateExpectedPayment(ctx context.Context, arg CreateExpectedPaymentParams) (ExpectedPayment, error) {
@@ -270,7 +270,7 @@ type CreateProviderEventParams struct {
 	ReceivedAt            pgtype.Timestamptz
 	ProcessedAt           pgtype.Timestamptz
 	ProcessingStatus      string
-	DeliveryCount         int32
+	DeliveryCount         int
 	DedupKey              string
 }
 
@@ -335,7 +335,7 @@ type CreateProviderEventIfAbsentParams struct {
 	ReceivedAt            pgtype.Timestamptz
 	ProcessedAt           pgtype.Timestamptz
 	ProcessingStatus      string
-	DeliveryCount         int32
+	DeliveryCount         int
 	DedupKey              string
 }
 
@@ -406,7 +406,7 @@ type CreateProviderTransactionParams struct {
 	ParentProviderTransactionID pgtype.Text
 	RawSourceID                 pgtype.UUID
 	RawRowID                    pgtype.Text
-	Version                     int32
+	Version                     int
 }
 
 func (q *Queries) CreateProviderTransaction(ctx context.Context, arg CreateProviderTransactionParams) (ProviderTransaction, error) {

@@ -1,0 +1,1831 @@
+openapi: 3.0.3
+info:
+  title: FORSETI API
+  version: 1.0.0
+  description: |
+    Kontrak API v1 untuk endpoint yang sudah diimplementasikan.
+    Sumber perilaku utama tetap docs/13-api.md; file ini adalah kontrak mesin.
+  license:
+    name: Proprietary
+servers:
+  - url: /
+    description: Same-origin API deployment
+tags:
+  - name: Auth
+    description: Login, logout, dan principal aktif.
+  - name: Expected payments
+    description: Pembuatan expected payment dengan idempotency.
+  - name: Imports
+    description: Upload file dan status pemrosesan async.
+  - name: Configuration
+    description: Organisasi dan konfigurasi finansial versioned.
+  - name: Accounts
+    description: Provider dan bank account.
+  - name: API keys
+    description: Manajemen API key service client.
+  - name: Audit
+    description: Pembacaan audit event organisasi.
+security:
+  - sessionCookie: []
+  - bearerAuth: []
+
+paths:
+  /v1/auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Login dengan email dan password
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Login berhasil
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: Logout dan revoke session
+      responses:
+        "204":
+          description: Logout berhasil
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/me:
+    get:
+      tags: [Auth]
+      operationId: getMe
+      summary: Ambil principal aktif
+      responses:
+        "200":
+          description: Principal aktif
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/AuthResponse"
+                  - $ref: "#/components/schemas/ApiKeyAuthResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/expected-payments:
+    post:
+      tags: [Expected payments]
+      operationId: createExpectedPayment
+      summary: Buat expected payment
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExpectedPaymentCreate"
+      responses:
+        "201":
+          description: Expected payment dibuat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpectedPayment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Idempotency conflict atau duplicate
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/imports:
+    post:
+      tags: [Imports]
+      operationId: uploadImport
+      summary: Upload file import
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, source_type, provider_account_id]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                source_type:
+                  type: string
+                  enum: [provider_report]
+                provider_account_id:
+                  type: string
+                  format: uuid
+                supersedes_import_id:
+                  type: string
+                  format: uuid
+                  nullable: true
+      responses:
+        "202":
+          description: File diterima untuk diproses worker
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportUpload"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    get:
+      tags: [Imports]
+      operationId: listImports
+      summary: Daftar import
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ImportStatus"
+        - name: source_type
+          in: query
+          schema:
+            $ref: "#/components/schemas/ImportSourceType"
+      responses:
+        "200":
+          description: Daftar import
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/imports/{id}:
+    get:
+      tags: [Imports]
+      operationId: getImport
+      summary: Detail import
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      responses:
+        "200":
+          description: Detail import
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportBatch"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/imports/{id}/errors:
+    get:
+      tags: [Imports]
+      operationId: listImportErrors
+      summary: Daftar error baris import
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      responses:
+        "200":
+          description: Error per baris
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportErrorList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/provider-accounts:
+    get:
+      tags: [Accounts]
+      operationId: listProviderAccounts
+      summary: Daftar provider account
+      responses:
+        "200":
+          description: Daftar provider account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderAccountList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Accounts]
+      operationId: createProviderAccount
+      summary: Buat provider account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProviderAccountCreate"
+      responses:
+        "201":
+          description: Provider account dibuat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderAccount"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/provider-accounts/{id}:
+    get:
+      tags: [Accounts]
+      operationId: getProviderAccount
+      summary: Detail provider account
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      responses:
+        "200":
+          description: Provider account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderAccount"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [Accounts]
+      operationId: updateProviderAccount
+      summary: Update provider account
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProviderAccountUpdate"
+      responses:
+        "200":
+          description: Provider account diperbarui
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderAccount"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/bank-accounts:
+    get:
+      tags: [Accounts]
+      operationId: listBankAccounts
+      summary: Daftar bank account
+      responses:
+        "200":
+          description: Daftar bank account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankAccountList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Accounts]
+      operationId: createBankAccount
+      summary: Buat bank account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BankAccountCreate"
+      responses:
+        "201":
+          description: Bank account dibuat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankAccount"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/bank-accounts/{id}:
+    get:
+      tags: [Accounts]
+      operationId: getBankAccount
+      summary: Detail bank account
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      responses:
+        "200":
+          description: Bank account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankAccount"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [Accounts]
+      operationId: updateBankAccount
+      summary: Update bank account
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BankAccountUpdate"
+      responses:
+        "200":
+          description: Bank account diperbarui
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankAccount"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/organization:
+    get:
+      tags: [Configuration]
+      operationId: getOrganization
+      summary: Ambil organisasi aktif
+      responses:
+        "200":
+          description: Organisasi aktif
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    patch:
+      tags: [Configuration]
+      operationId: updateOrganization
+      summary: Update organisasi
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrganizationUpdate"
+      responses:
+        "200":
+          description: Organisasi diperbarui
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/organizations:
+    get:
+      tags: [Configuration]
+      operationId: listOrganizations
+      summary: Daftar organisasi
+      responses:
+        "200":
+          description: Daftar organisasi user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [Configuration]
+      operationId: createOrganization
+      summary: Buat organisasi
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrganizationCreate"
+      responses:
+        "201":
+          description: Organisasi dibuat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/provider-accounts/{id}/fee-schedules:
+    get:
+      tags: [Configuration]
+      operationId: listFeeSchedules
+      summary: Daftar fee schedule
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      responses:
+        "200":
+          description: Daftar fee schedule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeeScheduleList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      tags: [Configuration]
+      operationId: createFeeSchedule
+      summary: Buat versi fee schedule
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FeeScheduleCreate"
+      responses:
+        "201":
+          description: Versi fee schedule baru
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeeSchedule"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/fee-schedules/{id}:
+    patch:
+      tags: [Configuration]
+      operationId: updateFeeSchedule
+      summary: Update metadata fee schedule
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FeeScheduleUpdate"
+      responses:
+        "200":
+          description: Metadata fee schedule diperbarui
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeeSchedule"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/provider-accounts/{id}/reserve-policies:
+    get:
+      tags: [Configuration]
+      operationId: listReservePolicies
+      summary: Daftar reserve policy
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      responses:
+        "200":
+          description: Daftar reserve policy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservePolicyList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      tags: [Configuration]
+      operationId: createReservePolicy
+      summary: Buat versi reserve policy
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReservePolicyCreate"
+      responses:
+        "201":
+          description: Versi reserve policy baru
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservePolicy"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/reserve-policies/{id}:
+    patch:
+      tags: [Configuration]
+      operationId: updateReservePolicy
+      summary: Update status reserve policy
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReservePolicyUpdate"
+      responses:
+        "200":
+          description: Status reserve policy diperbarui
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservePolicy"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/expected-windows:
+    get:
+      tags: [Configuration]
+      operationId: listExpectedWindows
+      summary: Daftar expected window
+      parameters:
+        - name: provider_account_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: payment_method
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Daftar expected window
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpectedWindowList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Configuration]
+      operationId: createExpectedWindow
+      summary: Buat versi expected window
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExpectedWindowCreate"
+      responses:
+        "201":
+          description: Versi window baru
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpectedWindow"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/expected-windows/{id}:
+    patch:
+      tags: [Configuration]
+      operationId: updateExpectedWindow
+      summary: Update metadata expected window
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExpectedWindowUpdate"
+      responses:
+        "200":
+          description: Metadata window diperbarui
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExpectedWindow"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/rules:
+    get:
+      tags: [Configuration]
+      operationId: listRules
+      summary: Daftar matching rule
+      parameters:
+        - name: layer
+          in: query
+          schema:
+            $ref: "#/components/schemas/RuleLayer"
+      responses:
+        "200":
+          description: Daftar matching rule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatchingRuleList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Configuration]
+      operationId: createRule
+      summary: Buat versi matching rule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MatchingRuleCreate"
+      responses:
+        "201":
+          description: Versi rule baru
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatchingRule"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/rules/{id}:
+    patch:
+      tags: [Configuration]
+      operationId: updateRule
+      summary: Update status matching rule
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MatchingRuleUpdate"
+      responses:
+        "200":
+          description: Status rule diperbarui
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatchingRule"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/api-keys:
+    get:
+      tags: [API keys]
+      operationId: listAPIKeys
+      summary: Daftar API key
+      responses:
+        "200":
+          description: Daftar API key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APIKeyList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [API keys]
+      operationId: createAPIKey
+      summary: Buat API key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/APIKeyCreate"
+      responses:
+        "201":
+          description: API key dibuat; plaintext hanya sekali
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APIKeyCreated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/api-keys/{id}/revoke:
+    post:
+      tags: [API keys]
+      operationId: revokeAPIKey
+      summary: Revoke API key
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      responses:
+        "200":
+          description: API key revoked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APIKey"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/audit-events:
+    get:
+      tags: [Audit]
+      operationId: listAuditEvents
+      summary: Daftar audit event
+      parameters:
+        - name: entity_type
+          in: query
+          schema:
+            type: string
+        - name: entity_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: actor_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+        - name: to
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Audit events
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditEventList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: forseti_session
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: API key `fsk_...`
+
+  parameters:
+    PathID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+
+  responses:
+    BadRequest:
+      description: Validasi gagal
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Belum terautentikasi
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Role tidak diizinkan
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Resource tidak ditemukan
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: Duplikat atau state conflict
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    PayloadTooLarge:
+      description: Payload melebihi batas
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unprocessable:
+      description: Format didukung tetapi tidak bisa diproses
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    RateLimited:
+      description: Terlalu banyak request
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unavailable:
+      description: Dependency belum siap
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorBody"
+    ErrorBody:
+      type: object
+      required: [code, message, request_id]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        field_errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldError"
+        request_id:
+          type: string
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+        message:
+          type: string
+
+    LoginRequest:
+      type: object
+      required: [organization_slug, email, password]
+      properties:
+        organization_slug:
+          type: string
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+
+    AuthUser:
+      type: object
+      required: [id, email, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        name:
+          type: string
+    AuthOrganization:
+      type: object
+      required: [id, slug, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        name:
+          type: string
+    AuthResponse:
+      type: object
+      required: [auth_type, user, organization, roles]
+      properties:
+        auth_type:
+          type: string
+          enum: [session]
+        user:
+          $ref: "#/components/schemas/AuthUser"
+        organization:
+          $ref: "#/components/schemas/AuthOrganization"
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/RoleName"
+    ApiKeyAuthResponse:
+      type: object
+      required: [auth_type, api_key, organization, roles]
+      properties:
+        auth_type:
+          type: string
+          enum: [api_key]
+        api_key:
+          type: object
+          required: [id, name, role]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+            role:
+              $ref: "#/components/schemas/RoleName"
+        organization:
+          $ref: "#/components/schemas/AuthOrganization"
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/RoleName"
+
+    RoleName:
+      type: string
+      enum: [analyst, supervisor, admin]
+
+    Organization:
+      type: object
+      required: [id, name, slug, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        slug:
+          type: string
+        status:
+          type: string
+          enum: [active, suspended]
+    OrganizationCreate:
+      type: object
+      required: [name, slug]
+      properties:
+        name:
+          type: string
+        slug:
+          type: string
+    OrganizationUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        slug:
+          type: string
+    OrganizationList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Organization"
+        next_cursor:
+          type: string
+          nullable: true
+
+    ProviderAccount:
+      type: object
+      required: [id, provider_code, name, external_account_ref, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider_code:
+          type: string
+        name:
+          type: string
+        external_account_ref:
+          type: string
+        config:
+          type: object
+          additionalProperties: true
+        status:
+          type: string
+          enum: [active, inactive]
+    ProviderAccountCreate:
+      type: object
+      required: [provider_code, name, external_account_ref]
+      properties:
+        provider_code:
+          type: string
+        name:
+          type: string
+        external_account_ref:
+          type: string
+        config:
+          type: object
+          additionalProperties: true
+    ProviderAccountUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        external_account_ref:
+          type: string
+        config:
+          type: object
+          additionalProperties: true
+        status:
+          type: string
+          enum: [active, inactive]
+    ProviderAccountList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProviderAccount"
+        next_cursor:
+          type: string
+          nullable: true
+
+    BankAccount:
+      type: object
+      required: [id, bank_name, account_number_masked, currency, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bank_name:
+          type: string
+        account_number_masked:
+          type: string
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [active, inactive]
+    BankAccountCreate:
+      type: object
+      required: [bank_name, account_number_masked, currency]
+      properties:
+        bank_name:
+          type: string
+        account_number_masked:
+          type: string
+        currency:
+          type: string
+    BankAccountUpdate:
+      type: object
+      properties:
+        bank_name:
+          type: string
+        account_number_masked:
+          type: string
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [active, inactive]
+    BankAccountList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/BankAccount"
+        next_cursor:
+          type: string
+          nullable: true
+
+    FeeSchedule:
+      type: object
+      required: [id, provider_account_id, version, percentage, fixed_fee_minor, vat_rate, withholding_rate, withholding_basis, effective_from, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider_account_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        percentage:
+          type: number
+        fixed_fee_minor:
+          type: integer
+          format: int64
+        vat_rate:
+          type: number
+        withholding_rate:
+          type: number
+        withholding_basis:
+          type: string
+          enum: [gross, fee]
+        effective_from:
+          type: string
+          format: date
+        effective_to:
+          type: string
+          format: date
+          nullable: true
+        status:
+          type: string
+          enum: [active, inactive]
+        created_at:
+          type: string
+          format: date-time
+    FeeScheduleCreate:
+      type: object
+      required: [percentage, effective_from]
+      properties:
+        percentage:
+          type: number
+        fixed_fee_minor:
+          type: integer
+          format: int64
+        vat_rate:
+          type: number
+        withholding_rate:
+          type: number
+        withholding_basis:
+          type: string
+          enum: [gross, fee]
+        effective_from:
+          type: string
+          format: date
+        effective_to:
+          type: string
+          format: date
+    FeeScheduleUpdate:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [active, inactive]
+        effective_to:
+          type: string
+          format: date
+    FeeScheduleList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/FeeSchedule"
+        next_cursor:
+          type: string
+          nullable: true
+
+    ReservePolicy:
+      type: object
+      required: [id, provider_account_id, version, basis, rate, release_delay_days, release_frequency, minimum_balance_minor, allowed_negative_minor, early_release_on_refund, effective_from, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider_account_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        basis:
+          type: string
+          enum: [gross, net]
+        rate:
+          type: number
+        release_delay_days:
+          type: integer
+        release_frequency:
+          type: string
+          enum: [daily, weekly, monthly]
+        minimum_balance_minor:
+          type: integer
+          format: int64
+        allowed_negative_minor:
+          type: integer
+          format: int64
+        early_release_on_refund:
+          type: boolean
+        effective_from:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [active, inactive]
+        created_at:
+          type: string
+          format: date-time
+    ReservePolicyCreate:
+      type: object
+      required: [rate, effective_from]
+      properties:
+        basis:
+          type: string
+          enum: [gross, net]
+        rate:
+          type: number
+        release_delay_days:
+          type: integer
+        release_frequency:
+          type: string
+          enum: [daily, weekly, monthly]
+        minimum_balance_minor:
+          type: integer
+          format: int64
+        allowed_negative_minor:
+          type: integer
+          format: int64
+        early_release_on_refund:
+          type: boolean
+        effective_from:
+          type: string
+          format: date
+    ReservePolicyUpdate:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [active, inactive]
+    ReservePolicyList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReservePolicy"
+        next_cursor:
+          type: string
+          nullable: true
+
+    ExpectedWindow:
+      type: object
+      required: [id, provider_account_id, payment_method, version, window_days, effective_from, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider_account_id:
+          type: string
+          format: uuid
+        payment_method:
+          type: string
+        version:
+          type: integer
+        window_days:
+          type: integer
+        effective_from:
+          type: string
+          format: date
+        effective_to:
+          type: string
+          format: date
+          nullable: true
+        status:
+          type: string
+          enum: [active, inactive]
+        created_at:
+          type: string
+          format: date-time
+    ExpectedWindowCreate:
+      type: object
+      required: [provider_account_id, payment_method, window_days, effective_from]
+      properties:
+        provider_account_id:
+          type: string
+          format: uuid
+        payment_method:
+          type: string
+        window_days:
+          type: integer
+        effective_from:
+          type: string
+          format: date
+        effective_to:
+          type: string
+          format: date
+    ExpectedWindowUpdate:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [active, inactive]
+        effective_to:
+          type: string
+          format: date
+    ExpectedWindowList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExpectedWindow"
+        next_cursor:
+          type: string
+          nullable: true
+
+    RuleLayer:
+      type: string
+      enum: [payment, settlement, bank]
+    MatchType:
+      type: string
+      enum: [exact, group, candidate]
+    RuleCondition:
+      type: object
+      required: [field, operator, value]
+      properties:
+        field:
+          type: string
+        operator:
+          type: string
+          enum: [eq, neq, in, contains, starts_with, gte, lte, abs_diff_lte]
+        value: {}
+    MatchingRule:
+      type: object
+      required: [id, layer, name, priority, version, conditions, match_type, tolerance_minor, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        layer:
+          $ref: "#/components/schemas/RuleLayer"
+        name:
+          type: string
+        priority:
+          type: integer
+        version:
+          type: integer
+        conditions:
+          type: array
+          items:
+            $ref: "#/components/schemas/RuleCondition"
+        match_type:
+          $ref: "#/components/schemas/MatchType"
+        tolerance_minor:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum: [active, inactive]
+        created_at:
+          type: string
+          format: date-time
+    MatchingRuleCreate:
+      type: object
+      required: [layer, name, priority, match_type]
+      properties:
+        layer:
+          $ref: "#/components/schemas/RuleLayer"
+        name:
+          type: string
+        priority:
+          type: integer
+        conditions:
+          type: array
+          items:
+            $ref: "#/components/schemas/RuleCondition"
+        match_type:
+          $ref: "#/components/schemas/MatchType"
+        tolerance_minor:
+          type: integer
+          format: int64
+    MatchingRuleUpdate:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [active, inactive]
+    MatchingRuleList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/MatchingRule"
+        next_cursor:
+          type: string
+          nullable: true
+
+    APIKey:
+      type: object
+      required: [id, name, role, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        role:
+          $ref: "#/components/schemas/RoleName"
+        status:
+          type: string
+          enum: [active, revoked]
+        created_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: string
+          format: date-time
+          nullable: true
+    APIKeyCreate:
+      type: object
+      required: [name, role]
+      properties:
+        name:
+          type: string
+        role:
+          $ref: "#/components/schemas/RoleName"
+    APIKeyCreated:
+      allOf:
+        - $ref: "#/components/schemas/APIKey"
+        - type: object
+          required: [key]
+          properties:
+            key:
+              type: string
+              description: Plaintext hanya dikembalikan sekali.
+    APIKeyList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/APIKey"
+        next_cursor:
+          type: string
+          nullable: true
+
+    AuditEvent:
+      type: object
+      required: [id, actor_type, action, entity_type, entity_id, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        actor_type:
+          type: string
+          enum: [user, system]
+        actor_id:
+          type: string
+          format: uuid
+          nullable: true
+        action:
+          type: string
+        entity_type:
+          type: string
+        entity_id:
+          type: string
+          format: uuid
+        before:
+          type: object
+          additionalProperties: true
+        after:
+          type: object
+          additionalProperties: true
+        reason:
+          type: string
+        request_id:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    AuditEventList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditEvent"
+        next_cursor:
+          type: string
+          nullable: true
+
+    ExpectedPayment:
+      type: object
+      required: [id, provider_account_id, expected_amount_minor, currency, status, reconciliation_status, amount_allocated_minor, amount_unallocated_minor, due_at, version, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider_account_id:
+          type: string
+          format: uuid
+        merchant_order_ref:
+          type: string
+          nullable: true
+        merchant_invoice_ref:
+          type: string
+          nullable: true
+        merchant_expected_ref:
+          type: string
+          nullable: true
+        expected_amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [open, partially_paid, paid, overpaid, void]
+        reconciliation_status:
+          type: string
+          enum: [unmatched, partially_matched, matched, exception]
+        amount_allocated_minor:
+          type: integer
+          format: int64
+        amount_unallocated_minor:
+          type: integer
+          format: int64
+        due_at:
+          type: string
+          format: date-time
+        version:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+    ExpectedPaymentCreate:
+      type: object
+      required: [provider_account_id, expected_amount_minor, currency, due_at]
+      properties:
+        provider_account_id:
+          type: string
+          format: uuid
+        merchant_order_ref:
+          type: string
+        merchant_invoice_ref:
+          type: string
+        merchant_expected_ref:
+          type: string
+        expected_amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        due_at:
+          type: string
+          format: date-time
+
+    ImportSourceType:
+      type: string
+      enum: [provider_report, bank_statement, expected_payment]
+    ImportStatus:
+      type: string
+      enum: [received, parsing, validating, completed, completed_with_errors, failed]
+    ImportUpload:
+      type: object
+      required: [import_id, status, duplicate, checksum]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/ImportStatus"
+        duplicate:
+          type: boolean
+        checksum:
+          type: string
+    ImportBatch:
+      type: object
+      required: [id, source_type, filename, checksum, status, total_rows, valid_rows, invalid_rows, raw_source_id, received_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        source_type:
+          $ref: "#/components/schemas/ImportSourceType"
+        provider_account_id:
+          type: string
+          format: uuid
+          nullable: true
+        bank_account_id:
+          type: string
+          format: uuid
+          nullable: true
+        filename:
+          type: string
+        checksum:
+          type: string
+        status:
+          $ref: "#/components/schemas/ImportStatus"
+        total_rows:
+          type: integer
+        valid_rows:
+          type: integer
+        invalid_rows:
+          type: integer
+        supersedes_import_id:
+          type: string
+          format: uuid
+          nullable: true
+        raw_source_id:
+          type: string
+          format: uuid
+        received_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+    ImportList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportBatch"
+        next_cursor:
+          type: string
+          nullable: true
+    ImportRowError:
+      type: object
+      required: [id, import_id, row_number, field, raw_value, error_code, error_message, row_hash]
+      properties:
+        id:
+          type: string
+          format: uuid
+        import_id:
+          type: string
+          format: uuid
+        row_number:
+          type: integer
+        field:
+          type: string
+        raw_value:
+          type: string
+        error_code:
+          type: string
+        error_message:
+          type: string
+        row_hash:
+          type: string
+    ImportErrorList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportRowError"
+        next_cursor:
+          type: string
+          nullable: true

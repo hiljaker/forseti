@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -28,10 +29,11 @@ const (
 )
 
 const (
-	defaultDevelopmentDatabaseURL = "postgres://forseti:forseti@localhost:5432/forseti?sslmode=disable"
+	defaultDevelopmentDatabaseURL = "postgres://forseti:forseti@localhost:5432/forseti?sslmode=disable" // #nosec G101 -- local development default, not a production secret
 	defaultDBMaxConns             = 10
 	defaultSessionTTL             = 24 * time.Hour
 	defaultImportMaxBytes         = 100 << 20
+	defaultWorkerMetricsAddr      = ":9091"
 )
 
 type Config struct {
@@ -44,6 +46,7 @@ type Config struct {
 	MigrateDatabaseURL   string
 	DBMaxConns           int32
 	ImportMaxBytes       int64
+	WorkerMetricsAddr    string
 	RabbitMQURL          string
 	S3Endpoint           string
 	S3Bucket             string
@@ -58,13 +61,14 @@ type Config struct {
 // File .env tidak dibaca otomatis; gunakan shell/Compose untuk memuatnya.
 func Load() (Config, error) {
 	cfg := Config{
-		AppEnv:          AppEnvDevelopment,
-		HTTPPort:        8080,
-		LogLevel:        LogLevelInfo,
-		ShutdownTimeout: 10 * time.Second,
-		SessionTTL:      defaultSessionTTL,
-		DBMaxConns:      defaultDBMaxConns,
-		ImportMaxBytes:  defaultImportMaxBytes,
+		AppEnv:            AppEnvDevelopment,
+		HTTPPort:          8080,
+		LogLevel:          LogLevelInfo,
+		ShutdownTimeout:   10 * time.Second,
+		SessionTTL:        defaultSessionTTL,
+		DBMaxConns:        defaultDBMaxConns,
+		ImportMaxBytes:    defaultImportMaxBytes,
+		WorkerMetricsAddr: defaultWorkerMetricsAddr,
 	}
 
 	if value := strings.TrimSpace(os.Getenv("APP_ENV")); value != "" {
@@ -121,6 +125,10 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("DB_MAX_CONNS must be an integer: %q", value)
 		}
 		cfg.DBMaxConns = int32(maxConns)
+	}
+
+	if value := strings.TrimSpace(os.Getenv("WORKER_METRICS_ADDR")); value != "" {
+		cfg.WorkerMetricsAddr = value
 	}
 
 	if value := strings.TrimSpace(os.Getenv("IMPORT_MAX_BYTES")); value != "" {
@@ -186,6 +194,12 @@ func (c Config) Validate() error {
 
 	if c.ImportMaxBytes < 1 {
 		return fmt.Errorf("IMPORT_MAX_BYTES must be greater than zero: %d", c.ImportMaxBytes)
+	}
+
+	if c.WorkerMetricsAddr != "" {
+		if _, _, err := net.SplitHostPort(c.WorkerMetricsAddr); err != nil {
+			return fmt.Errorf("WORKER_METRICS_ADDR must be host:port: %q", c.WorkerMetricsAddr)
+		}
 	}
 
 	if c.RabbitMQURL != "" {

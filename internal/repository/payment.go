@@ -608,7 +608,7 @@ func nullableInt4(value *int) pgtype.Int4 {
 	if value == nil {
 		return pgtype.Int4{}
 	}
-	return pgtype.Int4{Int32: int32(*value), Valid: true}
+	return pgtype.Int4{Int32: int32FromInt(*value), Valid: true}
 }
 
 type CreateProviderEventIfAbsentParams struct {
