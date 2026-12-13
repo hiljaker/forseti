@@ -23,6 +23,8 @@ type RouterConfig struct {
 	Configuration       ConfigurationService
 	Imports             ImportService
 	ImportMaxBytes      int64
+	Webhook             WebhookService
+	ProviderSync        ProviderSyncService
 	ExpectedPayments    ExpectedPaymentService
 	Accounts            AccountService
 	Organizations       OrganizationService
@@ -68,9 +70,12 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 	router.GET("/readyz", handleReady(cfg.Checkers, logger, newReadinessCache(readinessTTL)))
 	router.GET("/metrics", gin.WrapH(metrics.Handler()))
 
-	if cfg.Auth != nil {
-		v1 := router.Group("/v1")
+	v1 := router.Group("/v1")
+	if cfg.Webhook != nil {
+		v1.POST("/webhooks/:provider_code/:provider_account_id", handleWebhook(cfg.Webhook, logger))
+	}
 
+	if cfg.Auth != nil {
 		authRoutes := v1.Group("/auth")
 		authRoutes.POST("/login", handleLogin(cfg.Auth, cfg.SessionCookieSecure, loginRateLimiter, logger))
 		authRoutes.POST("/logout", handleLogout(cfg.Auth, cfg.SessionCookieSecure, logger))
@@ -78,6 +83,9 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 		protected := v1.Group("")
 		protected.Use(requireAuth(cfg.Auth, cfg.APIKeys, logger))
 		protect(protected, http.MethodGet, "/me", authz.PermissionProfileRead, handleMe, logger)
+		if cfg.ProviderSync != nil {
+			protect(protected, http.MethodPost, "/provider-sync", authz.PermissionFinancialWrite, handleProviderSync(cfg.ProviderSync, logger), logger)
+		}
 
 		if cfg.APIKeys != nil {
 			protect(protected, http.MethodGet, "/api-keys", authz.PermissionAPIKeyWrite, handleListAPIKeys(cfg.APIKeys, logger), logger)

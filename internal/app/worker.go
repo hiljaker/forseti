@@ -25,19 +25,35 @@ type WorkerProcessor interface {
 	ProcessImport(ctx context.Context, tenant repository.Tenant, importID uuid.UUID) error
 }
 
+type WorkerEventProcessor interface {
+	ProcessAcceptedEvent(ctx context.Context, tenant repository.Tenant, eventID uuid.UUID) error
+}
+
+type WorkerEventProcessorFunc func(ctx context.Context, tenant repository.Tenant, eventID uuid.UUID) error
+
+func (f WorkerEventProcessorFunc) ProcessAcceptedEvent(ctx context.Context, tenant repository.Tenant, eventID uuid.UUID) error {
+	return f(ctx, tenant, eventID)
+}
+
+type WorkerProviderSyncProcessor interface {
+	Process(ctx context.Context, tenant repository.Tenant, providerAccountID uuid.UUID) error
+}
+
 type WorkerConsumer interface {
-	Consume(ctx context.Context, handler func([]byte) error) error
+	Consume(ctx context.Context, handler func(routingKey string, body []byte) error) error
 }
 
 type WorkerDependencies struct {
-	Logger       *slog.Logger
-	Outbox       WorkerOutbox
-	Publisher    queue.Publisher
-	Consumer     WorkerConsumer
-	Processor    WorkerProcessor
-	Metrics      *observability.WorkerMetrics
-	MetricsAddr  string
-	PollInterval time.Duration
+	Logger         *slog.Logger
+	Outbox         WorkerOutbox
+	Publisher      queue.Publisher
+	Consumer       WorkerConsumer
+	Processor      WorkerProcessor
+	EventProcessor WorkerEventProcessor
+	ProviderSync   WorkerProviderSyncProcessor
+	Metrics        *observability.WorkerMetrics
+	MetricsAddr    string
+	PollInterval   time.Duration
 }
 
 // RunWorker menjalankan outbox publisher dan consumer import.
@@ -46,8 +62,8 @@ func RunWorker(ctx context.Context, deps WorkerDependencies) error {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	if deps.Consumer == nil || deps.Processor == nil {
-		return errors.New("worker: consumer and processor are required")
+	if deps.Consumer == nil || deps.Processor == nil || deps.EventProcessor == nil || deps.ProviderSync == nil {
+		return errors.New("worker: consumer, import processor, event processor, and provider sync processor are required")
 	}
 	if deps.Metrics != nil {
 		deps.Metrics.SetUp(true)
@@ -57,8 +73,18 @@ func RunWorker(ctx context.Context, deps WorkerDependencies) error {
 	if deps.Outbox != nil && deps.Publisher != nil {
 		go runOutboxPublisher(ctx, logger, deps)
 	}
-	return deps.Consumer.Consume(ctx, func(body []byte) error {
-		return handleImportMessage(ctx, logger, deps.Metrics, deps.Processor, body)
+	return deps.Consumer.Consume(ctx, func(routingKey string, body []byte) error {
+		switch routingKey {
+		case queue.RouteImportReceived:
+			return handleImportMessage(ctx, logger, deps.Metrics, deps.Processor, body)
+		case queue.RouteWebhookReceived:
+			return handleWebhookMessage(ctx, logger, deps.Metrics, deps.EventProcessor, body)
+		case queue.RouteProviderSyncRequested:
+			return handleProviderSyncMessage(ctx, logger, deps.Metrics, deps.ProviderSync, body)
+		default:
+			logger.Error("unknown worker routing key", "routing_key", routingKey)
+			return nil
+		}
 	})
 }
 
@@ -121,6 +147,60 @@ func handleImportMessage(ctx context.Context, logger *slog.Logger, metrics *obse
 		return err
 	}
 	metrics.ObserveImport("success", time.Since(started))
+	return nil
+}
+
+func handleWebhookMessage(ctx context.Context, logger *slog.Logger, metrics *observability.WorkerMetrics, processor WorkerEventProcessor, body []byte) error {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	var payload struct {
+		EventID        uuid.UUID `json:"event_id"`
+		OrganizationID uuid.UUID `json:"organization_id"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		metrics.IncQueueError()
+		logger.Error("invalid webhook message", "error", err)
+		return nil
+	}
+	tenant, err := repository.NewTenant(payload.OrganizationID)
+	if err != nil {
+		metrics.IncQueueError()
+		logger.Error("invalid webhook tenant", "error", err)
+		return nil
+	}
+	if err := processor.ProcessAcceptedEvent(ctx, tenant, payload.EventID); err != nil {
+		metrics.IncQueueError()
+		logger.Error("process webhook event failed", "event_id", payload.EventID, "error", err)
+		return err
+	}
+	return nil
+}
+
+func handleProviderSyncMessage(ctx context.Context, logger *slog.Logger, metrics *observability.WorkerMetrics, processor WorkerProviderSyncProcessor, body []byte) error {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	var payload struct {
+		OrganizationID    uuid.UUID `json:"organization_id"`
+		ProviderAccountID uuid.UUID `json:"provider_account_id"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		metrics.IncQueueError()
+		logger.Error("invalid provider sync message", "error", err)
+		return nil
+	}
+	tenant, err := repository.NewTenant(payload.OrganizationID)
+	if err != nil {
+		metrics.IncQueueError()
+		logger.Error("invalid provider sync tenant", "error", err)
+		return nil
+	}
+	if err := processor.Process(ctx, tenant, payload.ProviderAccountID); err != nil {
+		metrics.IncQueueError()
+		logger.Error("process provider sync failed", "provider_account_id", payload.ProviderAccountID, "error", err)
+		return err
+	}
 	return nil
 }
 

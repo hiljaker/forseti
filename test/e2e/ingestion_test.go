@@ -12,12 +12,15 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/hiljaker/forseti/internal/ingestion"
 )
 
 type e2eClient struct {
@@ -147,6 +150,230 @@ func TestIngestionEndToEnd(t *testing.T) {
 	}
 	if transactionCount != 97 {
 		t.Errorf("provider transactions after duplicate = %d, want 97", transactionCount)
+	}
+
+	bankAccountID := createBankAccount(t, admin)
+	bankCSV := bankStatementCSV()
+	bankUpload := uploadBankStatement(t, analyst, bankAccountID, bankCSV)
+	bankBatch := waitForImport(t, analyst, bankUpload.ImportID)
+	if bankBatch.Status != "completed_with_errors" {
+		t.Fatalf("bank status = %q, want completed_with_errors", bankBatch.Status)
+	}
+	if bankBatch.TotalRows != 3 || bankBatch.ValidRows != 2 || bankBatch.InvalidRows != 1 {
+		t.Fatalf("bank counters = total %d valid %d invalid %d, want 3/2/1", bankBatch.TotalRows, bankBatch.ValidRows, bankBatch.InvalidRows)
+	}
+
+	var bankEntryCount int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM bank_entries
+		WHERE organization_id = (SELECT id FROM organizations WHERE slug = 'nus')
+		  AND import_batch_id = $1
+		  AND raw_source_id IS NOT NULL
+		  AND raw_row_id IS NOT NULL`, bankUpload.ImportID).Scan(&bankEntryCount); err != nil {
+		t.Fatalf("count bank entries: %v", err)
+	}
+	if bankEntryCount != 2 {
+		t.Errorf("bank entries = %d, want 2", bankEntryCount)
+	}
+	var creditCount, debitCount int
+	if err := pool.QueryRow(ctx, `
+		SELECT
+			count(*) FILTER (WHERE entry_type = 'bank_credit'),
+			count(*) FILTER (WHERE entry_type = 'bank_adjustment_debit')
+		FROM bank_entries WHERE import_batch_id = $1`, bankUpload.ImportID).Scan(&creditCount, &debitCount); err != nil {
+		t.Fatalf("count bank entry types: %v", err)
+	}
+	if creditCount != 1 || debitCount != 1 {
+		t.Errorf("bank entry types credit=%d debit=%d, want 1/1", creditCount, debitCount)
+	}
+	bankDuplicate := uploadBankStatement(t, analyst, bankAccountID, bankCSV)
+	if !bankDuplicate.Duplicate || bankDuplicate.ImportID != bankUpload.ImportID {
+		t.Errorf("bank duplicate = %+v, want duplicate %s", bankDuplicate, bankUpload.ImportID)
+	}
+
+	webhookPayload, modificationID := webhookPayloadFor(t, pool, providerAccountID)
+	sendWebhook(t, baseURL, providerAccountID, webhookPayload, true, http.StatusAccepted)
+	sendWebhook(t, baseURL, providerAccountID, webhookPayload, true, http.StatusAccepted)
+	sendWebhook(t, baseURL, providerAccountID, webhookPayload, false, http.StatusUnauthorized)
+
+	var eventStatus string
+	var deliveryCount int
+	var storedPayload []byte
+	deadline := time.Now().Add(90 * time.Second)
+	for time.Now().Before(deadline) {
+		err := pool.QueryRow(ctx, `
+			SELECT processing_status, delivery_count, payload
+			FROM provider_events
+			WHERE provider_account_id = $1 AND provider_event_id = $2`,
+			providerAccountID, webhookEventID(webhookPayload)).Scan(&eventStatus, &deliveryCount, &storedPayload)
+		if err == nil && eventStatus == "processed" {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if eventStatus != "processed" {
+		t.Fatalf("webhook event status = %q, want processed", eventStatus)
+	}
+	if deliveryCount != 2 {
+		t.Errorf("webhook delivery count = %d, want 2", deliveryCount)
+	}
+	if !bytes.Contains(storedPayload, []byte(`"event_id"`)) {
+		t.Errorf("stored webhook payload = %s", storedPayload)
+	}
+	var modificationCount int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM modifications
+		WHERE provider_account_id = $1 AND provider_modification_id = $2`, providerAccountID, modificationID).Scan(&modificationCount); err != nil {
+		t.Fatalf("count modifications: %v", err)
+	}
+	if modificationCount != 1 {
+		t.Errorf("modifications = %d, want 1", modificationCount)
+	}
+}
+
+func createBankAccount(t *testing.T, client *e2eClient) uuid.UUID {
+	t.Helper()
+	body := map[string]string{
+		"bank_name":             "E2E Bank",
+		"account_number_masked": "****9999",
+		"currency":              "IDR",
+	}
+	response, payload := client.postJSON(t, "/v1/bank-accounts", body)
+	if response.StatusCode != http.StatusCreated {
+		t.Fatalf("create bank account status = %d body=%s", response.StatusCode, payload)
+	}
+	var created struct {
+		ID uuid.UUID `json:"id"`
+	}
+	if err := json.Unmarshal(payload, &created); err != nil {
+		t.Fatalf("decode bank account: %v", err)
+	}
+	return created.ID
+}
+
+func uploadBankStatement(t *testing.T, client *e2eClient, bankAccountID uuid.UUID, content []byte) importUploadResponse {
+	t.Helper()
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	if err := writer.WriteField("source_type", "bank_statement"); err != nil {
+		t.Fatalf("write source_type: %v", err)
+	}
+	if err := writer.WriteField("bank_account_id", bankAccountID.String()); err != nil {
+		t.Fatalf("write bank_account_id: %v", err)
+	}
+	part, err := writer.CreateFormFile("file", "bank-statement.csv")
+	if err != nil {
+		t.Fatalf("create form file: %v", err)
+	}
+	if _, err := part.Write(content); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("close multipart writer: %v", err)
+	}
+
+	request, err := http.NewRequest(http.MethodPost, client.baseURL+"/v1/imports", body)
+	if err != nil {
+		t.Fatalf("create bank upload request: %v", err)
+	}
+	request.Header.Set("Content-Type", writer.FormDataContentType())
+	response, err := client.http.Do(request)
+	if err != nil {
+		t.Fatalf("upload bank statement: %v", err)
+	}
+	defer func() {
+		_ = response.Body.Close()
+	}()
+	payload, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatalf("read bank upload response: %v", err)
+	}
+	if response.StatusCode != http.StatusAccepted {
+		t.Fatalf("bank upload status = %d body=%s", response.StatusCode, payload)
+	}
+	var result importUploadResponse
+	if err := json.Unmarshal(payload, &result); err != nil {
+		t.Fatalf("decode bank upload response: %v", err)
+	}
+	return result
+}
+
+func bankStatementCSV() []byte {
+	reference := "E2E-" + uuid.NewString()[:8]
+	return []byte("value_date,booking_date,description,reference,amount_minor,direction,balance_minor,currency\n" +
+		"2026-12-12,2026-12-12,PAYOUT E2E," + reference + "-IN,972250,in,1972250,IDR\n" +
+		"2026-12-12,2026-12-12,BANK FEE," + reference + "-OUT,5000,out,1967250,IDR\n" +
+		"2026-12-12,2026-12-12,BAD FEE," + reference + "-BAD,0,out,1967250,IDR\n")
+}
+
+func webhookPayloadFor(t *testing.T, pool *pgxpool.Pool, providerAccountID uuid.UUID) ([]byte, string) {
+	t.Helper()
+	var transactionID string
+	if err := pool.QueryRow(context.Background(), `
+		SELECT provider_transaction_id FROM provider_transactions
+		WHERE provider_account_id = $1
+		ORDER BY id LIMIT 1`, providerAccountID).Scan(&transactionID); err != nil {
+		t.Fatalf("get provider transaction for webhook: %v", err)
+	}
+	modificationID := "rf_e2e_" + uuid.NewString()
+	payload, err := json.Marshal(map[string]any{
+		"event_id":                "evt_e2e_" + uuid.NewString(),
+		"event_type":              "payment.refunded",
+		"occurred_at":             time.Now().UTC().Format(time.RFC3339),
+		"provider_transaction_id": transactionID,
+		"status":                  "SUCCEEDED",
+		"modification": map[string]any{
+			"provider_modification_id": modificationID,
+			"type":                     "refund",
+			"amount_minor":             1000,
+			"currency":                 "IDR",
+			"status":                   "succeeded",
+			"occurred_at":              time.Now().UTC().Format(time.RFC3339),
+			"original_reference":       transactionID,
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal webhook payload: %v", err)
+	}
+	return payload, modificationID
+}
+
+func webhookEventID(payload []byte) string {
+	var value struct {
+		EventID string `json:"event_id"`
+	}
+	_ = json.Unmarshal(payload, &value)
+	return value.EventID
+}
+
+func sendWebhook(t *testing.T, baseURL string, providerAccountID uuid.UUID, payload []byte, validSignature bool, wantStatus int) {
+	t.Helper()
+	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+	secret := os.Getenv("WEBHOOK_SECRET_BETA")
+	if secret == "" {
+		t.Fatal("WEBHOOK_SECRET_BETA is required")
+	}
+	signature := ingestion.SignWebhook(secret, "beta", providerAccountID, timestamp, payload)
+	if !validSignature {
+		signature = "sha256=invalid"
+	}
+	request, err := http.NewRequest(http.MethodPost, baseURL+"/v1/webhooks/beta/"+providerAccountID.String(), bytes.NewReader(payload))
+	if err != nil {
+		t.Fatalf("create webhook request: %v", err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set(ingestion.WebhookTimestampHeader, timestamp)
+	request.Header.Set(ingestion.WebhookSignatureHeader, signature)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatalf("send webhook: %v", err)
+	}
+	defer func() {
+		_ = response.Body.Close()
+	}()
+	body, _ := io.ReadAll(response.Body)
+	if response.StatusCode != wantStatus {
+		t.Fatalf("webhook status = %d, want %d body=%s", response.StatusCode, wantStatus, body)
 	}
 }
 

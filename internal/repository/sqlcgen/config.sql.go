@@ -432,6 +432,51 @@ func (q *Queries) GetReservePolicy(ctx context.Context, arg GetReservePolicyPara
 	return i, err
 }
 
+const listActiveMatchingRules = `-- name: ListActiveMatchingRules :many
+SELECT id, organization_id, layer, name, priority, version, conditions, match_type, tolerance_minor, status, created_at FROM matching_rules
+WHERE organization_id = $1
+  AND status = 'active'
+  AND ($2::text IS NULL OR layer = $2::text)
+ORDER BY priority, id
+`
+
+type ListActiveMatchingRulesParams struct {
+	OrganizationID uuid.UUID
+	Layer          pgtype.Text
+}
+
+func (q *Queries) ListActiveMatchingRules(ctx context.Context, arg ListActiveMatchingRulesParams) ([]MatchingRule, error) {
+	rows, err := q.db.Query(ctx, listActiveMatchingRules, arg.OrganizationID, arg.Layer)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MatchingRule{}
+	for rows.Next() {
+		var i MatchingRule
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.Layer,
+			&i.Name,
+			&i.Priority,
+			&i.Version,
+			&i.Conditions,
+			&i.MatchType,
+			&i.ToleranceMinor,
+			&i.Status,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listExpectedWindows = `-- name: ListExpectedWindows :many
 SELECT id, organization_id, provider_account_id, payment_method, version, window_days, effective_from, effective_to, status, created_at FROM expected_windows
 WHERE organization_id = $1

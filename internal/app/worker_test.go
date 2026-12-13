@@ -26,11 +26,40 @@ func (f *fakeProcessor) ProcessImport(_ context.Context, tenant repository.Tenan
 }
 
 type fakeConsumer struct {
-	body []byte
+	routingKey string
+	body       []byte
 }
 
-func (f *fakeConsumer) Consume(_ context.Context, handler func([]byte) error) error {
-	return handler(f.body)
+func (f *fakeConsumer) Consume(_ context.Context, handler func(string, []byte) error) error {
+	return handler(f.routingKey, f.body)
+}
+
+type fakeEventProcessor struct {
+	eventID uuid.UUID
+	tenant  repository.Tenant
+	called  bool
+	err     error
+}
+
+func (f *fakeEventProcessor) ProcessAcceptedEvent(_ context.Context, tenant repository.Tenant, eventID uuid.UUID) error {
+	f.tenant = tenant
+	f.eventID = eventID
+	f.called = true
+	return f.err
+}
+
+type fakeProviderSyncProcessor struct {
+	providerAccountID uuid.UUID
+	tenant            repository.Tenant
+	called            bool
+	err               error
+}
+
+func (f *fakeProviderSyncProcessor) Process(_ context.Context, tenant repository.Tenant, providerAccountID uuid.UUID) error {
+	f.tenant = tenant
+	f.providerAccountID = providerAccountID
+	f.called = true
+	return f.err
 }
 
 func TestRunWorkerHandlesImportMessage(t *testing.T) {
@@ -45,8 +74,10 @@ func TestRunWorkerHandlesImportMessage(t *testing.T) {
 	}
 	processor := &fakeProcessor{}
 	if err := RunWorker(context.Background(), WorkerDependencies{
-		Consumer:  &fakeConsumer{body: body},
-		Processor: processor,
+		Consumer:       &fakeConsumer{routingKey: "import.received", body: body},
+		Processor:      processor,
+		EventProcessor: &fakeEventProcessor{},
+		ProviderSync:   &fakeProviderSyncProcessor{},
 	}); err != nil {
 		t.Fatalf("RunWorker() error = %v", err)
 	}
@@ -58,6 +89,54 @@ func TestRunWorkerHandlesImportMessage(t *testing.T) {
 	}
 	if processor.tenant.OrganizationID() != orgID {
 		t.Errorf("org id = %s, want %s", processor.tenant.OrganizationID(), orgID)
+	}
+}
+
+func TestRunWorkerHandlesWebhookMessage(t *testing.T) {
+	eventID := uuid.New()
+	orgID := uuid.New()
+	body, err := json.Marshal(map[string]string{
+		"event_id":        eventID.String(),
+		"organization_id": orgID.String(),
+	})
+	if err != nil {
+		t.Fatalf("marshal payload: %v", err)
+	}
+	processor := &fakeEventProcessor{}
+	if err := RunWorker(context.Background(), WorkerDependencies{
+		Consumer:       &fakeConsumer{routingKey: "webhook.received", body: body},
+		Processor:      &fakeProcessor{},
+		EventProcessor: processor,
+		ProviderSync:   &fakeProviderSyncProcessor{},
+	}); err != nil {
+		t.Fatalf("RunWorker() error = %v", err)
+	}
+	if !processor.called || processor.eventID != eventID || processor.tenant.OrganizationID() != orgID {
+		t.Errorf("processor = %+v", processor)
+	}
+}
+
+func TestRunWorkerHandlesProviderSyncMessage(t *testing.T) {
+	accountID := uuid.New()
+	orgID := uuid.New()
+	body, err := json.Marshal(map[string]string{
+		"provider_account_id": accountID.String(),
+		"organization_id":     orgID.String(),
+	})
+	if err != nil {
+		t.Fatalf("marshal payload: %v", err)
+	}
+	processor := &fakeProviderSyncProcessor{}
+	if err := RunWorker(context.Background(), WorkerDependencies{
+		Consumer:       &fakeConsumer{routingKey: "provider.sync.requested", body: body},
+		Processor:      &fakeProcessor{},
+		EventProcessor: &fakeEventProcessor{},
+		ProviderSync:   processor,
+	}); err != nil {
+		t.Fatalf("RunWorker() error = %v", err)
+	}
+	if !processor.called || processor.providerAccountID != accountID || processor.tenant.OrganizationID() != orgID {
+		t.Errorf("processor = %+v", processor)
 	}
 }
 

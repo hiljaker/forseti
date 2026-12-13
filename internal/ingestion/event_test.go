@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hiljaker/forseti/internal/domain"
+	"github.com/hiljaker/forseti/internal/payment"
 	"github.com/hiljaker/forseti/internal/repository"
 )
 
@@ -22,8 +23,10 @@ func newFakeEventStore() *fakeEventStore {
 	return &fakeEventStore{events: make(map[string]domain.ProviderEvent)}
 }
 
-func (s *fakeEventStore) CreateProviderEventIfAbsent(_ context.Context, params repository.CreateProviderEventIfAbsentParams) (domain.ProviderEvent, bool, error) {
+func (s *fakeEventStore) AcceptProviderEvent(_ context.Context, params repository.AcceptProviderEventParams) (domain.ProviderEvent, bool, error) {
 	if event, ok := s.events[params.DedupKey]; ok {
+		event.DeliveryCount++
+		s.events[params.DedupKey] = event
 		return event, false, nil
 	}
 	event := domain.ProviderEvent{
@@ -33,6 +36,7 @@ func (s *fakeEventStore) CreateProviderEventIfAbsent(_ context.Context, params r
 		ProviderEventID:   stringPtrOrNil(params.ProviderEventID),
 		EventType:         params.EventType,
 		Payload:           params.Payload,
+		SignatureValid:    params.SignatureValid,
 		OccurredAt:        params.OccurredAt,
 		ProcessingStatus:  domain.EventProcessingStatusReceived,
 		DeliveryCount:     1,
@@ -40,6 +44,19 @@ func (s *fakeEventStore) CreateProviderEventIfAbsent(_ context.Context, params r
 	}
 	s.events[params.DedupKey] = event
 	return event, true, nil
+}
+
+func (s *fakeEventStore) GetProviderEventByID(_ context.Context, _ repository.Tenant, eventID uuid.UUID) (domain.ProviderEvent, error) {
+	for _, event := range s.events {
+		if event.ID == eventID {
+			return event, nil
+		}
+	}
+	return domain.ProviderEvent{}, repository.ErrNotFound
+}
+
+func (s *fakeEventStore) GetProviderAccountByID(_ context.Context, accountID uuid.UUID) (domain.ProviderAccount, error) {
+	return domain.ProviderAccount{ID: accountID, ProviderCode: "beta", Status: domain.ProviderAccountStatusActive}, nil
 }
 
 func (s *fakeEventStore) IncrementProviderEventDelivery(_ context.Context, _ repository.Tenant, eventID uuid.UUID) (domain.ProviderEvent, error) {
@@ -255,5 +272,113 @@ func TestFallbackDedupKeyStable(t *testing.T) {
 	second := fallbackDedupKey(input)
 	if first != second {
 		t.Error("dedup key is not stable")
+	}
+}
+
+func TestProcessAcceptedEvent(t *testing.T) {
+	store := newFakeEventStore()
+	store.transaction = eventTransaction()
+	service := NewEventService(store)
+	tenant, _ := repository.NewTenant(uuid.New())
+
+	accepted, err := service.AcceptEvent(context.Background(), tenant, ProcessEventInput{
+		ProviderAccountID:     store.transaction.ProviderAccountID,
+		ProviderCode:          "beta",
+		ProviderEventID:       "evt-worker",
+		EventType:             "payment.succeeded",
+		ProviderTransactionID: "py_1",
+		StatusRaw:             "SUCCEEDED",
+		Payload:               []byte(`{"status":"SUCCEEDED","provider_transaction_id":"py_1"}`),
+		OccurredAt:            time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatalf("AcceptEvent() error = %v", err)
+	}
+	result, err := service.ProcessAcceptedEvent(context.Background(), tenant, accepted.EventID)
+	if err != nil {
+		t.Fatalf("ProcessAcceptedEvent() error = %v", err)
+	}
+	if !result.Applied {
+		t.Error("Applied = false")
+	}
+	second, err := service.ProcessAcceptedEvent(context.Background(), tenant, accepted.EventID)
+	if err != nil {
+		t.Fatalf("ProcessAcceptedEvent(second) error = %v", err)
+	}
+	if second.Applied {
+		t.Error("Applied on second call = true")
+	}
+}
+func TestFallbackDedupKeyPrefersEventID(t *testing.T) {
+	occurredAt := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	first := fallbackDedupKey(ProcessEventInput{
+		ProviderEventID:       "evt_1",
+		ProviderTransactionID: "py_1",
+		EventType:             "payment.succeeded",
+		OccurredAt:            occurredAt,
+	})
+	second := fallbackDedupKey(ProcessEventInput{
+		ProviderEventID:       "evt_2",
+		ProviderTransactionID: "py_1",
+		EventType:             "payment.succeeded",
+		OccurredAt:            occurredAt,
+	})
+	if first == second {
+		t.Error("dedup key did not change for different event IDs")
+	}
+}
+
+type fakeModificationRecorder struct {
+	input payment.RecordModificationInput
+	calls int
+}
+
+func (f *fakeModificationRecorder) RecordModification(_ context.Context, _ repository.Tenant, input payment.RecordModificationInput) (domain.Modification, error) {
+	f.input = input
+	f.calls++
+	return domain.Modification{ID: uuid.New(), ProviderTransactionID: input.ProviderTransactionID}, nil
+}
+
+func TestProcessAcceptedEventRecordsModification(t *testing.T) {
+	store := newFakeEventStore()
+	store.transaction = eventTransaction()
+	recorder := &fakeModificationRecorder{}
+	service := NewEventService(store, recorder)
+	tenant, _ := repository.NewTenant(uuid.New())
+
+	payload := []byte(`{
+		"status":"SUCCEEDED",
+		"provider_transaction_id":"py_1",
+		"modification":{
+			"provider_modification_id":"rf_1",
+			"type":"refund",
+			"amount_minor":500,
+			"currency":"IDR",
+			"status":"succeeded",
+			"occurred_at":"2026-12-13T10:00:00Z",
+			"original_reference":"py_1"
+		}
+	}`)
+	accepted, err := service.AcceptEvent(context.Background(), tenant, ProcessEventInput{
+		ProviderAccountID:     store.transaction.ProviderAccountID,
+		ProviderCode:          "beta",
+		ProviderEventID:       "evt-modification",
+		EventType:             "payment.refunded",
+		ProviderTransactionID: "py_1",
+		StatusRaw:             "SUCCEEDED",
+		Payload:               payload,
+		OccurredAt:            time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatalf("AcceptEvent() error = %v", err)
+	}
+	if _, err := service.ProcessAcceptedEvent(context.Background(), tenant, accepted.EventID); err != nil {
+		t.Fatalf("ProcessAcceptedEvent() error = %v", err)
+	}
+	if recorder.calls != 1 {
+		t.Fatalf("recorder calls = %d, want 1", recorder.calls)
+	}
+	if recorder.input.ProviderModificationID != "rf_1" || recorder.input.Type != domain.ModificationTypeRefund || recorder.input.AmountMinor != 500 {
+		t.Errorf("recorded modification = %+v", recorder.input)
 	}
 }

@@ -26,6 +26,8 @@ tags:
     description: Manajemen API key service client.
   - name: Audit
     description: Pembacaan audit event organisasi.
+  - name: Webhooks
+    description: Penerimaan webhook provider dengan signature.
 security:
   - sessionCookie: []
   - bearerAuth: []
@@ -221,6 +223,142 @@ paths:
                 $ref: "#/components/schemas/ImportErrorList"
         "401":
           $ref: "#/components/responses/Unauthorized"
+
+  /v1/webhooks/{provider_code}/{provider_account_id}:
+    post:
+      tags: [Webhooks]
+      operationId: receiveProviderWebhook
+      summary: Terima webhook provider
+      description: Endpoint publik dengan verifikasi HMAC-SHA256 per provider code.
+      security: []
+      parameters:
+        - name: provider_code
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: provider_account_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-Forseti-Timestamp
+          in: header
+          required: true
+          description: Unix timestamp detik UTC.
+          schema:
+            type: string
+        - name: X-Forseti-Signature
+          in: header
+          required: true
+          description: HMAC-SHA256 dengan format sha256=<hex>.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event_type, occurred_at]
+              properties:
+                event_id:
+                  type: string
+                  description: Opsional; jika kosong dedup memakai hash deterministik.
+                event_type:
+                  type: string
+                occurred_at:
+                  type: string
+                  format: date-time
+                provider_transaction_id:
+                  type: string
+                status:
+                  type: string
+                modification:
+                  type: object
+                  properties:
+                    provider_modification_id:
+                      type: string
+                    type:
+                      type: string
+                      enum: [capture, refund, cancel, reversal, chargeback]
+                    amount_minor:
+                      type: integer
+                      format: int64
+                    currency:
+                      type: string
+                    status:
+                      type: string
+                      enum: [pending, succeeded, failed, reversed]
+                    occurred_at:
+                      type: string
+                      format: date-time
+                    original_reference:
+                      type: string
+      responses:
+        "202":
+          description: Event diterima untuk diproses async
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event_id:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+                    enum: [received]
+                  duplicate:
+                    type: boolean
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /v1/provider-sync:
+    post:
+      tags: [Imports]
+      operationId: queueProviderSync
+      summary: Antrikan simulasi provider sync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider_account_id]
+              properties:
+                provider_account_id:
+                  type: string
+                  format: uuid
+      responses:
+        "202":
+          description: Sync diterima untuk diproses worker
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sync_id:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+                    enum: [queued]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /v1/provider-accounts:
     get:

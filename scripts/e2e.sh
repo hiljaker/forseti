@@ -34,6 +34,9 @@ export S3_REGION="${S3_REGION:-us-east-1}"
 export S3_ACCESS_KEY="${S3_ACCESS_KEY:-forseti}"
 export S3_SECRET_KEY="${S3_SECRET_KEY:-forseti-secret}"
 export SEED_PASSWORD="${SEED_PASSWORD:-forseti-demo}"
+export WEBHOOK_SECRET_ALPHA="${WEBHOOK_SECRET_ALPHA:-dev-alpha-webhook-secret-change-me}"
+export WEBHOOK_SECRET_BETA="${WEBHOOK_SECRET_BETA:-dev-beta-webhook-secret-change-me}"
+export WEBHOOK_MAX_BYTES="${WEBHOOK_MAX_BYTES:-1048576}"
 
 API_WAS_RUNNING=0
 WORKER_WAS_RUNNING=0

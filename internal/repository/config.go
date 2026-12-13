@@ -831,6 +831,21 @@ func (r *Repository) ListMatchingRules(ctx context.Context, params ListMatchingR
 	return rules, nil
 }
 
+func (r *Repository) ListActiveMatchingRules(ctx context.Context, params ListMatchingRulesParams) ([]domain.MatchingRule, error) {
+	rows, err := r.queries.ListActiveMatchingRules(ctx, sqlcgen.ListActiveMatchingRulesParams{
+		OrganizationID: params.Tenant.OrganizationID(),
+		Layer:          nullableText(params.Layer),
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	rules := make([]domain.MatchingRule, 0, len(rows))
+	for _, row := range rows {
+		rules = append(rules, matchingRuleFromRow(row))
+	}
+	return rules, nil
+}
+
 func (r *Repository) UpdateMatchingRuleStatus(ctx context.Context, params UpdateMatchingRuleStatusParams) (domain.MatchingRule, error) {
 	var rule domain.MatchingRule
 	err := r.withTx(ctx, func(queries *sqlcgen.Queries) error {

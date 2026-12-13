@@ -19,6 +19,7 @@ import (
 	"github.com/hiljaker/forseti/internal/configuration"
 	"github.com/hiljaker/forseti/internal/ingestion"
 	"github.com/hiljaker/forseti/internal/organization"
+	"github.com/hiljaker/forseti/internal/payment"
 	"github.com/hiljaker/forseti/internal/platform/config"
 	"github.com/hiljaker/forseti/internal/platform/database"
 	"github.com/hiljaker/forseti/internal/platform/health"
@@ -101,8 +102,12 @@ func run() error {
 	}
 
 	repo := repository.New(pool)
+	paymentService := payment.NewService(repo)
 	authService := auth.NewService(repo, cfg.SessionTTL)
 	ingestionService := ingestion.NewService(repo, objectStore, cfg.ImportMaxBytes)
+	eventService := ingestion.NewEventService(repo, paymentService)
+	webhookService := ingestion.NewWebhookService(repo, eventService, cfg.WebhookSecrets, cfg.WebhookMaxBytes)
+	providerSyncService := ingestion.NewProviderSyncService(repo)
 
 	addr := cfg.HTTPAddr()
 	server := app.NewAPI(addr, app.APIDependencies{
@@ -115,6 +120,8 @@ func run() error {
 		Configuration:       configuration.NewService(repo),
 		Imports:             ingestionService,
 		ImportMaxBytes:      cfg.ImportMaxBytes,
+		Webhook:             webhookService,
+		ProviderSync:        providerSyncService,
 		ExpectedPayments:    ingestionService,
 		Accounts:            accounts.NewService(repo),
 		Organizations:       organization.NewService(repo),

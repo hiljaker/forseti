@@ -50,6 +50,7 @@ func (e *ValidationError) Error() string {
 
 type Store interface {
 	GetProviderAccount(ctx context.Context, tenant repository.Tenant, accountID uuid.UUID) (domain.ProviderAccount, error)
+	GetBankAccount(ctx context.Context, tenant repository.Tenant, accountID uuid.UUID) (domain.BankAccount, error)
 	GetImportByChecksum(ctx context.Context, tenant repository.Tenant, sourceType domain.ImportSourceType, checksum string) (domain.ImportBatch, error)
 	CreateImport(ctx context.Context, params repository.CreateImportParams) (domain.ImportBatch, error)
 	GetImport(ctx context.Context, tenant repository.Tenant, importID uuid.UUID) (domain.ImportBatch, error)
@@ -96,42 +97,74 @@ type UploadResult struct {
 
 func (s *Service) Upload(ctx context.Context, tenant repository.Tenant, input UploadInput) (UploadResult, error) {
 	sourceType, fieldErr := parseSourceType(input.SourceType)
-	fields := make([]FieldError, 0, 3)
+	fields := make([]FieldError, 0, 5)
 	if fieldErr != nil {
 		fields = append(fields, *fieldErr)
 	}
-	if sourceType != "" && sourceType != domain.ImportSourceTypeProviderReport {
-		fields = append(fields, FieldError{Field: "source_type", Message: "only provider_report is supported"})
-	}
 
 	filename := filepath.Base(strings.TrimSpace(input.Filename))
+	extension := strings.ToLower(filepath.Ext(filename))
 	if filename == "" || filename == "." {
 		fields = append(fields, FieldError{Field: "file", Message: "is required"})
-	} else if !strings.EqualFold(filepath.Ext(filename), ".csv") {
-		fields = append(fields, FieldError{Field: "file", Message: "must be a .csv file"})
 	}
 	if len(filename) > 255 {
 		fields = append(fields, FieldError{Field: "file", Message: "filename is too long"})
 	}
-	if input.ProviderAccountID == nil || *input.ProviderAccountID == uuid.Nil {
-		fields = append(fields, FieldError{Field: "provider_account_id", Message: "is required"})
-	}
-	if input.BankAccountID != nil {
-		fields = append(fields, FieldError{Field: "bank_account_id", Message: "is not supported for provider_report"})
+
+	switch sourceType {
+	case domain.ImportSourceTypeProviderReport:
+		if extension != ".csv" {
+			fields = append(fields, FieldError{Field: "file", Message: "must be a .csv file for provider_report"})
+		}
+		if input.ProviderAccountID == nil || *input.ProviderAccountID == uuid.Nil {
+			fields = append(fields, FieldError{Field: "provider_account_id", Message: "is required"})
+		}
+		if input.BankAccountID != nil {
+			fields = append(fields, FieldError{Field: "bank_account_id", Message: "is not supported for provider_report"})
+		}
+	case domain.ImportSourceTypeBankStatement:
+		if extension != ".csv" && extension != ".xlsx" {
+			fields = append(fields, FieldError{Field: "file", Message: "must be a .csv or .xlsx file for bank_statement"})
+		}
+		if input.BankAccountID == nil || *input.BankAccountID == uuid.Nil {
+			fields = append(fields, FieldError{Field: "bank_account_id", Message: "is required"})
+		}
+		if input.ProviderAccountID != nil {
+			fields = append(fields, FieldError{Field: "provider_account_id", Message: "is not supported for bank_statement"})
+		}
+	case domain.ImportSourceTypeExpectedPayment:
+		fields = append(fields, FieldError{Field: "source_type", Message: "expected_payment import is not supported"})
 	}
 	if len(fields) > 0 {
 		return UploadResult{}, &ValidationError{Fields: fields}
 	}
 
-	providerAccount, err := s.store.GetProviderAccount(ctx, tenant, *input.ProviderAccountID)
-	if errors.Is(err, repository.ErrNotFound) {
-		return UploadResult{}, &ValidationError{Fields: []FieldError{{Field: "provider_account_id", Message: "does not exist in this organization"}}}
+	if sourceType == domain.ImportSourceTypeProviderReport {
+		providerAccount, err := s.store.GetProviderAccount(ctx, tenant, *input.ProviderAccountID)
+		if errors.Is(err, repository.ErrNotFound) {
+			return UploadResult{}, &ValidationError{Fields: []FieldError{{Field: "provider_account_id", Message: "does not exist in this organization"}}}
+		}
+		if err != nil {
+			return UploadResult{}, err
+		}
+		if providerAccount.Status != domain.ProviderAccountStatusActive {
+			return UploadResult{}, &ValidationError{Fields: []FieldError{{Field: "provider_account_id", Message: "must be active"}}}
+		}
 	}
-	if err != nil {
-		return UploadResult{}, err
-	}
-	if providerAccount.Status != domain.ProviderAccountStatusActive {
-		return UploadResult{}, &ValidationError{Fields: []FieldError{{Field: "provider_account_id", Message: "must be active"}}}
+	if sourceType == domain.ImportSourceTypeBankStatement {
+		bankAccount, err := s.store.GetBankAccount(ctx, tenant, *input.BankAccountID)
+		if errors.Is(err, repository.ErrNotFound) {
+			return UploadResult{}, &ValidationError{Fields: []FieldError{{Field: "bank_account_id", Message: "does not exist in this organization"}}}
+		}
+		if err != nil {
+			return UploadResult{}, err
+		}
+		if bankAccount.Status != domain.BankAccountStatusActive {
+			return UploadResult{}, &ValidationError{Fields: []FieldError{{Field: "bank_account_id", Message: "must be active"}}}
+		}
+		if !strings.EqualFold(bankAccount.Currency, "IDR") {
+			return UploadResult{}, &ValidationError{Fields: []FieldError{{Field: "bank_account_id", Message: "must use IDR currency"}}}
+		}
 	}
 
 	tempFile, size, checksum, err := s.receive(input.Reader)
@@ -164,7 +197,7 @@ func (s *Service) Upload(ctx context.Context, tenant repository.Tenant, input Up
 	if _, err := tempFile.Seek(0, io.SeekStart); err != nil {
 		return UploadResult{}, fmt.Errorf("rewind import file: %w", err)
 	}
-	if err := s.storage.Put(ctx, key, tempFile, size, "text/csv"); err != nil {
+	if err := s.storage.Put(ctx, key, tempFile, size, importContentType(filename)); err != nil {
 		if errors.Is(err, storage.ErrNotConfigured) {
 			return UploadResult{}, ErrStorageUnavailable
 		}
@@ -176,11 +209,11 @@ func (s *Service) Upload(ctx context.Context, tenant repository.Tenant, input Up
 		RawSourceID:        rawSourceID,
 		SourceType:         sourceType,
 		ProviderAccountID:  input.ProviderAccountID,
-		BankAccountID:      nil,
+		BankAccountID:      input.BankAccountID,
 		Filename:           filename,
 		Checksum:           checksum,
 		StorageURI:         s.storage.URI(key),
-		ContentType:        "text/csv",
+		ContentType:        importContentType(filename),
 		SizeBytes:          size,
 		SupersedesImportID: input.SupersedesImportID,
 		Audit: repository.AuditInfo{
@@ -264,4 +297,11 @@ func parseSourceType(raw string) (domain.ImportSourceType, *FieldError) {
 
 func objectKey(organizationID uuid.UUID, sourceType domain.ImportSourceType, receivedAt time.Time, rawSourceID uuid.UUID) string {
 	return fmt.Sprintf("org/%s/%s/%s/%s/%s", organizationID, sourceType, receivedAt.Format("2006"), receivedAt.Format("01"), rawSourceID)
+}
+
+func importContentType(filename string) string {
+	if strings.EqualFold(filepath.Ext(filename), ".xlsx") {
+		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+	}
+	return "text/csv"
 }

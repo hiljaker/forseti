@@ -250,6 +250,37 @@ func (r *Repository) CreateImportRowError(ctx context.Context, params CreateImpo
 	}))
 }
 
+type CreateOutboxEventParams struct {
+	Tenant        Tenant
+	AggregateType string
+	AggregateID   uuid.UUID
+	EventType     string
+	Payload       json.RawMessage
+}
+
+func (r *Repository) CreateOutboxEvent(ctx context.Context, params CreateOutboxEventParams) (domain.OutboxEvent, error) {
+	id, err := newID()
+	if err != nil {
+		return domain.OutboxEvent{}, err
+	}
+	payload := params.Payload
+	if len(payload) == 0 {
+		payload = json.RawMessage(`{}`)
+	}
+	row, err := r.queries.CreateOutboxEvent(ctx, sqlcgen.CreateOutboxEventParams{
+		ID:            id,
+		AggregateType: params.AggregateType,
+		AggregateID:   params.AggregateID,
+		EventType:     params.EventType,
+		Payload:       payload,
+		Status:        string(domain.OutboxStatusPending),
+	})
+	if err != nil {
+		return domain.OutboxEvent{}, mapError(err)
+	}
+	return outboxEventFromRow(row), nil
+}
+
 func (r *Repository) GetRawSource(ctx context.Context, tenant Tenant, id uuid.UUID) (domain.RawSource, error) {
 	row, err := r.queries.GetRawSource(ctx, sqlcgen.GetRawSourceParams{
 		ID:             id,

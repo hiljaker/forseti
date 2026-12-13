@@ -14,11 +14,19 @@ import (
 var ErrNotConfigured = errors.New("queue: not configured")
 
 const (
-	exchangeName    = "forseti"
-	deadLetterName  = "forseti.dlx"
-	importQueueName = "forseti.import"
-	importDLQName   = "forseti.import.dlq"
-	importRouteKey  = "import.received"
+	exchangeName         = "forseti"
+	deadLetterName       = "forseti.dlx"
+	importQueueName      = "forseti.import"
+	importDLQName        = "forseti.import.dlq"
+	importRouteKey       = RouteImportReceived
+	webhookRouteKey      = RouteWebhookReceived
+	providerSyncRouteKey = RouteProviderSyncRequested
+)
+
+const (
+	RouteImportReceived        = "import.received"
+	RouteWebhookReceived       = "webhook.received"
+	RouteProviderSyncRequested = "provider.sync.requested"
 )
 
 type Publisher interface {
@@ -62,8 +70,10 @@ func (r *Rabbit) declare() error {
 	if _, err := r.channel.QueueDeclare(importDLQName, true, false, false, false, nil); err != nil {
 		return fmt.Errorf("declare import dlq: %w", err)
 	}
-	if err := r.channel.QueueBind(importDLQName, importRouteKey, deadLetterName, false, nil); err != nil {
-		return fmt.Errorf("bind import dlq: %w", err)
+	for _, routeKey := range []string{importRouteKey, webhookRouteKey, providerSyncRouteKey} {
+		if err := r.channel.QueueBind(importDLQName, routeKey, deadLetterName, false, nil); err != nil {
+			return fmt.Errorf("bind import dlq %s: %w", routeKey, err)
+		}
 	}
 	args := amqp.Table{
 		"x-dead-letter-exchange":    deadLetterName,
@@ -72,8 +82,10 @@ func (r *Rabbit) declare() error {
 	if _, err := r.channel.QueueDeclare(importQueueName, true, false, false, false, args); err != nil {
 		return fmt.Errorf("declare import queue: %w", err)
 	}
-	if err := r.channel.QueueBind(importQueueName, importRouteKey, exchangeName, false, nil); err != nil {
-		return fmt.Errorf("bind import queue: %w", err)
+	for _, routeKey := range []string{importRouteKey, webhookRouteKey, providerSyncRouteKey} {
+		if err := r.channel.QueueBind(importQueueName, routeKey, exchangeName, false, nil); err != nil {
+			return fmt.Errorf("bind worker queue %s: %w", routeKey, err)
+		}
 	}
 	return nil
 }
@@ -90,7 +102,7 @@ func (r *Rabbit) Publish(ctx context.Context, routingKey string, body []byte) er
 	})
 }
 
-func (r *Rabbit) Consume(ctx context.Context, handler func([]byte) error) error {
+func (r *Rabbit) Consume(ctx context.Context, handler func(string, []byte) error) error {
 	if r == nil || r.channel == nil {
 		return ErrNotConfigured
 	}
@@ -106,7 +118,7 @@ func (r *Rabbit) Consume(ctx context.Context, handler func([]byte) error) error 
 			if !ok {
 				return nil
 			}
-			if err := handler(delivery.Body); err != nil {
+			if err := handler(delivery.RoutingKey, delivery.Body); err != nil {
 				_ = delivery.Nack(false, true)
 				continue
 			}

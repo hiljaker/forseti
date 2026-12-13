@@ -344,6 +344,13 @@ func TestMatchingRuleVersioning(t *testing.T) {
 	if len(rules) != 2 {
 		t.Errorf("rules = %d, want 2", len(rules))
 	}
+	active, err := repo.ListActiveMatchingRules(ctx, repository.ListMatchingRulesParams{Tenant: tenant, Layer: "payment"})
+	if err != nil {
+		t.Fatalf("ListActiveMatchingRules() error = %v", err)
+	}
+	if len(active) != 1 || active[0].ID != second.ID {
+		t.Errorf("active rules = %+v, want only %s", active, second.ID)
+	}
 }
 
 func TestConfigurationCrossOrganizationAllResources(t *testing.T) {
