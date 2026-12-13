@@ -6,6 +6,9 @@
 coverage.out
 *.out
 *.test
+.e2e/
+e2e-*.log
+e2e-compose.log
 
 # Local env
 .env

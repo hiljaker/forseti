@@ -138,9 +138,34 @@ jobs:
           go run ./cmd/migrate down
           go run ./cmd/migrate up
 
+  e2e:
+    name: E2E ingestion
+    needs: [integration, sqlc]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Run E2E ingestion
+        run: make test-e2e
+      - name: Upload E2E logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-logs
+          path: |
+            e2e-api.log
+            e2e-worker.log
+            e2e-compose.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   build:
     name: Build
-    needs: [integration, sqlc]
+    needs: [integration, sqlc, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
