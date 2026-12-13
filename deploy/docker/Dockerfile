@@ -3,7 +3,7 @@
 # Multi-target build for api, worker, and migrate. The last stage is api, so
 # it is also the default target when the build does not pass --target.
 
-FROM golang:1.26.12-alpine AS build
+FROM golang:1.27.4-alpine AS build
 
 # Default to one compile job so a small Docker VM (for example 2 GB) does not
 # get OOM-killed. CI can raise this with --build-arg GO_BUILD_PARALLEL=4.
