@@ -373,3 +373,11 @@ func importAuditPayload(batch domain.ImportBatch) importAudit {
 		RawSourceID:       batch.RawSourceID,
 	}
 }
+
+func (r *Repository) CountPendingOutbox(ctx context.Context) (int, error) {
+	count, err := r.queries.CountPendingOutbox(ctx)
+	if err != nil {
+		return 0, mapError(err)
+	}
+	return int(count), nil
+}

@@ -5,17 +5,20 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/hiljaker/forseti/internal/domain"
+	"github.com/hiljaker/forseti/internal/platform/observability"
 	"github.com/hiljaker/forseti/internal/platform/queue"
 	"github.com/hiljaker/forseti/internal/repository"
 )
 
 type WorkerOutbox interface {
 	ProcessPendingOutbox(ctx context.Context, limit int, publish func(domain.OutboxEvent) error) (int, error)
+	CountPendingOutbox(ctx context.Context) (int, error)
 }
 
 type WorkerProcessor interface {
@@ -32,6 +35,8 @@ type WorkerDependencies struct {
 	Publisher    queue.Publisher
 	Consumer     WorkerConsumer
 	Processor    WorkerProcessor
+	Metrics      *observability.WorkerMetrics
+	MetricsAddr  string
 	PollInterval time.Duration
 }
 
@@ -44,11 +49,16 @@ func RunWorker(ctx context.Context, deps WorkerDependencies) error {
 	if deps.Consumer == nil || deps.Processor == nil {
 		return errors.New("worker: consumer and processor are required")
 	}
+	if deps.Metrics != nil {
+		deps.Metrics.SetUp(true)
+		defer deps.Metrics.SetUp(false)
+	}
+	startMetricsServer(ctx, logger, deps.Metrics, deps.MetricsAddr)
 	if deps.Outbox != nil && deps.Publisher != nil {
 		go runOutboxPublisher(ctx, logger, deps)
 	}
 	return deps.Consumer.Consume(ctx, func(body []byte) error {
-		return handleImportMessage(ctx, logger, deps.Processor, body)
+		return handleImportMessage(ctx, logger, deps.Metrics, deps.Processor, body)
 	})
 }
 
@@ -69,8 +79,13 @@ func runOutboxPublisher(ctx context.Context, logger *slog.Logger, deps WorkerDep
 				return deps.Publisher.Publish(ctx, event.EventType, event.Payload)
 			})
 			if err != nil {
+				deps.Metrics.IncOutboxError()
 				logger.Error("outbox publish failed", "error", err)
 				continue
+			}
+			deps.Metrics.AddOutboxPublished(published)
+			if pending, err := deps.Outbox.CountPendingOutbox(ctx); err == nil {
+				deps.Metrics.SetOutboxPending(pending)
 			}
 			if published > 0 {
 				logger.Info("outbox published", "count", published)
@@ -79,7 +94,8 @@ func runOutboxPublisher(ctx context.Context, logger *slog.Logger, deps WorkerDep
 	}
 }
 
-func handleImportMessage(ctx context.Context, logger *slog.Logger, processor WorkerProcessor, body []byte) error {
+func handleImportMessage(ctx context.Context, logger *slog.Logger, metrics *observability.WorkerMetrics, processor WorkerProcessor, body []byte) error {
+	started := time.Now()
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -88,17 +104,49 @@ func handleImportMessage(ctx context.Context, logger *slog.Logger, processor Wor
 		OrganizationID uuid.UUID `json:"organization_id"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
+		metrics.IncQueueError()
 		logger.Error("invalid import message", "error", err)
 		return nil
 	}
 	tenant, err := repository.NewTenant(payload.OrganizationID)
 	if err != nil {
+		metrics.IncQueueError()
 		logger.Error("invalid import tenant", "error", err)
 		return nil
 	}
 	if err := processor.ProcessImport(ctx, tenant, payload.ImportID); err != nil {
+		metrics.ObserveImport("error", time.Since(started))
+		metrics.IncQueueError()
 		logger.Error("process import failed", "import_id", payload.ImportID, "error", err)
 		return err
 	}
+	metrics.ObserveImport("success", time.Since(started))
 	return nil
+}
+
+func startMetricsServer(ctx context.Context, logger *slog.Logger, metrics *observability.WorkerMetrics, addr string) {
+	if metrics == nil || addr == "" {
+		return
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", metrics.Handler())
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	server := &http.Server{
+		Addr:              addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	go func() {
+		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("worker metrics server failed", "error", err)
+		}
+	}()
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = server.Shutdown(shutdownCtx)
+	}()
 }

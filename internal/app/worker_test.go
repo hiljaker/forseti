@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hiljaker/forseti/internal/platform/observability"
 	"github.com/hiljaker/forseti/internal/repository"
 )
 
@@ -62,7 +63,7 @@ func TestRunWorkerHandlesImportMessage(t *testing.T) {
 
 func TestHandleImportMessageInvalidPayload(t *testing.T) {
 	processor := &fakeProcessor{}
-	if err := handleImportMessage(context.Background(), nil, processor, []byte("not-json")); err != nil {
+	if err := handleImportMessage(context.Background(), nil, observability.NewWorkerMetrics(), processor, []byte("not-json")); err != nil {
 		t.Fatalf("handleImportMessage() error = %v", err)
 	}
 	if processor.called {
