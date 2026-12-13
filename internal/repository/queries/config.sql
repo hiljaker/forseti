@@ -149,3 +149,10 @@ UPDATE matching_rules
 SET status = $3
 WHERE id = $1 AND organization_id = $2
 RETURNING *;
+
+-- name: ListActiveMatchingRules :many
+SELECT * FROM matching_rules
+WHERE organization_id = $1
+  AND status = 'active'
+  AND (sqlc.narg('layer')::text IS NULL OR layer = sqlc.narg('layer')::text)
+ORDER BY priority, id;
