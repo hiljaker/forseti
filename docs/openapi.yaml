@@ -7,6 +7,7 @@ info:
     Sumber perilaku utama tetap docs/13-api.md; file ini adalah kontrak mesin.
   license:
     name: Proprietary
+    url: https://github.com/hiljaker/forseti
 servers:
   - url: /
     description: Same-origin API deployment

@@ -122,6 +122,10 @@ Dokumen ini mencatat keputusan domain dan teknis yang sudah diambil, alasannya, 
 | D-114 | Deployment       | Paid profile: worker terpisah, Render Postgres, tanpa keep-warm                                                    | Stabilitas lebih baik                                                        | Tetap free profile                                   | Accepted | Tinggi        |
 | D-115 | Local dev        | Object storage lokal memakai S3Mock (ADR-0013)                                                                     | Image MinIO tidak tersedia; repo diarsipkan                                  | MinIO beku / versitygw                               | Accepted | Sedang        |
 | D-116 | Organization     | GET /v1/organizations hanya org milik user; create org membuat record saja; PATCH boleh name+slug                  | Isolasi tenant; provisioning user terpisah; status tidak bisa diubah sendiri | Platform admin/all orgs; create admin user sekaligus | Accepted | Sedang        |
+| D-117 | Bank import      | Bank statement CSV/XLSX memakai `excelize`; satu baris valid menjadi statement entry + bank entry; provenance eksplisit | Memenuhi ING-004; ledger dan statement tetap terpisah                               | CSV-only; konversi manual; entry generik tanpa ledger | Accepted | Tinggi        |
+| D-118 | Webhook          | HMAC-SHA256 per provider code + timestamp; payload di `provider_events.payload`; accept async lewat outbox           | Mencegah spoof/replay tanpa menyimpan secret di DB; payload kecil dan immutable   | Tanpa signature; secret per account di DB; sync di handler | Accepted | Tinggi        |
+| D-119 | Matching         | FST-49 hanya evaluator murni + helper `RuleSetHash`; `run_rule_versions` ditunda ke Sprint 6                           | Run table belum ada; evaluator bisa diuji tanpa DB                                | Membuat run table sekarang; evaluasi semua rule | Accepted | Sedang-tinggi |
+| D-120 | Identity         | Retry/modification lewat service source-agnostic; webhook caller pertama; modification dari report CSV ditunda         | Menghindari endpoint dan kontrak report baru tanpa konsumen                       | Endpoint HTTP sekarang; modification sebagai edit transaksi | Accepted | Sedang        |
 
 ## ADR
 
@@ -140,3 +144,7 @@ Keputusan teknis detail ada di folder [`adr/`](adr/):
 - [ADR-0011 — Frontend stack](adr/0011-frontend-stack.md)
 - [ADR-0012 — Deployment profiles](adr/0012-deployment-profiles.md)
 - [ADR-0013 — Local object storage](adr/0013-local-object-storage.md)
+- [ADR-0014 — Bank statement import CSV/XLSX](adr/0014-bank-statement-import.md)
+- [ADR-0015 — Webhook signature, dedup, dan provider sync](adr/0015-webhook-signature-dedup.md)
+- [ADR-0016 — Scope rule evaluator dan rule set hash](adr/0016-rule-evaluator-scope.md)
+- [ADR-0017 — Retry, failed attempt, dan modification](adr/0017-retry-modification-scope.md)

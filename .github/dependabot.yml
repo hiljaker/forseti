@@ -21,8 +21,5 @@ updates:
         patterns:
           - "*"
 
-  - package-ecosystem: docker
-    directory: /deploy/docker
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
+# Base image Docker di-update manual karena perubahan Alpine/Go perlu
+# validasi build dan runtime, bukan hanya bump versi.

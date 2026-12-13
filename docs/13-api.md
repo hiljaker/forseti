@@ -269,7 +269,16 @@ provider_transaction_id,amount_minor,currency,status_raw,occurred_at,settled_at,
 py_beta_7001,1000000,IDR,SUCCEEDED,2026-12-12T10:00:00Z,,
 ```
 
-Baris valid menjadi `provider_transactions` dengan status multi-axis. Baris invalid tidak menggagalkan seluruh file; error disimpan per baris dengan `error_code` seperti `INVALID_AMOUNT`, `INVALID_CURRENCY`, `INVALID_TIMESTAMP`, `UNKNOWN_STATUS`, `DUPLICATE_TRANSACTION`, `DUPLICATE_ROW`, dan `INVALID_COLUMNS`. Header/encoding/file invalid membuat import `failed`. XLSX dan expected payment CSV ditunda.
+Baris valid menjadi `provider_transactions` dengan status multi-axis. Baris invalid tidak menggagalkan seluruh file; error disimpan per baris dengan `error_code` seperti `INVALID_AMOUNT`, `INVALID_CURRENCY`, `INVALID_TIMESTAMP`, `UNKNOWN_STATUS`, `DUPLICATE_TRANSACTION`, `DUPLICATE_ROW`, dan `INVALID_COLUMNS`. Header/encoding/file invalid membuat import `failed`.
+
+Format bank statement CSV/XLSX:
+
+```csv
+value_date,booking_date,description,reference,amount_minor,direction,balance_minor,currency
+2026-12-12,2026-12-12,PAYOUT ALPHA,PO-2026-12-12,972250,in,1972250,IDR
+```
+
+`source_type=bank_statement` wajib membawa `bank_account_id`. Ekstensi `.csv` dan `.xlsx` diterima; workbook XLSX harus satu worksheet non-empty. `effective_date` memakai `value_date`, fallback `booking_date`. Satu baris valid menjadi `bank_statement_entries` dan `bank_entries` dengan provenance. Detail kontrak ada di [ADR-0014](adr/0014-bank-statement-import.md). Expected payment CSV tetap ditunda.
 
 ### 4.5 Webhook
 
@@ -277,10 +286,13 @@ Baris valid menjadi `provider_transactions` dengan status multi-axis. Baris inva
 | ------ | ---------------------------------------------------- | ---------------- |
 | POST   | `/v1/webhooks/{provider_code}/{provider_account_id}` | Webhook provider |
 
-- Signature header sesuai provider.
-- Respons `2xx` cepat setelah validasi/dedup.
-- Pemrosesan async.
-- Duplikat tidak diproses ulang.
+- Header `X-Forseti-Timestamp` (Unix detik UTC) dan `X-Forseti-Signature: sha256=<hex>`.
+- Signature HMAC-SHA256 dari `provider_code + "\n" + provider_account_id + "\n" + timestamp + "\n" + rawBody`.
+- Timestamp di luar toleransi 300 detik ditolak.
+- Signature invalid menghasilkan `401`.
+- Respons `202` cepat setelah validasi/dedup; pemrosesan async lewat outbox.
+- Duplikat menaikkan `delivery_count` dan tidak diproses ulang.
+- Payload dibatasi 1 MiB. Detail ada di [ADR-0015](adr/0015-webhook-signature-dedup.md).
 
 ### 4.6 Provider transactions
 
@@ -511,6 +523,8 @@ List dan revoke tidak pernah mengembalikan `key` atau `key_hash`. Revoke idempot
 | POST   | `/v1/provider-sync`           | analyst/supervisor |
 
 Catatan: endpoint ini adalah read/write model untuk dashboard dan admin. Resource worker-only tidak diekspos langsung. `/v1/approvals` bisa difilter `entity_type` (`exception`/`manual_match`/`period_reopen`) dan `status`.
+
+`POST /v1/provider-sync` menerima `provider_account_id`, menulis outbox `provider.sync.requested`, dan mengembalikan `202`. Worker menjalankan adapter sintetis deterministik; sync berulang idempotent karena memakai event ID deterministik. Tidak ada network call ke provider nyata.
 
 Expected window dan matching rule juga versioned. POST membuat versi baru. PATCH hanya menerima `status` dan, untuk window, `effective_to`; perubahan nilai lain ditolak `409 STATE_CONFLICT`.
 

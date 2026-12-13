@@ -27,14 +27,14 @@ Membuktikan bahwa:
 
 ## 3. Level test
 
-| Level       | Fokus                                               | Tool                       |
-| ----------- | --------------------------------------------------- | -------------------------- |
-| Unit        | Domain logic, matching, settlement, reserve, period | `go test`                  |
-| Integration | Repository, transaction, queue, storage             | `go test` + testcontainers |
-| Contract    | Adapter Alpha/Beta, parsing, mapping status         | `go test` + fixtures       |
-| End-to-end  | API + worker + DB + queue                           | `go test`/script           |
-| Load        | 100k record, API latency                            | k6                         |
-| Security    | Auth, RBAC, tenant, injection                       | `go test` + manual         |
+| Level       | Fokus                                               | Tool                                      |
+| ----------- | --------------------------------------------------- | ----------------------------------------- |
+| Unit        | Domain logic, matching, settlement, reserve, period | `go test`                                 |
+| Integration | Repository, transaction, queue, storage             | `go test` + PostgreSQL service container  |
+| Contract    | Adapter Alpha/Beta, parsing, mapping status         | `go test` + fixtures                      |
+| End-to-end  | API + worker + DB + queue                           | Go test + Compose harness (`make test-e2e`) |
+| Load        | 100k record, API latency                            | k6                                        |
+| Security    | Auth, RBAC, tenant, injection                       | `go test`, gosec, gitleaks, govulncheck   |
 
 ## 4. Unit test
 
@@ -107,6 +107,8 @@ Alur minimum:
 9. Close period.
 10. Lihat laporan.
 
+Harness saat ini ada di [`test/e2e/ingestion_test.go`](../test/e2e/ingestion_test.go) dan [`scripts/e2e.sh`](../scripts/e2e.sh). Harness menyalakan PostgreSQL, RabbitMQ, dan S3Mock, menjalankan migration/seed, lalu membuktikan upload API, outbox, worker, dan hasil normalisasi. Jalankan dengan `make test-e2e`; jangan mengandalkan database atau queue lokal yang sedang dipakai API/worker.
+
 ## 8. Concurrency test
 
 Wajib:
@@ -171,21 +173,28 @@ Tools: k6 untuk API; Go benchmark untuk worker.
 
 ## 12. CI pipeline
 
-```
+```text
 lint (gofmt, go vet, golangci-lint)
   ↓
-unit test
-  ↓
-integration test
-  ↓
-contract test
-  ↓
-build
-  ↓
-e2e (opsional/manual)
-  ↓
-load test (manual/nightly)
+security (govulncheck, gitleaks, gosec)     sqlc drift
+  ↓                                          ↓
+unit test                                    |
+  ↓                                          |
+integration test                             |
+  ↓                                          |
+openapi lint                                 |
+  ↘                                          ↓
+    e2e ingestion (Compose harness) ←────────┘
+                  ↓
+                build (binary + image)
+                  ↓
+        load test (manual/nightly)
 ```
+
+- `lint`, `security`, `sqlc`, `test`, `integration`, `openapi`, `e2e`, dan `build` adalah job terpisah di GitHub Actions.
+- E2E berjalan otomatis untuk pull request dan push ke `main`, bukan manual.
+- `make ci` menjalankan gate lokal setara lint/unit/build. `make security` menjalankan secret/dependency/SAST scan. `make openapi-lint` memvalidasi kontrak OpenAPI.
+- Artefak log E2E diunggah saat gagal; artefak build disimpan untuk inspeksi.
 
 ## 13. Definition of done per fitur
 
@@ -199,8 +208,9 @@ load test (manual/nightly)
 ## 14. Tools
 
 - Go `testing`, `httptest`, `testing/fstest`.
-- `testcontainers-go` untuk Postgres/RabbitMQ/S3Mock.
-- `golangci-lint`.
+- PostgreSQL service container dan Docker Compose untuk E2E; `testcontainers-go` opsional untuk test integrasi baru.
+- `golangci-lint`, `gosec`, `gitleaks`, `govulncheck`.
+- Redocly CLI untuk lint OpenAPI.
 - k6.
 - GitHub Actions.
 
