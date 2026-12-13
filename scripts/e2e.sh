@@ -107,8 +107,11 @@ cleanup() {
 		tail -n 100 e2e-worker.log || true
 		docker compose logs --no-color postgres rabbitmq s3mock >e2e-compose.log || true
 	fi
-	if [ "$API_WAS_RUNNING" = "1" ] || [ "$WORKER_WAS_RUNNING" = "1" ]; then
-		docker compose start api worker >/dev/null 2>&1 || true
+	if [ "$API_WAS_RUNNING" = "1" ]; then
+		docker compose start api >/dev/null 2>&1 || true
+	fi
+	if [ "$WORKER_WAS_RUNNING" = "1" ]; then
+		docker compose start worker >/dev/null 2>&1 || true
 	fi
 	exit "$status"
 }
