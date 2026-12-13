@@ -3,6 +3,7 @@ package repository_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -174,4 +175,69 @@ func TestBankStatementProvenance(t *testing.T) {
 
 func ptrString(value string) *string {
 	return &value
+}
+
+func TestBankProvenanceTenantIsolation(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Bank A", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	tenant, _ := repository.NewTenant(org.ID)
+	otherOrg, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Bank B", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization(other) error = %v", err)
+	}
+	otherTenant, _ := repository.NewTenant(otherOrg.ID)
+	bank, err := repo.CreateBankAccount(ctx, repository.CreateBankAccountParams{
+		Tenant:              tenant,
+		BankName:            "Bank A",
+		AccountNumberMasked: "****1111",
+		Currency:            "IDR",
+	}, testAuditInfo())
+	if err != nil {
+		t.Fatalf("CreateBankAccount() error = %v", err)
+	}
+	rawSourceID := uuid.New()
+	batch, err := repo.CreateImport(ctx, repository.CreateImportParams{
+		Tenant:        tenant,
+		RawSourceID:   rawSourceID,
+		SourceType:    domain.ImportSourceTypeBankStatement,
+		BankAccountID: &bank.ID,
+		Filename:      "statement.csv",
+		Checksum:      "tenant-" + uuid.NewString(),
+		StorageURI:    "s3://bucket/statement.csv",
+		ContentType:   "text/csv",
+		SizeBytes:     10,
+		Audit:         testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateImport() error = %v", err)
+	}
+	period := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
+	statement, _, err := repo.CreateBankStatementIfAbsent(ctx, repository.CreateBankStatementParams{
+		Tenant:        tenant,
+		BankAccountID: bank.ID,
+		StatementRef:  "statement",
+		PeriodStart:   period,
+		PeriodEnd:     period,
+		Checksum:      batch.Checksum,
+		RawSourceID:   rawSourceID,
+		ImportBatchID: batch.ID,
+		Status:        domain.ImportStatusParsing,
+	})
+	if err != nil {
+		t.Fatalf("CreateBankStatementIfAbsent() error = %v", err)
+	}
+	if _, err := repo.GetBankStatementByImport(ctx, otherTenant, batch.ID); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("GetBankStatementByImport(other org) error = %v, want ErrNotFound", err)
+	}
+	if _, err := repo.GetBankStatementEntryByRow(ctx, otherTenant, statement.ID, 2); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("GetBankStatementEntryByRow(other org) error = %v, want ErrNotFound", err)
+	}
+	if _, err := repo.GetBankEntryByStatementEntry(ctx, otherTenant, uuid.New()); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("GetBankEntryByStatementEntry(other org) error = %v, want ErrNotFound", err)
+	}
 }
