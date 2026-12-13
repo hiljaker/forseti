@@ -17,6 +17,8 @@ import (
 type fakeStore struct {
 	provider         domain.ProviderAccount
 	providerErr      error
+	bankAccount      domain.BankAccount
+	bankErr          error
 	imports          map[string]domain.ImportBatch
 	created          repository.CreateImportParams
 	rowErrors        []domain.ImportRowError
@@ -36,6 +38,13 @@ func (s *fakeStore) GetProviderAccount(context.Context, repository.Tenant, uuid.
 	return s.provider, nil
 }
 
+func (s *fakeStore) GetBankAccount(context.Context, repository.Tenant, uuid.UUID) (domain.BankAccount, error) {
+	if s.bankErr != nil {
+		return domain.BankAccount{}, s.bankErr
+	}
+	return s.bankAccount, nil
+}
+
 func (s *fakeStore) GetImportByChecksum(_ context.Context, _ repository.Tenant, sourceType domain.ImportSourceType, checksum string) (domain.ImportBatch, error) {
 	key := string(sourceType) + "|" + checksum
 	batch, ok := s.imports[key]
@@ -52,6 +61,7 @@ func (s *fakeStore) CreateImport(_ context.Context, params repository.CreateImpo
 		OrganizationID:    params.Tenant.OrganizationID(),
 		SourceType:        params.SourceType,
 		ProviderAccountID: params.ProviderAccountID,
+		BankAccountID:     params.BankAccountID,
 		Filename:          params.Filename,
 		Checksum:          params.Checksum,
 		Status:            domain.ImportStatusReceived,
@@ -219,11 +229,77 @@ func TestUploadValidation(t *testing.T) {
 		input     UploadInput
 		wantField string
 	}{
-		{name: "unsupported source", input: UploadInput{SourceType: "bank_statement", ProviderAccountID: &providerID, Filename: "a.csv", Reader: strings.NewReader("x")}, wantField: "source_type"},
+		{name: "unsupported source", input: UploadInput{SourceType: "expected_payment", ProviderAccountID: &providerID, Filename: "a.csv", Reader: strings.NewReader("x")}, wantField: "source_type"},
 		{name: "missing provider", input: UploadInput{SourceType: "provider_report", Filename: "a.csv", Reader: strings.NewReader("x")}, wantField: "provider_account_id"},
 		{name: "wrong extension", input: UploadInput{SourceType: "provider_report", ProviderAccountID: &providerID, Filename: "a.xlsx", Reader: strings.NewReader("x")}, wantField: "file"},
 	}
 
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := service.Upload(context.Background(), testTenant(t), test.input)
+			var validation *ValidationError
+			if !errors.As(err, &validation) {
+				t.Fatalf("error = %v, want ValidationError", err)
+			}
+			found := false
+			for _, field := range validation.Fields {
+				if field.Field == test.wantField {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("fields = %+v, want %s", validation.Fields, test.wantField)
+			}
+		})
+	}
+}
+
+func TestUploadBankStatement(t *testing.T) {
+	store := newFakeStore()
+	bankID := uuid.New()
+	store.bankAccount = domain.BankAccount{ID: bankID, OrganizationID: uuid.New(), Currency: "IDR", Status: domain.BankAccountStatusActive}
+	objects := &fakeObjectStore{}
+	service := NewService(store, objects, 1<<20)
+
+	result, err := service.Upload(context.Background(), testTenant(t), UploadInput{
+		SourceType:    "bank_statement",
+		BankAccountID: &bankID,
+		Filename:      "statement.csv",
+		Reader:        strings.NewReader(validBankCSV),
+	})
+	if err != nil {
+		t.Fatalf("Upload() error = %v", err)
+	}
+	if result.Batch.SourceType != domain.ImportSourceTypeBankStatement {
+		t.Errorf("source type = %q", result.Batch.SourceType)
+	}
+	if store.created.BankAccountID == nil || *store.created.BankAccountID != bankID {
+		t.Errorf("bank account = %v, want %s", store.created.BankAccountID, bankID)
+	}
+	if store.created.ContentType != "text/csv" {
+		t.Errorf("content type = %q, want text/csv", store.created.ContentType)
+	}
+	if len(objects.body) == 0 {
+		t.Error("raw source was not stored")
+	}
+}
+
+func TestUploadBankStatementValidation(t *testing.T) {
+	store := newFakeStore()
+	bankID := uuid.New()
+	store.bankAccount = domain.BankAccount{ID: bankID, Status: domain.BankAccountStatusActive}
+	service := NewService(store, &fakeObjectStore{}, 1<<20)
+	providerID := uuid.New()
+
+	tests := []struct {
+		name      string
+		input     UploadInput
+		wantField string
+	}{
+		{name: "missing bank account", input: UploadInput{SourceType: "bank_statement", Filename: "a.csv", Reader: strings.NewReader("x")}, wantField: "bank_account_id"},
+		{name: "provider account not allowed", input: UploadInput{SourceType: "bank_statement", BankAccountID: &bankID, ProviderAccountID: &providerID, Filename: "a.csv", Reader: strings.NewReader("x")}, wantField: "provider_account_id"},
+		{name: "wrong extension", input: UploadInput{SourceType: "bank_statement", BankAccountID: &bankID, Filename: "a.txt", Reader: strings.NewReader("x")}, wantField: "file"},
+	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := service.Upload(context.Background(), testTenant(t), test.input)

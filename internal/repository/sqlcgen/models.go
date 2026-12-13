@@ -60,6 +60,60 @@ type BankAccount struct {
 	Status              string
 }
 
+type BankEntry struct {
+	ID               uuid.UUID
+	OrganizationID   uuid.UUID
+	BankAccountID    uuid.UUID
+	StatementEntryID pgtype.UUID
+	EntryType        string
+	Direction        string
+	AmountMinor      int64
+	Currency         string
+	EffectiveDate    pgtype.Date
+	Reference        string
+	RawSourceID      pgtype.UUID
+	ImportBatchID    pgtype.UUID
+	RawRowID         pgtype.Text
+	Provenance       []byte
+	Status           string
+	CreatedAt        pgtype.Timestamptz
+}
+
+type BankStatement struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	BankAccountID  uuid.UUID
+	StatementRef   string
+	PeriodStart    pgtype.Date
+	PeriodEnd      pgtype.Date
+	Checksum       string
+	RawSourceID    uuid.UUID
+	ImportBatchID  uuid.UUID
+	Status         string
+	ImportedAt     pgtype.Timestamptz
+}
+
+type BankStatementEntry struct {
+	ID              uuid.UUID
+	OrganizationID  uuid.UUID
+	BankStatementID uuid.UUID
+	RowNumber       int
+	ValueDate       pgtype.Date
+	BookingDate     pgtype.Date
+	EffectiveDate   pgtype.Date
+	Direction       string
+	AmountMinor     int64
+	Currency        string
+	Reference       string
+	Description     string
+	BalanceMinor    pgtype.Int8
+	RowHash         string
+	RawSourceID     uuid.UUID
+	ImportBatchID   uuid.UUID
+	RawRowID        string
+	Status          string
+}
+
 type ExceptionCase struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
