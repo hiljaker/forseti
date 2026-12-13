@@ -33,7 +33,9 @@ const (
 	defaultDBMaxConns             = 10
 	defaultSessionTTL             = 24 * time.Hour
 	defaultImportMaxBytes         = 100 << 20
+	defaultWebhookMaxBytes        = 1 << 20
 	defaultWorkerMetricsAddr      = ":9091"
+	webhookSecretPrefix           = "WEBHOOK_SECRET_"
 )
 
 type Config struct {
@@ -46,6 +48,8 @@ type Config struct {
 	MigrateDatabaseURL   string
 	DBMaxConns           int32
 	ImportMaxBytes       int64
+	WebhookMaxBytes      int64
+	WebhookSecrets       map[string]string
 	WorkerMetricsAddr    string
 	RabbitMQURL          string
 	S3Endpoint           string
@@ -68,6 +72,8 @@ func Load() (Config, error) {
 		SessionTTL:        defaultSessionTTL,
 		DBMaxConns:        defaultDBMaxConns,
 		ImportMaxBytes:    defaultImportMaxBytes,
+		WebhookMaxBytes:   defaultWebhookMaxBytes,
+		WebhookSecrets:    make(map[string]string),
 		WorkerMetricsAddr: defaultWorkerMetricsAddr,
 	}
 
@@ -139,6 +145,26 @@ func Load() (Config, error) {
 		cfg.ImportMaxBytes = maxBytes
 	}
 
+	if value := strings.TrimSpace(os.Getenv("WEBHOOK_MAX_BYTES")); value != "" {
+		maxBytes, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			return Config{}, fmt.Errorf("WEBHOOK_MAX_BYTES must be an integer: %q", value)
+		}
+		cfg.WebhookMaxBytes = maxBytes
+	}
+	for _, entry := range os.Environ() {
+		key, value, ok := strings.Cut(entry, "=")
+		if !ok || !strings.HasPrefix(key, webhookSecretPrefix) {
+			continue
+		}
+		providerCode := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(key, webhookSecretPrefix)))
+		secret := strings.TrimSpace(value)
+		if providerCode == "" || secret == "" {
+			continue
+		}
+		cfg.WebhookSecrets[providerCode] = secret
+	}
+
 	cfg.RabbitMQURL = strings.TrimSpace(os.Getenv("RABBITMQ_URL"))
 	cfg.S3Endpoint = strings.TrimSpace(os.Getenv("S3_ENDPOINT"))
 	cfg.S3Bucket = strings.TrimSpace(os.Getenv("S3_BUCKET"))
@@ -194,6 +220,15 @@ func (c Config) Validate() error {
 
 	if c.ImportMaxBytes < 1 {
 		return fmt.Errorf("IMPORT_MAX_BYTES must be greater than zero: %d", c.ImportMaxBytes)
+	}
+
+	if c.WebhookMaxBytes < 1 {
+		return fmt.Errorf("WEBHOOK_MAX_BYTES must be greater than zero: %d", c.WebhookMaxBytes)
+	}
+	for providerCode, secret := range c.WebhookSecrets {
+		if len(secret) < 32 {
+			return fmt.Errorf("WEBHOOK_SECRET_%s must be at least 32 characters", strings.ToUpper(providerCode))
+		}
 	}
 
 	if c.WorkerMetricsAddr != "" {

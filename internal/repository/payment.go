@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -389,6 +390,162 @@ func (r *Repository) IncrementProviderEventDelivery(ctx context.Context, tenant 
 		return domain.ProviderEvent{}, mapError(err)
 	}
 	return providerEventFromRow(row), nil
+}
+
+func (r *Repository) GetProviderEventByID(ctx context.Context, tenant Tenant, eventID uuid.UUID) (domain.ProviderEvent, error) {
+	row, err := r.queries.GetProviderEventByID(ctx, sqlcgen.GetProviderEventByIDParams{
+		OrganizationID: tenant.OrganizationID(),
+		ID:             eventID,
+	})
+	if err != nil {
+		return domain.ProviderEvent{}, mapError(err)
+	}
+	return providerEventFromRow(row), nil
+}
+
+type AcceptProviderEventParams struct {
+	Tenant            Tenant
+	ProviderAccountID uuid.UUID
+	ProviderEventID   string
+	EventType         string
+	Payload           json.RawMessage
+	SignatureValid    bool
+	OccurredAt        time.Time
+	ProcessingStatus  domain.EventProcessingStatus
+	DedupKey          string
+	QueueEventType    string
+	SkipOutbox        bool
+}
+
+// AcceptProviderEvent menyimpan event baru dan outbox publish dalam satu
+// transaksi. Duplikat menaikkan delivery_count tanpa membuat outbox baru.
+func (r *Repository) AcceptProviderEvent(ctx context.Context, params AcceptProviderEventParams) (domain.ProviderEvent, bool, error) {
+	eventID, err := newID()
+	if err != nil {
+		return domain.ProviderEvent{}, false, err
+	}
+	outboxID, err := newID()
+	if err != nil {
+		return domain.ProviderEvent{}, false, err
+	}
+	status := params.ProcessingStatus
+	if status == "" {
+		status = domain.EventProcessingStatusReceived
+	}
+	payload := params.Payload
+	if len(payload) == 0 {
+		payload = json.RawMessage(`{}`)
+	}
+	queueEventType := params.QueueEventType
+	if queueEventType == "" {
+		queueEventType = "webhook.received"
+	}
+
+	var event domain.ProviderEvent
+	created := false
+	err = r.withTx(ctx, func(queries *sqlcgen.Queries) error {
+		row, err := queries.CreateProviderEventIfAbsent(ctx, sqlcgen.CreateProviderEventIfAbsentParams{
+			ID:                    eventID,
+			OrganizationID:        params.Tenant.OrganizationID(),
+			ProviderAccountID:     params.ProviderAccountID,
+			ProviderEventID:       nullableText(params.ProviderEventID),
+			EventType:             params.EventType,
+			ProviderTransactionID: pgtype.UUID{},
+			Payload:               payload,
+			SignatureValid:        params.SignatureValid,
+			OccurredAt:            nullableTimestamptz(&params.OccurredAt),
+			ReceivedAt:            nullableTimestamptz(timePtrTime(time.Now().UTC())),
+			ProcessedAt:           pgtype.Timestamptz{},
+			ProcessingStatus:      string(status),
+			DeliveryCount:         1,
+			DedupKey:              params.DedupKey,
+		})
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			existing, getErr := queries.GetProviderEventByDedupKey(ctx, sqlcgen.GetProviderEventByDedupKeyParams{
+				OrganizationID:    params.Tenant.OrganizationID(),
+				ProviderAccountID: params.ProviderAccountID,
+				DedupKey:          params.DedupKey,
+			})
+			if getErr != nil {
+				return mapError(getErr)
+			}
+			row, err = queries.IncrementProviderEventDelivery(ctx, sqlcgen.IncrementProviderEventDeliveryParams{
+				ID:             existing.ID,
+				OrganizationID: params.Tenant.OrganizationID(),
+			})
+			if err != nil {
+				return mapError(err)
+			}
+			event = providerEventFromRow(row)
+			return nil
+		case err != nil:
+			mapped := mapError(err)
+			if errors.Is(mapped, ErrConflict) && params.ProviderEventID != "" {
+				existing, getErr := queries.GetProviderEventByEventID(ctx, sqlcgen.GetProviderEventByEventIDParams{
+					OrganizationID:    params.Tenant.OrganizationID(),
+					ProviderAccountID: params.ProviderAccountID,
+					ProviderEventID:   nullableText(params.ProviderEventID),
+				})
+				if getErr == nil {
+					row, err = queries.IncrementProviderEventDelivery(ctx, sqlcgen.IncrementProviderEventDeliveryParams{
+						ID:             existing.ID,
+						OrganizationID: params.Tenant.OrganizationID(),
+					})
+					if err != nil {
+						return mapError(err)
+					}
+					event = providerEventFromRow(row)
+					return nil
+				}
+			}
+			return mapped
+		}
+		event = providerEventFromRow(row)
+		created = true
+		if params.SkipOutbox {
+			return nil
+		}
+
+		outboxPayload, err := json.Marshal(map[string]string{
+			"event_id":            event.ID.String(),
+			"organization_id":     params.Tenant.OrganizationID().String(),
+			"provider_account_id": params.ProviderAccountID.String(),
+		})
+		if err != nil {
+			return fmt.Errorf("marshal provider event outbox payload: %w", err)
+		}
+		if _, err := queries.CreateOutboxEvent(ctx, sqlcgen.CreateOutboxEventParams{
+			ID:            outboxID,
+			AggregateType: "provider_event",
+			AggregateID:   event.ID,
+			EventType:     queueEventType,
+			Payload:       outboxPayload,
+			Status:        string(domain.OutboxStatusPending),
+		}); err != nil {
+			return mapError(err)
+		}
+		return nil
+	})
+	if err != nil {
+		return domain.ProviderEvent{}, false, err
+	}
+	return event, created, nil
+}
+
+func (r *Repository) ListProviderTransactionsByAccount(ctx context.Context, tenant Tenant, providerAccountID uuid.UUID) ([]domain.ProviderTransaction, error) {
+	rows, err := r.queries.ListProviderTransactionsByAccount(ctx, sqlcgen.ListProviderTransactionsByAccountParams{
+		OrganizationID:    tenant.OrganizationID(),
+		ProviderAccountID: providerAccountID,
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	items := make([]domain.ProviderTransaction, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, providerTransactionFromRow(row))
+	}
+	return items, nil
 }
 
 type CreateAllocationParams struct {

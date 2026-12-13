@@ -29,6 +29,11 @@ DATABASE_URL=postgres://forseti:forseti@localhost:5432/forseti?sslmode=disable
 DB_MAX_CONNS=10
 WORKER_METRICS_ADDR=:9091
 
+# Webhook signature (HMAC-SHA256), minimal 32 karakter.
+WEBHOOK_SECRET_ALPHA=dev-alpha-webhook-secret-change-me
+WEBHOOK_SECRET_BETA=dev-beta-webhook-secret-change-me
+WEBHOOK_MAX_BYTES=1048576
+
 # Opsional; kosong = DATABASE_URL. Isi direct URL Neon untuk migration.
 MIGRATE_DATABASE_URL=
 
@@ -68,7 +73,7 @@ OTEL_HTTP_PORT=4318
 TEST_DATABASE_URL=postgres://forseti:forseti@localhost:5432/forseti_test?sslmode=disable
 ```
 
-Config aplikasi membaca `APP_ENV`, `PORT`/`API_PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`, `SESSION_TTL`, `DATABASE_URL`, `DB_MAX_CONNS`, `RABBITMQ_URL`, `S3_*`, dan `OTEL_EXPORTER_OTLP_*`. `cmd/migrate` memakai `MIGRATE_DATABASE_URL`, dengan fallback ke `DATABASE_URL`. Variabel infra dipakai Docker Compose. Di luar `production`, `DATABASE_URL` kosong memakai DSN lokal default; di `production` variabel itu wajib. Jangan commit secret asli.
+Config aplikasi membaca `APP_ENV`, `PORT`/`API_PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`, `SESSION_TTL`, `DATABASE_URL`, `DB_MAX_CONNS`, `IMPORT_MAX_BYTES`, `WEBHOOK_MAX_BYTES`, `WEBHOOK_SECRET_*`, `RABBITMQ_URL`, `S3_*`, dan `OTEL_EXPORTER_OTLP_*`. `cmd/migrate` memakai `MIGRATE_DATABASE_URL`, dengan fallback ke `DATABASE_URL`. Variabel infra dipakai Docker Compose. Di luar `production`, `DATABASE_URL` kosong memakai DSN lokal default; di `production` variabel itu wajib. Jangan commit secret asli.
 
 Object storage lokal memakai S3Mock, bukan MinIO: image MinIO sudah tidak dipublikasikan dan repo-nya diarsipkan. S3Mock membuat bucket dari `S3_BUCKET` saat start, menerima kredensial dummy, dan menyimpan data secara sementara. Untuk production tetap gunakan R2/S3.
 
@@ -364,6 +369,7 @@ Catatan free:
 | `S3_ENDPOINT`                     | API/worker | R2/S3                  |
 | `S3_BUCKET`                       | API/worker |                        |
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | API/worker | Secret                 |
+| `WEBHOOK_SECRET_ALPHA/BETA`       | API        | Secret 32+ karakter    |
 | `SESSION_SECRET`                  | API        | Secret                 |
 | `RUN_WORKER`                      | API        | `true` di free profile |
 | `ALLOWED_ORIGINS`                 | API        | Hanya jika direct API  |

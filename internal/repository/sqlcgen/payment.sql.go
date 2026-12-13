@@ -587,6 +587,39 @@ func (q *Queries) GetProviderEventByEventID(ctx context.Context, arg GetProvider
 	return i, err
 }
 
+const getProviderEventByID = `-- name: GetProviderEventByID :one
+SELECT id, organization_id, provider_account_id, provider_event_id, event_type, provider_transaction_id, payload, signature_valid, occurred_at, received_at, processed_at, processing_status, delivery_count, dedup_key, processing_error FROM provider_events
+WHERE organization_id = $1 AND id = $2
+`
+
+type GetProviderEventByIDParams struct {
+	OrganizationID uuid.UUID
+	ID             uuid.UUID
+}
+
+func (q *Queries) GetProviderEventByID(ctx context.Context, arg GetProviderEventByIDParams) (ProviderEvent, error) {
+	row := q.db.QueryRow(ctx, getProviderEventByID, arg.OrganizationID, arg.ID)
+	var i ProviderEvent
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderAccountID,
+		&i.ProviderEventID,
+		&i.EventType,
+		&i.ProviderTransactionID,
+		&i.Payload,
+		&i.SignatureValid,
+		&i.OccurredAt,
+		&i.ReceivedAt,
+		&i.ProcessedAt,
+		&i.ProcessingStatus,
+		&i.DeliveryCount,
+		&i.DedupKey,
+		&i.ProcessingError,
+	)
+	return i, err
+}
+
 const getProviderTransaction = `-- name: GetProviderTransaction :one
 SELECT id, organization_id, provider_account_id, payment_attempt_id, provider_transaction_id, type, amount_minor, currency, status_raw, authorization_status, capture_status, settlement_status, reconciliation_status, occurred_at, settled_at, parent_provider_transaction_id, raw_source_id, version, created_at, raw_row_id, last_event_occurred_at FROM provider_transactions WHERE id = $1 AND organization_id = $2
 `
@@ -997,6 +1030,59 @@ func (q *Queries) ListProviderEventsByTransaction(ctx context.Context, arg ListP
 			&i.DeliveryCount,
 			&i.DedupKey,
 			&i.ProcessingError,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProviderTransactionsByAccount = `-- name: ListProviderTransactionsByAccount :many
+SELECT id, organization_id, provider_account_id, payment_attempt_id, provider_transaction_id, type, amount_minor, currency, status_raw, authorization_status, capture_status, settlement_status, reconciliation_status, occurred_at, settled_at, parent_provider_transaction_id, raw_source_id, version, created_at, raw_row_id, last_event_occurred_at FROM provider_transactions
+WHERE organization_id = $1 AND provider_account_id = $2
+ORDER BY occurred_at, id
+`
+
+type ListProviderTransactionsByAccountParams struct {
+	OrganizationID    uuid.UUID
+	ProviderAccountID uuid.UUID
+}
+
+func (q *Queries) ListProviderTransactionsByAccount(ctx context.Context, arg ListProviderTransactionsByAccountParams) ([]ProviderTransaction, error) {
+	rows, err := q.db.Query(ctx, listProviderTransactionsByAccount, arg.OrganizationID, arg.ProviderAccountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ProviderTransaction{}
+	for rows.Next() {
+		var i ProviderTransaction
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.ProviderAccountID,
+			&i.PaymentAttemptID,
+			&i.ProviderTransactionID,
+			&i.Type,
+			&i.AmountMinor,
+			&i.Currency,
+			&i.StatusRaw,
+			&i.AuthorizationStatus,
+			&i.CaptureStatus,
+			&i.SettlementStatus,
+			&i.ReconciliationStatus,
+			&i.OccurredAt,
+			&i.SettledAt,
+			&i.ParentProviderTransactionID,
+			&i.RawSourceID,
+			&i.Version,
+			&i.CreatedAt,
+			&i.RawRowID,
+			&i.LastEventOccurredAt,
 		); err != nil {
 			return nil, err
 		}

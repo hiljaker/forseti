@@ -33,7 +33,7 @@ func securityHeadersMiddleware() gin.HandlerFunc {
 // application/json without a CORS preflight.
 func requestGuardsMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if c.Request.Body != nil && !isUploadRequest(c.Request) {
+		if c.Request.Body != nil && !isUploadRequest(c.Request) && !isWebhookRequest(c.Request) {
 			if c.Request.ContentLength > maxJSONBodyBytes {
 				AbortPayloadTooLarge(c)
 				return
@@ -52,6 +52,10 @@ func requestGuardsMiddleware() gin.HandlerFunc {
 
 func isUploadRequest(request *http.Request) bool {
 	return request.Method == http.MethodPost && request.URL.Path == "/v1/imports"
+}
+
+func isWebhookRequest(request *http.Request) bool {
+	return request.Method == http.MethodPost && strings.HasPrefix(request.URL.Path, "/v1/webhooks/")
 }
 
 func isJSONMutation(request *http.Request) bool {

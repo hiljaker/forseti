@@ -103,6 +103,9 @@ func run() error {
 	repo := repository.New(pool)
 	authService := auth.NewService(repo, cfg.SessionTTL)
 	ingestionService := ingestion.NewService(repo, objectStore, cfg.ImportMaxBytes)
+	eventService := ingestion.NewEventService(repo)
+	webhookService := ingestion.NewWebhookService(repo, eventService, cfg.WebhookSecrets, cfg.WebhookMaxBytes)
+	providerSyncService := ingestion.NewProviderSyncService(repo)
 
 	addr := cfg.HTTPAddr()
 	server := app.NewAPI(addr, app.APIDependencies{
@@ -115,6 +118,8 @@ func run() error {
 		Configuration:       configuration.NewService(repo),
 		Imports:             ingestionService,
 		ImportMaxBytes:      cfg.ImportMaxBytes,
+		Webhook:             webhookService,
+		ProviderSync:        providerSyncService,
 		ExpectedPayments:    ingestionService,
 		Accounts:            accounts.NewService(repo),
 		Organizations:       organization.NewService(repo),

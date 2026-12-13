@@ -144,3 +144,58 @@ func TestProviderEventDedupAndProcessing(t *testing.T) {
 		t.Errorf("processing error = %q", processed.ProcessingError)
 	}
 }
+
+func TestAcceptProviderEventAndOutbox(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Webhook Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	tenant, _ := repository.NewTenant(org.ID)
+	account := newProviderAccount(t, repo, tenant)
+
+	occurredAt := time.Now().UTC()
+	params := repository.AcceptProviderEventParams{
+		Tenant:            tenant,
+		ProviderAccountID: account.ID,
+		ProviderEventID:   "evt-webhook-1",
+		EventType:         "payment.succeeded",
+		Payload:           []byte(`{"status":"SUCCEEDED","provider_transaction_id":"tx-1"}`),
+		OccurredAt:        occurredAt,
+		DedupKey:          "dedup-webhook-1",
+	}
+	event, created, err := repo.AcceptProviderEvent(ctx, params)
+	if err != nil {
+		t.Fatalf("AcceptProviderEvent() error = %v", err)
+	}
+	if !created {
+		t.Fatal("created = false, want true")
+	}
+
+	var outboxCount int
+	if err := testPool.QueryRow(ctx, `SELECT count(*) FROM outbox_events WHERE aggregate_id = $1 AND event_type = 'webhook.received'`, event.ID).Scan(&outboxCount); err != nil {
+		t.Fatalf("query outbox: %v", err)
+	}
+	if outboxCount != 1 {
+		t.Errorf("outbox count = %d, want 1", outboxCount)
+	}
+
+	duplicate, created, err := repo.AcceptProviderEvent(ctx, params)
+	if err != nil {
+		t.Fatalf("AcceptProviderEvent(duplicate) error = %v", err)
+	}
+	if created || duplicate.ID != event.ID {
+		t.Errorf("duplicate = %+v created=%v", duplicate, created)
+	}
+	if duplicate.DeliveryCount != 2 {
+		t.Errorf("delivery count = %d, want 2", duplicate.DeliveryCount)
+	}
+	if err := testPool.QueryRow(ctx, `SELECT count(*) FROM outbox_events WHERE aggregate_id = $1`, event.ID).Scan(&outboxCount); err != nil {
+		t.Fatalf("query outbox after duplicate: %v", err)
+	}
+	if outboxCount != 1 {
+		t.Errorf("outbox count after duplicate = %d, want 1", outboxCount)
+	}
+}

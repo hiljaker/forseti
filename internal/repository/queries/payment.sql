@@ -55,6 +55,11 @@ WHERE organization_id = $1 AND provider_account_id = $2 AND provider_transaction
 SELECT * FROM provider_transactions
 WHERE organization_id = $1 AND raw_source_id = $2 AND raw_row_id = $3;
 
+-- name: ListProviderTransactionsByAccount :many
+SELECT * FROM provider_transactions
+WHERE organization_id = $1 AND provider_account_id = $2
+ORDER BY occurred_at, id;
+
 -- name: CreateModification :one
 INSERT INTO modifications (
     id, organization_id, provider_account_id, provider_transaction_id,
@@ -111,6 +116,10 @@ RETURNING *;
 -- name: GetProviderEventByDedupKey :one
 SELECT * FROM provider_events
 WHERE organization_id = $1 AND provider_account_id = $2 AND dedup_key = $3;
+
+-- name: GetProviderEventByID :one
+SELECT * FROM provider_events
+WHERE organization_id = $1 AND id = $2;
 
 -- name: GetProviderEventByEventID :one
 SELECT * FROM provider_events

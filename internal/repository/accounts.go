@@ -138,6 +138,17 @@ func (r *Repository) GetProviderAccount(ctx context.Context, tenant Tenant, acco
 	return providerAccountFromRow(row), nil
 }
 
+// GetProviderAccountByID dipakai webhook yang belum memiliki tenant context.
+// Account ID bersifat UUID acak; pemanggil tetap wajib memverifikasi signature
+// dan mencocokkan provider code sebelum menerima event.
+func (r *Repository) GetProviderAccountByID(ctx context.Context, accountID uuid.UUID) (domain.ProviderAccount, error) {
+	row, err := r.queries.GetProviderAccountByID(ctx, accountID)
+	if err != nil {
+		return domain.ProviderAccount{}, mapError(err)
+	}
+	return providerAccountFromRow(row), nil
+}
+
 func (r *Repository) ListProviderAccounts(ctx context.Context, tenant Tenant) ([]domain.ProviderAccount, error) {
 	rows, err := r.queries.ListProviderAccounts(ctx, tenant.OrganizationID())
 	if err != nil {

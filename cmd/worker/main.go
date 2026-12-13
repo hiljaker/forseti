@@ -81,16 +81,20 @@ func run() error {
 
 	repo := repository.New(pool)
 	processor := ingestion.NewProcessor(repo, objectStore, 1000000)
+	eventService := ingestion.NewEventService(repo)
+	providerSyncProcessor := ingestion.NewProviderSyncProcessor(repo, eventService)
 	workerMetrics := observability.NewWorkerMetrics()
 
 	if err := app.RunWorker(ctx, app.WorkerDependencies{
-		Logger:      logger,
-		Outbox:      repo,
-		Publisher:   rabbit,
-		Consumer:    rabbit,
-		Processor:   processor,
-		Metrics:     workerMetrics,
-		MetricsAddr: cfg.WorkerMetricsAddr,
+		Logger:         logger,
+		Outbox:         repo,
+		Publisher:      rabbit,
+		Consumer:       rabbit,
+		Processor:      processor,
+		EventProcessor: app.WorkerEventProcessorFunc(eventService.ProcessAcceptedEventID),
+		ProviderSync:   providerSyncProcessor,
+		Metrics:        workerMetrics,
+		MetricsAddr:    cfg.WorkerMetricsAddr,
 	}); err != nil {
 		return fmt.Errorf("worker: %w", err)
 	}

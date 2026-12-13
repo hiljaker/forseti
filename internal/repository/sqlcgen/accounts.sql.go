@@ -133,6 +133,25 @@ func (q *Queries) GetProviderAccount(ctx context.Context, arg GetProviderAccount
 	return i, err
 }
 
+const getProviderAccountByID = `-- name: GetProviderAccountByID :one
+SELECT id, organization_id, provider_code, name, external_account_ref, config, status FROM provider_accounts WHERE id = $1
+`
+
+func (q *Queries) GetProviderAccountByID(ctx context.Context, id uuid.UUID) (ProviderAccount, error) {
+	row := q.db.QueryRow(ctx, getProviderAccountByID, id)
+	var i ProviderAccount
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderCode,
+		&i.Name,
+		&i.ExternalAccountRef,
+		&i.Config,
+		&i.Status,
+	)
+	return i, err
+}
+
 const listBankAccounts = `-- name: ListBankAccounts :many
 SELECT id, organization_id, bank_name, account_number_masked, currency, status FROM bank_accounts WHERE organization_id = $1 ORDER BY bank_name, id
 `

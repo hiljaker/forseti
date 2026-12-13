@@ -6,6 +6,9 @@ RETURNING *;
 -- name: GetProviderAccount :one
 SELECT * FROM provider_accounts WHERE id = $1 AND organization_id = $2;
 
+-- name: GetProviderAccountByID :one
+SELECT * FROM provider_accounts WHERE id = $1;
+
 -- name: ListProviderAccounts :many
 SELECT * FROM provider_accounts WHERE organization_id = $1 ORDER BY name, id;
 
