@@ -77,6 +77,18 @@ func TestApplyFeeAtSettlementIdempotent(t *testing.T) {
 	if entry.EntryType != domain.FinancialEntryFeeDebit || entry.AmountMinor != 25_000 {
 		t.Errorf("entry = %+v", entry)
 	}
+	vatKey := "tax:" + transaction.ID.String() + ":" + schedule.ID.String() + ":vat_on_fee"
+	vat, err := repo.GetFinancialEntryBySourceKey(ctx, tenant, vatKey)
+	if err != nil {
+		t.Fatalf("VAT entry missing: %v", err)
+	}
+	if vat.EntryType != domain.FinancialEntryTaxDebit || vat.AmountMinor != 2_750 {
+		t.Errorf("VAT entry = %+v", vat)
+	}
+	pphKey := "tax:" + transaction.ID.String() + ":" + schedule.ID.String() + ":withholding_tax"
+	if _, err := repo.GetFinancialEntryBySourceKey(ctx, tenant, pphKey); err == nil {
+		t.Error("PPh entry created for zero rate")
+	}
 	if err := service.ApplyFeeAtSettlement(ctx, tenant, account.ID, transaction.ID, 1_000_000, "IDR", occurredAt); err != nil {
 		t.Fatalf("second ApplyFeeAtSettlement() error = %v", err)
 	}
@@ -92,6 +104,85 @@ func TestApplyFeeAtSettlementIdempotent(t *testing.T) {
 	}
 	if count != 1 {
 		t.Errorf("fee entries = %d, want 1", count)
+	}
+}
+
+func TestApplyFeeProducesNetSettlement(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Net Fee Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	tenant, _ := repository.NewTenant(org.ID)
+	account := newProviderAccount(t, repo, tenant)
+	feeScheduleFixture(t, repo, tenant, account, domain.FeeTimingAtSettlement)
+	transaction := feeTransaction(t, repo, tenant, account)
+	occurredAt := time.Now().UTC()
+	service := settlement.NewService(repo)
+	if err := service.ApplyFeeAtSettlement(ctx, tenant, account.ID, transaction.ID, 1_000_000, "IDR", occurredAt); err != nil {
+		t.Fatalf("ApplyFeeAtSettlement() error = %v", err)
+	}
+	if _, err := repo.CreateFinancialEntryIfAbsent(ctx, repository.CreateFinancialEntryParams{
+		Tenant:                tenant,
+		ProviderAccountID:     account.ID,
+		ProviderTransactionID: &transaction.ID,
+		EntryType:             domain.FinancialEntryPaymentCredit,
+		Direction:             domain.FinancialDirectionIn,
+		AmountMinor:           1_000_000,
+		Currency:              "IDR",
+		OccurredAt:            occurredAt,
+		EffectiveDate:         occurredAt,
+		Source:                domain.FinancialEntrySourceProvider,
+		Status:                domain.FinancialEntryStatusActive,
+		SourceKey:             "test:gross:" + transaction.ID.String(),
+	}); err != nil {
+		t.Fatalf("CreateFinancialEntry(gross) error = %v", err)
+	}
+	net, err := service.Net(ctx, tenant, "IDR", occurredAt, occurredAt)
+	if err != nil {
+		t.Fatalf("Net() error = %v", err)
+	}
+	if net.Net != 972_250 {
+		t.Errorf("net = %d, want 972250; breakdown=%+v", net.Net, net)
+	}
+}
+
+func TestApplyFeeCreatesWithholdingTax(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "PPh Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	tenant, _ := repository.NewTenant(org.ID)
+	account := newProviderAccount(t, repo, tenant)
+	schedule, err := repo.CreateFeeSchedule(ctx, repository.CreateFeeScheduleParams{
+		Tenant:            tenant,
+		ProviderAccountID: account.ID,
+		Percentage:        domain.Rate("0.0250"),
+		VATRate:           domain.Rate("0.1100"),
+		WithholdingRate:   domain.Rate("0.0200"),
+		WithholdingBasis:  domain.WithholdingBasisGross,
+		FeeTiming:         domain.FeeTimingAtSettlement,
+		EffectiveFrom:     time.Now().UTC().AddDate(0, 0, -1),
+		Audit:             testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateFeeSchedule() error = %v", err)
+	}
+	transaction := feeTransaction(t, repo, tenant, account)
+	occurredAt := time.Now().UTC()
+	if err := settlement.NewService(repo).ApplyFeeAtSettlement(ctx, tenant, account.ID, transaction.ID, 1_000_000, "IDR", occurredAt); err != nil {
+		t.Fatalf("ApplyFeeAtSettlement() error = %v", err)
+	}
+	pphKey := "tax:" + transaction.ID.String() + ":" + schedule.ID.String() + ":withholding_tax"
+	pph, err := repo.GetFinancialEntryBySourceKey(ctx, tenant, pphKey)
+	if err != nil {
+		t.Fatalf("PPh entry missing: %v", err)
+	}
+	if pph.AmountMinor != 20_000 {
+		t.Errorf("PPh amount = %d, want 20000", pph.AmountMinor)
 	}
 }
 

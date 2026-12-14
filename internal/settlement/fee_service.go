@@ -102,7 +102,59 @@ func (s *Service) applyFee(ctx context.Context, tenant repository.Tenant, input 
 		Status:                domain.FinancialEntryStatusActive,
 		SourceKey:             feeSourceKey(input.sourceRef, schedule.ID, domain.FinancialEntryFeeDebit),
 	})
-	return err
+	if err != nil {
+		return err
+	}
+
+	taxes, err := CalculateTaxes(schedule, calculation.GrossMinor, calculation.FeeMinor)
+	if err != nil {
+		return err
+	}
+	for _, tax := range []struct {
+		kind   string
+		amount int64
+	}{
+		{kind: "vat_on_fee", amount: taxes.VATMinor},
+		{kind: "withholding_tax", amount: taxes.PPhMinor},
+	} {
+		if tax.amount == 0 {
+			continue
+		}
+		taxProvenance, err := json.Marshal(map[string]any{
+			"fee_schedule_id":      schedule.ID,
+			"fee_schedule_version": schedule.Version,
+			"kind":                 tax.kind,
+			"gross_minor":          calculation.GrossMinor,
+			"fee_minor":            calculation.FeeMinor,
+			"pph_basis_minor":      taxes.PPhBasisMinor,
+		})
+		if err != nil {
+			return fmt.Errorf("marshal tax provenance: %w", err)
+		}
+		_, err = s.store.CreateFinancialEntryIfAbsent(ctx, repository.CreateFinancialEntryParams{
+			Tenant:                tenant,
+			ProviderAccountID:     input.providerAccountID,
+			ProviderTransactionID: input.providerTransactionID,
+			EntryType:             domain.FinancialEntryTaxDebit,
+			Direction:             domain.FinancialDirectionOut,
+			AmountMinor:           tax.amount,
+			Currency:              input.currency,
+			OccurredAt:            input.occurredAt.UTC(),
+			EffectiveDate:         effectiveDate(input.occurredAt),
+			Source:                domain.FinancialEntrySourceProvider,
+			Provenance:            taxProvenance,
+			Status:                domain.FinancialEntryStatusActive,
+			SourceKey:             taxSourceKey(input.sourceRef, schedule.ID, tax.kind),
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func taxSourceKey(sourceRef string, scheduleID uuid.UUID, kind string) string {
+	return "tax:" + sourceRef + ":" + scheduleID.String() + ":" + kind
 }
 
 func feeSourceKey(sourceRef string, scheduleID uuid.UUID, entryType domain.FinancialEntryType) string {
