@@ -36,6 +36,7 @@ type CreateManualMatchInput struct {
 	ProviderTransactionID uuid.UUID
 	AmountMinor           int64
 	Reason                string
+	CandidateID           *uuid.UUID
 }
 
 func (s *ManualService) CreateManualMatch(ctx context.Context, tenant repository.Tenant, audit AuditInfo, input CreateManualMatchInput) (repository.CreateAllocationResult, error) {
@@ -77,10 +78,14 @@ func (s *ManualService) CreateManualMatch(ctx context.Context, tenant repository
 		return repository.CreateAllocationResult{}, &ValidationError{Fields: []FieldError{{Field: "provider_transaction_id", Message: "currency must match expected payment"}}}
 	}
 
-	evidence, err := json.Marshal(map[string]string{
+	evidencePayload := map[string]any{
 		"source": "manual",
 		"reason": reason,
-	})
+	}
+	if input.CandidateID != nil {
+		evidencePayload["candidate_id"] = *input.CandidateID
+	}
+	evidence, err := json.Marshal(evidencePayload)
 	if err != nil {
 		return repository.CreateAllocationResult{}, err
 	}
@@ -97,6 +102,7 @@ func (s *ManualService) CreateManualMatch(ctx context.Context, tenant repository
 			"amount_minor":            input.AmountMinor,
 			"reason":                  reason,
 			"evidence":                json.RawMessage(evidence),
+			"candidate_id":            input.CandidateID,
 		})
 		if err != nil {
 			return repository.CreateAllocationResult{}, err
@@ -118,6 +124,7 @@ func (s *ManualService) CreateManualMatch(ctx context.Context, tenant repository
 		ActorType:             domain.ActorTypeUser,
 		ActorID:               audit.ActorID,
 		Status:                status,
+		CandidateID:           input.CandidateID,
 		Approval:              approval,
 		Audit: repository.AuditInfo{
 			ActorType: audit.ActorType,

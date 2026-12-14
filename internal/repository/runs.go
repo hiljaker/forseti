@@ -381,6 +381,13 @@ func (r *Repository) GetRunSummary(ctx context.Context, tenant Tenant, runID uui
 	if err != nil {
 		return domain.RunSummary{}, mapError(err)
 	}
+	candidateCount, err := r.queries.CountOpenCandidatesForRun(ctx, sqlcgen.CountOpenCandidatesForRunParams{
+		OrganizationID: tenant.OrganizationID(),
+		RunID:          runID,
+	})
+	if err != nil {
+		return domain.RunSummary{}, mapError(err)
+	}
 	exceptionCount, err := r.queries.CountRunExceptions(ctx, sqlcgen.CountRunExceptionsParams{
 		OrganizationID: tenant.OrganizationID(),
 		RunID:          pgtype.UUID{Bytes: runID, Valid: true},
@@ -396,6 +403,7 @@ func (r *Repository) GetRunSummary(ctx context.Context, tenant Tenant, runID uui
 		AllocationCount:      allocation.AllocationCount,
 		MatchedExpectedCount: allocation.MatchedExpectedCount,
 		MatchedGroupCount:    groupCount,
+		CandidateCount:       candidateCount,
 		ExceptionCount:       exceptionCount,
 	}
 	if run.ExpectedTotalMinor > 0 {

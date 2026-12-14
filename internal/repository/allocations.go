@@ -42,6 +42,7 @@ type CreateAllocationWithConstraintsParams struct {
 	ActorType             domain.ActorType
 	ActorID               *uuid.UUID
 	Status                domain.AllocationStatus
+	CandidateID           *uuid.UUID
 	Approval              *CreateAllocationApprovalParams
 	Audit                 AuditInfo
 }
@@ -52,6 +53,7 @@ type CreateAllocationResult struct {
 	Transaction     domain.ProviderTransaction
 	Exception       *domain.ExceptionCase
 	Approval        *domain.Approval
+	Candidate       *domain.CandidateMatch
 }
 
 func (r *Repository) CreateAllocationWithConstraints(ctx context.Context, params CreateAllocationWithConstraintsParams) (CreateAllocationResult, error) {
@@ -87,6 +89,24 @@ func (r *Repository) CreateAllocationWithConstraints(ctx context.Context, params
 			return mapError(err)
 		}
 		transaction := providerTransactionFromRow(transactionRow)
+
+		if params.CandidateID != nil {
+			candidateRow, err := queries.LockCandidate(ctx, sqlcgen.LockCandidateParams{
+				ID:             *params.CandidateID,
+				OrganizationID: params.Tenant.OrganizationID(),
+			})
+			if err != nil {
+				return mapError(err)
+			}
+			candidate := candidateFromRow(candidateRow)
+			if candidate.Status != domain.CandidateStatusOpen ||
+				candidate.LeftEntityType != domain.CandidateEntityExpectedPayment ||
+				candidate.LeftEntityID != expected.ID ||
+				candidate.RightEntityType != domain.CandidateEntityProviderTransaction ||
+				candidate.RightEntityID != transaction.ID {
+				return ErrCandidateNotOpen
+			}
+		}
 
 		expectedTotal, err := queries.SumAllocationsForExpectedPayment(ctx, sqlcgen.SumAllocationsForExpectedPaymentParams{
 			OrganizationID:    params.Tenant.OrganizationID(),
@@ -238,6 +258,34 @@ func (r *Repository) CreateAllocationWithConstraints(ctx context.Context, params
 			After:      after,
 		}); err != nil {
 			return err
+		}
+
+		if params.CandidateID != nil {
+			candidateRow, err := queries.UpdateCandidateStatus(ctx, sqlcgen.UpdateCandidateStatusParams{
+				ID:                 *params.CandidateID,
+				OrganizationID:     params.Tenant.OrganizationID(),
+				Status:             string(domain.CandidateStatusAccepted),
+				ResultAllocationID: nullableUUID(&allocation.ID),
+			})
+			if err != nil {
+				return mapError(err)
+			}
+			candidate := candidateFromRow(candidateRow)
+			result.Candidate = &candidate
+			afterCandidate, err := json.Marshal(candidateAuditPayload(candidate))
+			if err != nil {
+				return fmt.Errorf("marshal candidate audit: %w", err)
+			}
+			if err := r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+				Tenant:     params.Tenant,
+				Audit:      params.Audit,
+				Action:     auditActionCandidateAccept,
+				EntityType: auditEntityCandidate,
+				EntityID:   candidate.ID,
+				After:      afterCandidate,
+			}); err != nil {
+				return err
+			}
 		}
 
 		result.Allocation = allocation

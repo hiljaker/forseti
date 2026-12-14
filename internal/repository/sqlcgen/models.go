@@ -130,6 +130,25 @@ type BankStatementEntry struct {
 	Status          string
 }
 
+type CandidateMatch struct {
+	ID                 uuid.UUID
+	OrganizationID     uuid.UUID
+	RunID              uuid.UUID
+	Layer              string
+	LeftEntityType     string
+	LeftEntityID       uuid.UUID
+	RightEntityType    string
+	RightEntityID      uuid.UUID
+	Score              pgtype.Numeric
+	Evidence           []byte
+	RuleID             pgtype.UUID
+	RuleVersion        pgtype.Int4
+	ResultMatchGroupID pgtype.UUID
+	ResultAllocationID pgtype.UUID
+	Status             string
+	CreatedAt          pgtype.Timestamptz
+}
+
 type ExceptionCase struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID

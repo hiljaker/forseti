@@ -28,6 +28,7 @@ const (
 	auditEntityReconciliationRun = "reconciliation_run"
 	auditEntityMatchGroup        = "match_group"
 	auditEntityApproval          = "approval"
+	auditEntityCandidate         = "candidate_match"
 
 	auditActionOrganizationCreate        = "organization.create"
 	auditActionOrganizationUpdate        = "organization.update"
@@ -57,6 +58,8 @@ const (
 	auditActionAllocationReject          = "allocation.reject"
 	auditActionApprovalCreate            = "approval.create"
 	auditActionApprovalDecide            = "approval.decide"
+	auditActionCandidateAccept           = "candidate.accept"
+	auditActionCandidateReject           = "candidate.reject"
 )
 
 // AuditInfo adalah aktor yang menulis audit event.

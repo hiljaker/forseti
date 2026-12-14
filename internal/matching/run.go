@@ -35,6 +35,8 @@ type RunStore interface {
 	ListExpectedPaymentsForMatching(ctx context.Context, tenant repository.Tenant, providerAccountID uuid.UUID, from, to time.Time) ([]repository.MatchingExpectedPayment, error)
 	ListProviderTransactionsForMatching(ctx context.Context, tenant repository.Tenant, providerAccountID uuid.UUID, from, to time.Time) ([]repository.MatchingTransaction, error)
 	CreateMatchGroupWithAllocations(ctx context.Context, params repository.CreateMatchGroupWithAllocationsParams) (repository.CreateMatchGroupResult, error)
+	CreateCandidate(ctx context.Context, params repository.CreateCandidateParams) (domain.CandidateMatch, error)
+	ExpireOpenCandidateByPair(ctx context.Context, tenant repository.Tenant, expectedPaymentID, providerTransactionID uuid.UUID) error
 	GetRunSummary(ctx context.Context, tenant repository.Tenant, runID uuid.UUID) (domain.RunSummary, error)
 }
 
@@ -226,6 +228,15 @@ func (s *RunService) executeRun(ctx context.Context, tenant repository.Tenant, r
 		return err
 	}
 
+	expectedRemaining := make(map[uuid.UUID]int64, len(expectedInputs))
+	for _, input := range expectedInputs {
+		expectedRemaining[input.ID] = input.RemainingMinor()
+	}
+	transactionRemaining := make(map[uuid.UUID]int64, len(transactionInputs))
+	for _, input := range transactionInputs {
+		transactionRemaining[input.ID] = input.RemainingMinor()
+	}
+
 	exceptionCount := 0
 	for _, plan := range plans {
 		allocations := make([]repository.MatchAllocation, 0, len(plan.Allocations))
@@ -252,6 +263,35 @@ func (s *RunService) executeRun(ctx context.Context, tenant repository.Tenant, r
 		}
 		if err != nil {
 			return fmt.Errorf("create match group: %w", err)
+		}
+		for _, allocation := range plan.Allocations {
+			expectedRemaining[plan.ExpectedPaymentID] -= allocation.AmountMinor
+			transactionRemaining[allocation.ProviderTransactionID] -= allocation.AmountMinor
+			if err := s.store.ExpireOpenCandidateByPair(ctx, tenant, plan.ExpectedPaymentID, allocation.ProviderTransactionID); err != nil {
+				return fmt.Errorf("expire candidate: %w", err)
+			}
+		}
+	}
+
+	candidatePlans, err := PlanCandidates(rules, expectedInputs, transactionInputs, expectedRemaining, transactionRemaining)
+	if err != nil {
+		return err
+	}
+	for _, candidate := range candidatePlans {
+		if _, err := s.store.CreateCandidate(ctx, repository.CreateCandidateParams{
+			Tenant:          tenant,
+			RunID:           run.ID,
+			Layer:           domain.RuleLayerPayment,
+			LeftEntityType:  domain.CandidateEntityExpectedPayment,
+			LeftEntityID:    candidate.ExpectedPaymentID,
+			RightEntityType: domain.CandidateEntityProviderTransaction,
+			RightEntityID:   candidate.ProviderTransactionID,
+			Score:           candidate.Score,
+			Evidence:        candidate.Evidence,
+			RuleID:          &candidate.RuleID,
+			RuleVersion:     &candidate.RuleVersion,
+		}); err != nil {
+			return fmt.Errorf("create candidate: %w", err)
 		}
 	}
 

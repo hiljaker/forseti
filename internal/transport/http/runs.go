@@ -56,6 +56,7 @@ type runSummaryResponse struct {
 	AllocationCount      int       `json:"allocation_count"`
 	MatchedExpectedCount int       `json:"matched_expected_count"`
 	MatchedGroupCount    int       `json:"matched_group_count"`
+	CandidateCount       int       `json:"candidate_count"`
 	ExceptionCount       int       `json:"exception_count"`
 	MatchRate            float64   `json:"match_rate"`
 }
@@ -191,6 +192,7 @@ func handleRunSummary(service RunService, logger *slog.Logger) gin.HandlerFunc {
 			AllocationCount:      summary.AllocationCount,
 			MatchedExpectedCount: summary.MatchedExpectedCount,
 			MatchedGroupCount:    summary.MatchedGroupCount,
+			CandidateCount:       summary.CandidateCount,
 			ExceptionCount:       summary.ExceptionCount,
 			MatchRate:            summary.MatchRate,
 		})

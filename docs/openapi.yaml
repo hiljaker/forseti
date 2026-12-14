@@ -32,6 +32,8 @@ tags:
     description: Trigger dan pembacaan matching run per provider account.
   - name: Manual match
     description: Manual match dan approval supervisor.
+  - name: Candidates
+    description: Candidate matching untuk review manual.
 security:
   - sessionCookie: []
   - bearerAuth: []
@@ -1271,6 +1273,117 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /v1/candidates:
+    get:
+      tags: [Candidates]
+      operationId: listCandidates
+      summary: Daftar candidate matching
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, accepted, rejected, expired]
+        - name: run_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: expected_payment_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Daftar candidate
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CandidateList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/candidates/{id}:
+    get:
+      tags: [Candidates]
+      operationId: getCandidate
+      summary: Detail candidate
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      responses:
+        "200":
+          description: Candidate
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CandidateMatch"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/candidates/{id}/accept:
+    post:
+      tags: [Candidates]
+      operationId: acceptCandidate
+      summary: Accept candidate menjadi manual match
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      responses:
+        "201":
+          description: Allocation aktif
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManualMatchResult"
+        "202":
+          description: Allocation pending approval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManualMatchResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/candidates/{id}/reject:
+    post:
+      tags: [Candidates]
+      operationId: rejectCandidate
+      summary: Reject candidate
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      responses:
+        "200":
+          description: Candidate rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CandidateMatch"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
 components:
   securitySchemes:
     sessionCookie:
@@ -2286,7 +2399,7 @@ components:
           nullable: true
     ReconciliationRunSummary:
       type: object
-      required: [run_id, expected_total_minor, allocated_minor, allocation_count, matched_expected_count, matched_group_count, exception_count, match_rate]
+      required: [run_id, expected_total_minor, allocated_minor, allocation_count, matched_expected_count, matched_group_count, candidate_count, exception_count, match_rate]
       properties:
         run_id:
           type: string
@@ -2302,6 +2415,8 @@ components:
         matched_expected_count:
           type: integer
         matched_group_count:
+          type: integer
+        candidate_count:
           type: integer
         exception_count:
           type: integer
@@ -2410,3 +2525,68 @@ components:
             status:
               type: string
               enum: [active, rejected]
+
+    CandidateMatch:
+      type: object
+      required: [id, run_id, layer, left_entity_type, left_entity_id, right_entity_type, right_entity_id, score, evidence, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        run_id:
+          type: string
+          format: uuid
+        layer:
+          type: string
+          enum: [payment, settlement, bank]
+        left_entity_type:
+          type: string
+          enum: [expected_payment, provider_transaction, payout, bank_entry]
+        left_entity_id:
+          type: string
+          format: uuid
+        right_entity_type:
+          type: string
+          enum: [expected_payment, provider_transaction, payout, bank_entry]
+        right_entity_id:
+          type: string
+          format: uuid
+        score:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+        evidence:
+          type: object
+        rule_id:
+          type: string
+          format: uuid
+          nullable: true
+        rule_version:
+          type: integer
+          nullable: true
+        result_match_group_id:
+          type: string
+          format: uuid
+          nullable: true
+        result_allocation_id:
+          type: string
+          format: uuid
+          nullable: true
+        status:
+          type: string
+          enum: [open, accepted, rejected, expired]
+        created_at:
+          type: string
+          format: date-time
+    CandidateList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/CandidateMatch"
+        next_cursor:
+          type: string
+          nullable: true

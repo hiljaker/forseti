@@ -75,6 +75,7 @@ type RunSummary struct {
 	AllocationCount      int
 	MatchedExpectedCount int
 	MatchedGroupCount    int
+	CandidateCount       int
 	ExceptionCount       int
 	MatchRate            float64
 }
