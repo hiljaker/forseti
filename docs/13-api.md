@@ -318,8 +318,10 @@ Contoh create:
 ```json
 POST /v1/reconciliation-runs
 {
-  "period_id": "per_01H...",
-  "layer": "all"
+  "provider_account_id": "pa_01H...",
+  "layer": "payment",
+  "from": "2026-12-01",
+  "to": "2026-12-07"
 }
 ```
 
@@ -331,6 +333,13 @@ Response `202`:
   "status": "queued"
 }
 ```
+
+Sampai Domain D tersedia, `period_id` opsional dan matching run dibatasi oleh
+`provider_account_id` + rentang tanggal. `period_id`, `run_number`, input
+snapshot, dan rerun diselesaikan di T11.5. Run tanpa rule payment aktif
+ditolak `422 UNPROCESSABLE`. `GET /v1/reconciliation-runs/{id}/summary`
+mengembalikan total expected, allocated, jumlah allocation/group, exception,
+dan match rate.
 
 ### 4.8 Manual match
 

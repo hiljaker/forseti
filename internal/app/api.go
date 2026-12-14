@@ -25,6 +25,7 @@ type APIDependencies struct {
 	ExpectedPayments    transport.ExpectedPaymentService
 	Accounts            transport.AccountService
 	Organizations       transport.OrganizationService
+	Runs                transport.RunService
 	SessionCookieSecure bool
 }
 
@@ -48,6 +49,7 @@ func NewAPI(addr string, deps APIDependencies) *http.Server {
 			ExpectedPayments:    deps.ExpectedPayments,
 			Accounts:            deps.Accounts,
 			Organizations:       deps.Organizations,
+			Runs:                deps.Runs,
 			SessionCookieSecure: deps.SessionCookieSecure,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,

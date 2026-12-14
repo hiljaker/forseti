@@ -39,6 +39,10 @@ type WorkerProviderSyncProcessor interface {
 	Process(ctx context.Context, tenant repository.Tenant, providerAccountID uuid.UUID) error
 }
 
+type WorkerMatchingRunProcessor interface {
+	ProcessRun(ctx context.Context, tenant repository.Tenant, runID uuid.UUID) error
+}
+
 type WorkerConsumer interface {
 	Consume(ctx context.Context, handler func(routingKey string, body []byte) error) error
 }
@@ -51,6 +55,7 @@ type WorkerDependencies struct {
 	Processor      WorkerProcessor
 	EventProcessor WorkerEventProcessor
 	ProviderSync   WorkerProviderSyncProcessor
+	MatchingRun    WorkerMatchingRunProcessor
 	Metrics        *observability.WorkerMetrics
 	MetricsAddr    string
 	PollInterval   time.Duration
@@ -62,8 +67,8 @@ func RunWorker(ctx context.Context, deps WorkerDependencies) error {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	if deps.Consumer == nil || deps.Processor == nil || deps.EventProcessor == nil || deps.ProviderSync == nil {
-		return errors.New("worker: consumer, import processor, event processor, and provider sync processor are required")
+	if deps.Consumer == nil || deps.Processor == nil || deps.EventProcessor == nil || deps.ProviderSync == nil || deps.MatchingRun == nil {
+		return errors.New("worker: consumer, import processor, event processor, provider sync processor, and matching run processor are required")
 	}
 	if deps.Metrics != nil {
 		deps.Metrics.SetUp(true)
@@ -81,6 +86,8 @@ func RunWorker(ctx context.Context, deps WorkerDependencies) error {
 			return handleWebhookMessage(ctx, logger, deps.Metrics, deps.EventProcessor, body)
 		case queue.RouteProviderSyncRequested:
 			return handleProviderSyncMessage(ctx, logger, deps.Metrics, deps.ProviderSync, body)
+		case queue.RouteMatchingRunRequested:
+			return handleMatchingRunMessage(ctx, logger, deps.Metrics, deps.MatchingRun, body)
 		default:
 			logger.Error("unknown worker routing key", "routing_key", routingKey)
 			return nil
@@ -199,6 +206,33 @@ func handleProviderSyncMessage(ctx context.Context, logger *slog.Logger, metrics
 	if err := processor.Process(ctx, tenant, payload.ProviderAccountID); err != nil {
 		metrics.IncQueueError()
 		logger.Error("process provider sync failed", "provider_account_id", payload.ProviderAccountID, "error", err)
+		return err
+	}
+	return nil
+}
+
+func handleMatchingRunMessage(ctx context.Context, logger *slog.Logger, metrics *observability.WorkerMetrics, processor WorkerMatchingRunProcessor, body []byte) error {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	var payload struct {
+		RunID          uuid.UUID `json:"run_id"`
+		OrganizationID uuid.UUID `json:"organization_id"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		metrics.IncQueueError()
+		logger.Error("invalid matching run message", "error", err)
+		return nil
+	}
+	tenant, err := repository.NewTenant(payload.OrganizationID)
+	if err != nil {
+		metrics.IncQueueError()
+		logger.Error("invalid matching run tenant", "error", err)
+		return nil
+	}
+	if err := processor.ProcessRun(ctx, tenant, payload.RunID); err != nil {
+		metrics.IncQueueError()
+		logger.Error("process matching run failed", "run_id", payload.RunID, "error", err)
 		return err
 	}
 	return nil

@@ -126,6 +126,7 @@ Dokumen ini mencatat keputusan domain dan teknis yang sudah diambil, alasannya, 
 | D-118 | Webhook          | HMAC-SHA256 per provider code + timestamp; payload di `provider_events.payload`; accept async lewat outbox           | Mencegah spoof/replay tanpa menyimpan secret di DB; payload kecil dan immutable   | Tanpa signature; secret per account di DB; sync di handler | Accepted | Tinggi        |
 | D-119 | Matching         | FST-49 hanya evaluator murni + helper `RuleSetHash`; `run_rule_versions` ditunda ke Sprint 6                           | Run table belum ada; evaluator bisa diuji tanpa DB                                | Membuat run table sekarang; evaluasi semua rule | Accepted | Sedang-tinggi |
 | D-120 | Identity         | Retry/modification lewat service source-agnostic; webhook caller pertama; modification dari report CSV ditunda         | Menghindari endpoint dan kontrak report baru tanpa konsumen                       | Endpoint HTTP sekarang; modification sebagai edit transaksi | Accepted | Sedang        |
+| D-121 | Matching         | Sprint 6 membuat reconciliation run minimal per provider account + rentang tanggal; period/snapshot/rerun ditunda ke T11.5 | Group/allocation butuh run_id dan rule version tanpa menyeret scope period       | Event-driven incremental tanpa run; run penuh sekarang | Accepted | Sedang-tinggi |
 
 ## ADR
 

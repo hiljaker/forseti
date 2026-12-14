@@ -28,6 +28,7 @@ type RouterConfig struct {
 	ExpectedPayments    ExpectedPaymentService
 	Accounts            AccountService
 	Organizations       OrganizationService
+	Runs                RunService
 	SessionCookieSecure bool
 	loginRateLimiter    *rateLimiter
 }
@@ -117,6 +118,13 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 
 		if cfg.ExpectedPayments != nil {
 			protect(protected, http.MethodPost, "/expected-payments", authz.PermissionFinancialWrite, handleCreateExpectedPayment(cfg.ExpectedPayments, logger), logger)
+		}
+
+		if cfg.Runs != nil {
+			protect(protected, http.MethodPost, "/reconciliation-runs", authz.PermissionFinancialWrite, handleCreateRun(cfg.Runs, logger), logger)
+			protect(protected, http.MethodGet, "/reconciliation-runs", authz.PermissionFinancialRead, handleListRuns(cfg.Runs, logger), logger)
+			protect(protected, http.MethodGet, "/reconciliation-runs/:id", authz.PermissionFinancialRead, handleGetRun(cfg.Runs, logger), logger)
+			protect(protected, http.MethodGet, "/reconciliation-runs/:id/summary", authz.PermissionFinancialRead, handleRunSummary(cfg.Runs, logger), logger)
 		}
 
 		if cfg.Imports != nil {

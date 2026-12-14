@@ -225,6 +225,17 @@ type ImportRowError struct {
 	RowHash        string
 }
 
+type MatchGroup struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	RunID          uuid.UUID
+	Layer          string
+	Status         string
+	RuleVersion    int
+	Evidence       []byte
+	CreatedAt      pgtype.Timestamptz
+}
+
 type MatchingRule struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
@@ -354,6 +365,26 @@ type RawSource struct {
 	ReceivedAt     pgtype.Timestamptz
 }
 
+type ReconciliationRun struct {
+	ID                 uuid.UUID
+	OrganizationID     uuid.UUID
+	ProviderAccountID  uuid.UUID
+	PeriodID           pgtype.UUID
+	Layer              string
+	RangeFrom          pgtype.Date
+	RangeTo            pgtype.Date
+	Status             string
+	RuleSetHash        string
+	ExpectedTotalMinor int64
+	MatchRate          pgtype.Numeric
+	ExceptionCount     int
+	ErrorMessage       pgtype.Text
+	StartedAt          pgtype.Timestamptz
+	FinishedAt         pgtype.Timestamptz
+	TriggeredBy        pgtype.UUID
+	CreatedAt          pgtype.Timestamptz
+}
+
 type ReservePolicy struct {
 	ID                   uuid.UUID
 	OrganizationID       uuid.UUID
@@ -374,6 +405,15 @@ type ReservePolicy struct {
 type Role struct {
 	ID   uuid.UUID
 	Name string
+}
+
+type RunRuleVersion struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	RunID          uuid.UUID
+	RuleID         uuid.UUID
+	RuleVersion    int
+	CreatedAt      pgtype.Timestamptz
 }
 
 type Session struct {

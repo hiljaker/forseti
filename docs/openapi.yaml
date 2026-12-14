@@ -28,6 +28,8 @@ tags:
     description: Pembacaan audit event organisasi.
   - name: Webhooks
     description: Penerimaan webhook provider dengan signature.
+  - name: Reconciliation runs
+    description: Trigger dan pembacaan matching run per provider account.
 security:
   - sessionCookie: []
   - bearerAuth: []
@@ -1045,6 +1047,110 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /v1/reconciliation-runs:
+    post:
+      tags: [Reconciliation runs]
+      operationId: createReconciliationRun
+      summary: Trigger matching run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReconciliationRunCreate"
+      responses:
+        "202":
+          description: Run diterima dan masuk queue
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReconciliationRunAccepted"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+    get:
+      tags: [Reconciliation runs]
+      operationId: listReconciliationRuns
+      summary: Daftar matching run
+      parameters:
+        - name: provider_account_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [queued, running, completed, failed]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Daftar run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReconciliationRunList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/reconciliation-runs/{id}:
+    get:
+      tags: [Reconciliation runs]
+      operationId: getReconciliationRun
+      summary: Detail matching run
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      responses:
+        "200":
+          description: Detail run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReconciliationRun"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/reconciliation-runs/{id}/summary:
+    get:
+      tags: [Reconciliation runs]
+      operationId: getReconciliationRunSummary
+      summary: Ringkasan hasil matching run
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      responses:
+        "200":
+          description: Ringkasan run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReconciliationRunSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
 components:
   securitySchemes:
     sessionCookie:
@@ -1968,3 +2074,117 @@ components:
         next_cursor:
           type: string
           nullable: true
+
+    ReconciliationRunCreate:
+      type: object
+      required: [provider_account_id, from, to]
+      properties:
+        provider_account_id:
+          type: string
+          format: uuid
+        period_id:
+          type: string
+          format: uuid
+          nullable: true
+        layer:
+          type: string
+          enum: [payment]
+          default: payment
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+    ReconciliationRunAccepted:
+      type: object
+      required: [run_id, status]
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [queued]
+    ReconciliationRun:
+      type: object
+      required: [id, provider_account_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, exception_count, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider_account_id:
+          type: string
+          format: uuid
+        period_id:
+          type: string
+          format: uuid
+          nullable: true
+        layer:
+          type: string
+          enum: [payment, settlement, bank]
+        range_from:
+          type: string
+          format: date
+        range_to:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [queued, running, completed, failed]
+        rule_set_hash:
+          type: string
+        expected_total_minor:
+          type: integer
+          format: int64
+        exception_count:
+          type: integer
+        error_message:
+          type: string
+          nullable: true
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+    ReconciliationRunList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReconciliationRun"
+        next_cursor:
+          type: string
+          nullable: true
+    ReconciliationRunSummary:
+      type: object
+      required: [run_id, expected_total_minor, allocated_minor, allocation_count, matched_expected_count, matched_group_count, exception_count, match_rate]
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        expected_total_minor:
+          type: integer
+          format: int64
+        allocated_minor:
+          type: integer
+          format: int64
+        allocation_count:
+          type: integer
+        matched_expected_count:
+          type: integer
+        matched_group_count:
+          type: integer
+        exception_count:
+          type: integer
+        match_rate:
+          type: number
+          format: double

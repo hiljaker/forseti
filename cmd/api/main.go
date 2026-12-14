@@ -18,6 +18,7 @@ import (
 	"github.com/hiljaker/forseti/internal/auth"
 	"github.com/hiljaker/forseti/internal/configuration"
 	"github.com/hiljaker/forseti/internal/ingestion"
+	"github.com/hiljaker/forseti/internal/matching"
 	"github.com/hiljaker/forseti/internal/organization"
 	"github.com/hiljaker/forseti/internal/payment"
 	"github.com/hiljaker/forseti/internal/platform/config"
@@ -103,6 +104,7 @@ func run() error {
 
 	repo := repository.New(pool)
 	paymentService := payment.NewService(repo)
+	runService := matching.NewRunService(repo)
 	authService := auth.NewService(repo, cfg.SessionTTL)
 	ingestionService := ingestion.NewService(repo, objectStore, cfg.ImportMaxBytes)
 	eventService := ingestion.NewEventService(repo, paymentService)
@@ -125,6 +127,7 @@ func run() error {
 		ExpectedPayments:    ingestionService,
 		Accounts:            accounts.NewService(repo),
 		Organizations:       organization.NewService(repo),
+		Runs:                runService,
 		SessionCookieSecure: cfg.AppEnv == config.AppEnvProduction,
 	})
 
