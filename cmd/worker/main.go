@@ -19,6 +19,7 @@ import (
 	"github.com/hiljaker/forseti/internal/platform/queue"
 	"github.com/hiljaker/forseti/internal/platform/storage"
 	"github.com/hiljaker/forseti/internal/repository"
+	"github.com/hiljaker/forseti/internal/reserve"
 	"github.com/hiljaker/forseti/internal/settlement"
 )
 
@@ -90,18 +91,20 @@ func run() error {
 	providerSyncProcessor := ingestion.NewProviderSyncProcessor(repo, eventService)
 	matchingRunService := matching.NewRunService(repo)
 	workerMetrics := observability.NewWorkerMetrics()
+	reserveService := reserve.NewService(repo)
 
 	if err := app.RunWorker(ctx, app.WorkerDependencies{
-		Logger:         logger,
-		Outbox:         repo,
-		Publisher:      rabbit,
-		Consumer:       rabbit,
-		Processor:      processor,
-		EventProcessor: app.WorkerEventProcessorFunc(eventService.ProcessAcceptedEventID),
-		ProviderSync:   providerSyncProcessor,
-		MatchingRun:    matchingRunService,
-		Metrics:        workerMetrics,
-		MetricsAddr:    cfg.WorkerMetricsAddr,
+		Logger:          logger,
+		Outbox:          repo,
+		Publisher:       rabbit,
+		Consumer:        rabbit,
+		Processor:       processor,
+		EventProcessor:  app.WorkerEventProcessorFunc(eventService.ProcessAcceptedEventID),
+		ProviderSync:    providerSyncProcessor,
+		MatchingRun:     matchingRunService,
+		ReserveReleaser: reserveService,
+		Metrics:         workerMetrics,
+		MetricsAddr:     cfg.WorkerMetricsAddr,
 	}); err != nil {
 		return fmt.Errorf("worker: %w", err)
 	}

@@ -33,6 +33,19 @@ type SettlementBatchRounding struct {
 	Direction   domain.FinancialDirection
 }
 
+// SettlementReserveHold adalah hold yang dihitung service dari policy yang
+// berlaku pada tanggal batch. Repository membuat financial entry dan movement
+// reserve di transaksi yang sama dengan batch.
+type SettlementReserveHold struct {
+	ReservePolicyID   uuid.UUID
+	PolicyVersion     int
+	Basis             domain.ReserveBasis
+	BasisMinor        int64
+	Rate              domain.Rate
+	AmountMinor       int64
+	ReleaseEligibleAt time.Time
+}
+
 type CreateSettlementBatchParams struct {
 	Tenant            Tenant
 	ProviderAccountID uuid.UUID
@@ -49,6 +62,7 @@ type CreateSettlementBatchParams struct {
 	Lines             []SettlementLineInput
 	Discrepancy       *SettlementBatchDiscrepancy
 	Rounding          *SettlementBatchRounding
+	ReserveHold       *SettlementReserveHold
 	Audit             AuditInfo
 }
 
@@ -57,6 +71,7 @@ type CreateSettlementBatchResult struct {
 	Lines         []domain.SettlementLine
 	Exception     *domain.ExceptionCase
 	RoundingEntry *domain.FinancialEntry
+	ReserveHold   *domain.ReserveMovement
 }
 
 func (r *Repository) CreateSettlementBatch(ctx context.Context, params CreateSettlementBatchParams) (CreateSettlementBatchResult, error) {
@@ -171,6 +186,44 @@ func (r *Repository) CreateSettlementBatch(ctx context.Context, params CreateSet
 				return mapError(err)
 			}
 			lines = append(lines, settlementLineFromRow(lineRow))
+		}
+
+		if params.ReserveHold != nil {
+			if err := acquireReserveLock(ctx, queries, params.Tenant, params.ProviderAccountID, params.Currency); err != nil {
+				return err
+			}
+			evidence, err := json.Marshal(map[string]any{
+				"settlement_batch_id":    batch.ID,
+				"reserve_policy_id":      params.ReserveHold.ReservePolicyID,
+				"reserve_policy_version": params.ReserveHold.PolicyVersion,
+				"basis":                  string(params.ReserveHold.Basis),
+				"basis_minor":            params.ReserveHold.BasisMinor,
+				"rate":                   params.ReserveHold.Rate.String(),
+				"gross_minor":            params.GrossMinor,
+				"net_minor":              params.NetMinor,
+			})
+			if err != nil {
+				return fmt.Errorf("marshal reserve hold evidence: %w", err)
+			}
+			movement, err := r.createReserveMovement(ctx, queries, ReserveMovementParams{
+				Tenant:            params.Tenant,
+				ProviderAccountID: params.ProviderAccountID,
+				ReservePolicyID:   params.ReserveHold.ReservePolicyID,
+				MovementType:      domain.ReserveMovementHold,
+				Direction:         domain.FinancialDirectionOut,
+				AmountMinor:       params.ReserveHold.AmountMinor,
+				Currency:          params.Currency,
+				EffectiveDate:     effectiveDate(params.OccurredAt),
+				ReleaseEligibleAt: &params.ReserveHold.ReleaseEligibleAt,
+				SourceKey:         "reserve:hold:settlement:" + batch.ID.String(),
+				ActorType:         domain.AuditActorSystem,
+				Evidence:          evidence,
+				Audit:             params.Audit,
+			})
+			if err != nil {
+				return err
+			}
+			result.ReserveHold = &movement
 		}
 
 		if params.Discrepancy != nil {

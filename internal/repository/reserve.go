@@ -55,6 +55,19 @@ type ListReserveBalancesParams struct {
 	AsOf              time.Time
 }
 
+type ReleasableReserveHold struct {
+	Movement            domain.ReserveMovement
+	ReleaseFrequency    domain.ReleaseFrequency
+	MinimumBalanceMinor int64
+}
+
+type ReleaseReserveHoldParams struct {
+	Tenant      Tenant
+	MovementID  uuid.UUID
+	ReleaseDate time.Time
+	Audit       AuditInfo
+}
+
 func (r *Repository) GetReservePolicyAtDate(ctx context.Context, tenant Tenant, providerAccountID uuid.UUID, date time.Time) (domain.ReservePolicy, error) {
 	row, err := r.queries.ReservePolicyAtDate(ctx, sqlcgen.ReservePolicyAtDateParams{
 		OrganizationID:    tenant.OrganizationID(),
@@ -195,6 +208,145 @@ func (r *Repository) ListReserveBalances(ctx context.Context, params ListReserve
 		balances = append(balances, balance)
 	}
 	return balances, nil
+}
+
+func (r *Repository) ListReleasableReserveHolds(ctx context.Context, eligibleOn time.Time, limit int) ([]ReleasableReserveHold, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	rows, err := r.queries.ListReleasableReserveHolds(ctx, sqlcgen.ListReleasableReserveHoldsParams{
+		ReleaseEligibleAt: dateFromTime(eligibleOn),
+		Limit:             int32FromInt(limit),
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	holds := make([]ReleasableReserveHold, 0, len(rows))
+	for _, row := range rows {
+		holds = append(holds, ReleasableReserveHold{
+			Movement:            reserveMovementFromRow(reserveMovementRowFromReleasable(row)),
+			ReleaseFrequency:    domain.ReleaseFrequency(row.ReleaseFrequency),
+			MinimumBalanceMinor: row.MinimumBalanceMinor,
+		})
+	}
+	return holds, nil
+}
+
+func (r *Repository) ReleaseReserveHold(ctx context.Context, params ReleaseReserveHoldParams) (domain.ReserveMovement, bool, error) {
+	var result domain.ReserveMovement
+	released := false
+	err := r.withTx(ctx, func(queries *sqlcgen.Queries) error {
+		row, err := queries.GetReserveMovement(ctx, sqlcgen.GetReserveMovementParams{
+			ID:             params.MovementID,
+			OrganizationID: params.Tenant.OrganizationID(),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		hold := reserveMovementFromRow(row)
+		if hold.MovementType != domain.ReserveMovementHold || hold.Status == domain.ReserveMovementStatusReversed {
+			return nil
+		}
+		if err := acquireReserveLock(ctx, queries, params.Tenant, hold.ProviderAccountID, hold.Currency); err != nil {
+			return err
+		}
+		lockedRow, err := queries.LockReserveMovement(ctx, sqlcgen.LockReserveMovementParams{
+			ID:             hold.ID,
+			OrganizationID: params.Tenant.OrganizationID(),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		hold = reserveMovementFromRow(lockedRow)
+		releaseKey := "reserve:release:" + hold.ID.String()
+		existing, err := queries.GetReserveMovementBySourceKey(ctx, sqlcgen.GetReserveMovementBySourceKeyParams{
+			OrganizationID: params.Tenant.OrganizationID(),
+			SourceKey:      releaseKey,
+		})
+		if err == nil {
+			result = reserveMovementFromRow(existing)
+			return nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return mapError(err)
+		}
+
+		used, err := queries.SumReserveMovementUsage(ctx, sqlcgen.SumReserveMovementUsageParams{
+			OrganizationID:   params.Tenant.OrganizationID(),
+			SourceMovementID: nullableUUID(&hold.ID),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		remaining, err := reserveSub(hold.AmountMinor, used)
+		if err != nil {
+			return err
+		}
+		if remaining <= 0 {
+			return nil
+		}
+		balanceRow, err := queries.GetReserveBalance(ctx, sqlcgen.GetReserveBalanceParams{
+			OrganizationID:    params.Tenant.OrganizationID(),
+			ProviderAccountID: hold.ProviderAccountID,
+			Currency:          hold.Currency,
+			EffectiveDate:     dateFromTime(params.ReleaseDate),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		balance, err := reserveBalance(hold.ProviderAccountID, hold.Currency, balanceRow.HoldsMinor, balanceRow.ReleasesMinor, balanceRow.ApplicationsMinor, balanceRow.AdjustmentsMinor)
+		if err != nil {
+			return err
+		}
+		policyRow, err := queries.GetReservePolicy(ctx, sqlcgen.GetReservePolicyParams{
+			ID:             hold.ReservePolicyID,
+			OrganizationID: params.Tenant.OrganizationID(),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		if balance.BalanceMinor-policyRow.MinimumBalanceMinor < remaining {
+			return nil
+		}
+		evidence, err := json.Marshal(map[string]any{
+			"hold_id":               hold.ID,
+			"release_date":          params.ReleaseDate,
+			"remaining_minor":       remaining,
+			"balance_before":        balance.BalanceMinor,
+			"minimum_balance_minor": policyRow.MinimumBalanceMinor,
+		})
+		if err != nil {
+			return fmt.Errorf("marshal reserve release evidence: %w", err)
+		}
+		movement, err := r.createReserveMovement(ctx, queries, ReserveMovementParams{
+			Tenant:            params.Tenant,
+			ProviderAccountID: hold.ProviderAccountID,
+			ReservePolicyID:   hold.ReservePolicyID,
+			MovementType:      domain.ReserveMovementRelease,
+			Direction:         domain.FinancialDirectionIn,
+			AmountMinor:       remaining,
+			Currency:          hold.Currency,
+			EffectiveDate:     params.ReleaseDate,
+			SourceMovementID:  &hold.ID,
+			SourceKey:         releaseKey,
+			ActorType:         domain.AuditActorSystem,
+			Evidence:          evidence,
+			Audit:             params.Audit,
+		})
+		if err != nil {
+			return err
+		}
+		result = movement
+		released = true
+		return nil
+	})
+	if err != nil {
+		return domain.ReserveMovement{}, false, err
+	}
+	return result, released, nil
 }
 
 func (r *Repository) createReserveMovement(ctx context.Context, queries *sqlcgen.Queries, params ReserveMovementParams) (domain.ReserveMovement, error) {
@@ -356,6 +508,31 @@ func acquireReserveLock(ctx context.Context, queries *sqlcgen.Queries, tenant Te
 		return mapError(err)
 	}
 	return nil
+}
+
+func reserveMovementRowFromReleasable(row sqlcgen.ListReleasableReserveHoldsRow) sqlcgen.ReserveMovement {
+	return sqlcgen.ReserveMovement{
+		ID:                     row.ID,
+		OrganizationID:         row.OrganizationID,
+		ProviderAccountID:      row.ProviderAccountID,
+		ReservePolicyID:        row.ReservePolicyID,
+		MovementType:           row.MovementType,
+		Direction:              row.Direction,
+		AmountMinor:            row.AmountMinor,
+		Currency:               row.Currency,
+		EffectiveDate:          row.EffectiveDate,
+		ReleaseEligibleAt:      row.ReleaseEligibleAt,
+		Status:                 row.Status,
+		PayoutID:               row.PayoutID,
+		FinancialEntryID:       row.FinancialEntryID,
+		SourceFinancialEntryID: row.SourceFinancialEntryID,
+		SourceMovementID:       row.SourceMovementID,
+		SourceKey:              row.SourceKey,
+		ActorType:              row.ActorType,
+		ActorID:                row.ActorID,
+		Evidence:               row.Evidence,
+		CreatedAt:              row.CreatedAt,
+	}
 }
 
 func reserveMovementFromRow(row sqlcgen.ReserveMovement) domain.ReserveMovement {

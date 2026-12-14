@@ -19,6 +19,7 @@ type Store interface {
 	GetFinancialEntryBySourceKey(ctx context.Context, tenant repository.Tenant, sourceKey string) (domain.FinancialEntry, error)
 	ListFinancialEntriesByRange(ctx context.Context, tenant repository.Tenant, currency string, from, to time.Time) ([]domain.FinancialEntry, error)
 	GetActiveFeeScheduleAtDate(ctx context.Context, tenant repository.Tenant, providerAccountID uuid.UUID, date time.Time) (domain.FeeSchedule, error)
+	GetReservePolicyAtDate(ctx context.Context, tenant repository.Tenant, providerAccountID uuid.UUID, date time.Time) (domain.ReservePolicy, error)
 	CreateSettlementBatch(ctx context.Context, params repository.CreateSettlementBatchParams) (repository.CreateSettlementBatchResult, error)
 	GetSettlementBatch(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.SettlementBatchDetail, error)
 	ListSettlementBatches(ctx context.Context, params repository.ListSettlementBatchesParams) ([]domain.SettlementBatch, error)

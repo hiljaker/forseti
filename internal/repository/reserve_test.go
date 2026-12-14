@@ -10,6 +10,8 @@ import (
 
 	"github.com/hiljaker/forseti/internal/domain"
 	"github.com/hiljaker/forseti/internal/repository"
+	"github.com/hiljaker/forseti/internal/reserve"
+	"github.com/hiljaker/forseti/internal/settlement"
 )
 
 type reserveFixture struct {
@@ -228,6 +230,155 @@ func TestReserveCrossTenantRejected(t *testing.T) {
 		Audit:     testAuditInfo(),
 	}); !errors.Is(err, repository.ErrInvalidReference) {
 		t.Errorf("CreateReserveMovement(cross-tenant) error = %v, want ErrInvalidReference", err)
+	}
+}
+
+func TestSettlementBatchCreatesReserveHold(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newBatchFixture(t, repo)
+	ctx := context.Background()
+	policy, err := repo.CreateReservePolicy(ctx, repository.CreateReservePolicyParams{
+		Tenant:               fixture.tenant,
+		ProviderAccountID:    fixture.account.ID,
+		Basis:                domain.ReserveBasisGross,
+		Rate:                 domain.Rate("0.0500"),
+		ReleaseDelayDays:     90,
+		ReleaseFrequency:     domain.ReleaseFrequencyMonthly,
+		MinimumBalanceMinor:  0,
+		AllowedNegativeMinor: 0,
+		EffectiveFrom:        fixture.occurredAt,
+		Audit:                testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateReservePolicy() error = %v", err)
+	}
+	payment := batchEntry(t, repo, fixture, domain.FinancialEntryPaymentCredit, domain.FinancialDirectionIn, 1_000_000)
+	fee := batchEntry(t, repo, fixture, domain.FinancialEntryFeeDebit, domain.FinancialDirectionOut, 25_000)
+	tax := batchEntry(t, repo, fixture, domain.FinancialEntryTaxDebit, domain.FinancialDirectionOut, 2_750)
+
+	result, err := fixture.service.CreateBatch(ctx, fixture.tenant, testAuditInfo(), settlement.CreateBatchInput{
+		ProviderAccountID: fixture.account.ID,
+		PeriodStart:       fixture.occurredAt.AddDate(0, 0, -1),
+		PeriodEnd:         fixture.occurredAt,
+		Currency:          "IDR",
+		GrossMinor:        1_000_000,
+		FeeMinor:          25_000,
+		TaxMinor:          2_750,
+		NetMinor:          972_250,
+		OccurredAt:        fixture.occurredAt,
+		Lines: []settlement.BatchLineInput{
+			{FinancialEntryID: payment.ID, AmountMinor: 1_000_000, Type: domain.SettlementLinePaymentCredit, Direction: domain.FinancialDirectionIn},
+			{FinancialEntryID: fee.ID, AmountMinor: 25_000, Type: domain.SettlementLineFeeDebit, Direction: domain.FinancialDirectionOut},
+			{FinancialEntryID: tax.ID, AmountMinor: 2_750, Type: domain.SettlementLineTaxDebit, Direction: domain.FinancialDirectionOut},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateBatch() error = %v", err)
+	}
+	if result.ReserveHold == nil {
+		t.Fatal("ReserveHold = nil, want hold")
+	}
+	if result.ReserveHold.AmountMinor != 50_000 || result.ReserveHold.ReservePolicyID != policy.ID {
+		t.Errorf("ReserveHold = %+v", result.ReserveHold)
+	}
+	if result.ReserveHold.SourceKey != "reserve:hold:settlement:"+result.Batch.ID.String() {
+		t.Errorf("source key = %q", result.ReserveHold.SourceKey)
+	}
+	balance, err := repo.GetReserveBalance(ctx, fixture.tenant, fixture.account.ID, "IDR", fixture.occurredAt)
+	if err != nil {
+		t.Fatalf("GetReserveBalance() error = %v", err)
+	}
+	if balance.BalanceMinor != 50_000 {
+		t.Errorf("balance = %d, want 50000", balance.BalanceMinor)
+	}
+	payout, err := settlement.CalculatePayout(settlement.PayoutInput{NetMinor: result.Batch.NetMinor, HoldsMinor: result.ReserveHold.AmountMinor})
+	if err != nil {
+		t.Fatalf("CalculatePayout() error = %v", err)
+	}
+	if payout != 922_250 {
+		t.Errorf("payout = %d, want 922250", payout)
+	}
+}
+
+func TestReleaseDueReleasesEligibleHoldIdempotently(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newReserveFixture(t, repo)
+	ctx := context.Background()
+	hold := reserveHold(t, fixture, 50_000, "reserve:hold:release:"+uuid.NewString())
+	service := reserve.NewService(repo)
+
+	summary, err := service.ReleaseDue(ctx, time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), 100)
+	if err != nil {
+		t.Fatalf("ReleaseDue() error = %v", err)
+	}
+	if summary.Released != 1 {
+		t.Errorf("summary = %+v, want 1 release", summary)
+	}
+	balance, err := repo.GetReserveBalance(ctx, fixture.tenant, fixture.account.ID, "IDR", time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("GetReserveBalance() error = %v", err)
+	}
+	if balance.BalanceMinor != 0 || balance.ReleasesMinor != 50_000 {
+		t.Errorf("balance = %+v", balance)
+	}
+	movements, err := repo.ListReserveMovements(ctx, repository.ListReserveMovementsParams{
+		Tenant: fixture.tenant,
+		Limit:  10,
+	})
+	if err != nil {
+		t.Fatalf("ListReserveMovements() error = %v", err)
+	}
+	var release domain.ReserveMovement
+	for _, movement := range movements {
+		if movement.MovementType == domain.ReserveMovementRelease {
+			release = movement
+		}
+	}
+	if release.ID == uuid.Nil || release.SourceMovementID == nil || *release.SourceMovementID != hold.ID {
+		t.Errorf("release = %+v, want linked to hold %s", release, hold.ID)
+	}
+	if release.Direction != domain.FinancialDirectionIn || release.FinancialEntryID == uuid.Nil {
+		t.Errorf("release entry = %+v", release)
+	}
+
+	second, err := service.ReleaseDue(ctx, time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), 100)
+	if err != nil {
+		t.Fatalf("ReleaseDue(second) error = %v", err)
+	}
+	if second.Released != 0 {
+		t.Errorf("second summary = %+v, want no release", second)
+	}
+	balance, err = repo.GetReserveBalance(ctx, fixture.tenant, fixture.account.ID, "IDR", time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("GetReserveBalance(second) error = %v", err)
+	}
+	if balance.ReleasesMinor != 50_000 {
+		t.Errorf("releases = %d, want 50000 without duplicate", balance.ReleasesMinor)
+	}
+
+	var bankEntries int
+	if err := testPool.QueryRow(ctx, `SELECT count(*) FROM bank_entries WHERE organization_id = $1`, fixture.tenant.OrganizationID()).Scan(&bankEntries); err != nil {
+		t.Fatalf("count bank entries: %v", err)
+	}
+	if bankEntries != 0 {
+		t.Errorf("bank entries = %d, want 0 (release is not bank inflow)", bankEntries)
+	}
+}
+
+func TestApplyHoldWithoutPolicy(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newReserveFixture(t, repo)
+	service := reserve.NewService(repo)
+	_, err := service.ApplyHold(context.Background(), fixture.tenant, testAuditInfo(), reserve.HoldInput{
+		ProviderAccountID: fixture.account.ID,
+		GrossMinor:        1_000_000,
+		NetMinor:          972_250,
+		Currency:          "IDR",
+		OccurredAt:        time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC),
+		SourceRef:         "payout:" + uuid.NewString(),
+	})
+	if !errors.Is(err, reserve.ErrNoReservePolicy) {
+		t.Errorf("ApplyHold(no policy) error = %v, want ErrNoReservePolicy", err)
 	}
 }
 

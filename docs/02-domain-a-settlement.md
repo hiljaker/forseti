@@ -262,6 +262,19 @@ reserve_balance = total_holds
 9. Reserve tidak masuk net settlement.
 10. Release reserve tidak dicatat sebagai bank credit terpisah.
 
+Catatan implementasi Sprint 8:
+
+- Hold dibuat otomatis saat settlement batch dibuat, dalam transaksi yang sama,
+  memakai policy yang berlaku pada `occurred_at`.
+- Release berjalan di worker. Tanggal release adalah boundary daily/weekly/monthly
+  pertama pada atau setelah `release_eligible_at`. Release bersifat penuh per
+  hold; jika `minimum_balance_minor` belum mengizinkan, hold dilewati dan dicoba
+  lagi pada scheduler berikutnya.
+- Release tidak membuat bank entry. Ia menambah komponen release pada formula
+  payout dan saldo tersedia.
+- Aplikasi ke chargeback/refund memakai hold secara FIFO. Kelebihan aplikasi
+  dicatat sebagai saldo negatif dan menjadi exception.
+
 ### Kapan reserve dipakai?
 
 - Chargeback/refund yang terjadi setelah payout.
