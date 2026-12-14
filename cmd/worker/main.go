@@ -19,6 +19,7 @@ import (
 	"github.com/hiljaker/forseti/internal/platform/queue"
 	"github.com/hiljaker/forseti/internal/platform/storage"
 	"github.com/hiljaker/forseti/internal/repository"
+	"github.com/hiljaker/forseti/internal/settlement"
 )
 
 const tracingShutdownTimeout = 5 * time.Second
@@ -85,6 +86,7 @@ func run() error {
 	paymentService := payment.NewService(repo)
 	processor := ingestion.NewProcessor(repo, objectStore, 1000000)
 	eventService := ingestion.NewEventService(repo, paymentService)
+	eventService.SetSettlementFeeApplier(settlement.NewService(repo))
 	providerSyncProcessor := ingestion.NewProviderSyncProcessor(repo, eventService)
 	matchingRunService := matching.NewRunService(repo)
 	workerMetrics := observability.NewWorkerMetrics()

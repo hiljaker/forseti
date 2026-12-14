@@ -165,6 +165,8 @@ Unique: `(organization_id, bank_name, account_number_masked)`.
 | vat_rate            | NUMERIC(7,4) | contoh 0.11         |
 | withholding_rate    | NUMERIC(7,4) | contoh 0.00 di base |
 | withholding_basis   | TEXT         | gross/fee           |
+| fee_timing          | TEXT         | at_settlement/at_payout |
+| fee_tolerance_minor | BIGINT       | toleransi fee discrepancy |
 | effective_from      | DATE         |                     |
 | effective_to        | DATE         | nullable            |
 | status              | TEXT         | active/inactive     |
@@ -426,6 +428,8 @@ Catatan implementasi Sprint 6:
 - `allocations.match_group_id` sekarang memiliki FK composite `(organization_id, match_group_id)`.
 - `run_rule_versions` menyimpan rule dan versi yang dipakai run; hash set disimpan di `reconciliation_runs.rule_set_hash`.
 - `financial_entries.source_key` wajib dan unik per organisasi. Allocation aktif otomatis membuat `payment_credit` dengan source key `allocation:<id>:payment_credit`; entry fee/tax/refund/chargeback/adjustment/rounding dicatat oleh service. `effective_date` memakai GMT+7.
+- `tax_debit` untuk VAT dan PPh dibedakan lewat `provenance.kind` (`vat_on_fee`/`withholding_tax`). Keduanya entry terpisah dengan source key deterministik.
+- `settlement_lines.direction` ditambahkan agar adjustment dan rounding dapat direkonsiliasi bertanda. Batch net yang selisih 1 minor dari komponen dicatat sebagai rounding adjustment; selisih lebih besar ditolak.
 - Index unik `modifications (organization_id, id)` ditambahkan agar financial entry bisa mereferensikan modification dengan FK composite.
 - `candidate_matches.run_id` wajib di Sprint 6. Satu pasangan open unik per organisasi. Accept menautkan `result_allocation_id` dan menutup kandidat; reject/expired juga menutup. Kandidat stale tidak bisa di-accept.
 
@@ -486,6 +490,7 @@ Catatan implementasi Sprint 3:
 | financial_entry_id  | UUID   | FK      |
 | amount_minor        | BIGINT |         |
 | type                | TEXT   |         |
+| direction           | TEXT   | in/out; diperlukan untuk adjustment/rounding |
 
 ## 7. Tabel payout dan bank
 
@@ -619,6 +624,13 @@ Catatan import bank: setiap baris statement valid membuat satu `bank_statement_e
 | evidence        | JSONB  |                 |
 
 Unique: `(bank_entry_id, payout_id)`.
+
+Catatan implementasi Sprint 7: `bank_matches.financial_entry_id` menunjuk ke
+`financial_entries` tipe `payout_debit` karena tabel `payouts` baru dibuat di
+T9.1. `payout_id` tetap nullable dan wajib diisi saat payout record tersedia.
+Hanya satu target (`financial_entry_id` atau `payout_id`) yang boleh terisi.
+Unique pair berlaku per target. `reconciliation_runs.bank_account_id` wajib
+untuk layer bank.
 
 ## 8. Tabel exception, period, audit
 

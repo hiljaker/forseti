@@ -18,7 +18,7 @@ SET status = 'completed',
     finished_at = now(),
     exception_count = $3
 WHERE id = $1 AND organization_id = $2 AND status = 'running'
-RETURNING id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at
+RETURNING id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at, bank_account_id
 `
 
 type CompleteReconciliationRunParams struct {
@@ -48,6 +48,7 @@ func (q *Queries) CompleteReconciliationRun(ctx context.Context, arg CompleteRec
 		&i.FinishedAt,
 		&i.TriggeredBy,
 		&i.CreatedAt,
+		&i.BankAccountID,
 	)
 	return i, err
 }
@@ -90,16 +91,17 @@ func (q *Queries) CountRunExceptions(ctx context.Context, arg CountRunExceptions
 
 const createReconciliationRun = `-- name: CreateReconciliationRun :one
 INSERT INTO reconciliation_runs (
-    id, organization_id, provider_account_id, period_id, layer,
+    id, organization_id, provider_account_id, bank_account_id, period_id, layer,
     range_from, range_to, status, rule_set_hash, expected_total_minor, triggered_by
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-RETURNING id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+RETURNING id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at, bank_account_id
 `
 
 type CreateReconciliationRunParams struct {
 	ID                 uuid.UUID
 	OrganizationID     uuid.UUID
 	ProviderAccountID  uuid.UUID
+	BankAccountID      pgtype.UUID
 	PeriodID           pgtype.UUID
 	Layer              string
 	RangeFrom          pgtype.Date
@@ -115,6 +117,7 @@ func (q *Queries) CreateReconciliationRun(ctx context.Context, arg CreateReconci
 		arg.ID,
 		arg.OrganizationID,
 		arg.ProviderAccountID,
+		arg.BankAccountID,
 		arg.PeriodID,
 		arg.Layer,
 		arg.RangeFrom,
@@ -143,6 +146,7 @@ func (q *Queries) CreateReconciliationRun(ctx context.Context, arg CreateReconci
 		&i.FinishedAt,
 		&i.TriggeredBy,
 		&i.CreatedAt,
+		&i.BankAccountID,
 	)
 	return i, err
 }
@@ -178,7 +182,7 @@ SET status = 'failed',
     finished_at = now(),
     error_message = $3
 WHERE id = $1 AND organization_id = $2 AND status IN ('queued', 'running')
-RETURNING id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at
+RETURNING id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at, bank_account_id
 `
 
 type FailReconciliationRunParams struct {
@@ -208,12 +212,13 @@ func (q *Queries) FailReconciliationRun(ctx context.Context, arg FailReconciliat
 		&i.FinishedAt,
 		&i.TriggeredBy,
 		&i.CreatedAt,
+		&i.BankAccountID,
 	)
 	return i, err
 }
 
 const getReconciliationRun = `-- name: GetReconciliationRun :one
-SELECT id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at FROM reconciliation_runs
+SELECT id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at, bank_account_id FROM reconciliation_runs
 WHERE id = $1 AND organization_id = $2
 `
 
@@ -243,6 +248,7 @@ func (q *Queries) GetReconciliationRun(ctx context.Context, arg GetReconciliatio
 		&i.FinishedAt,
 		&i.TriggeredBy,
 		&i.CreatedAt,
+		&i.BankAccountID,
 	)
 	return i, err
 }
@@ -469,7 +475,7 @@ func (q *Queries) ListProviderTransactionsForMatching(ctx context.Context, arg L
 }
 
 const listReconciliationRuns = `-- name: ListReconciliationRuns :many
-SELECT id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at FROM reconciliation_runs
+SELECT id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at, bank_account_id FROM reconciliation_runs
 WHERE organization_id = $1
   AND ($3::uuid IS NULL OR provider_account_id = $3::uuid)
   AND ($4::text IS NULL OR status = $4::text)
@@ -516,6 +522,7 @@ func (q *Queries) ListReconciliationRuns(ctx context.Context, arg ListReconcilia
 			&i.FinishedAt,
 			&i.TriggeredBy,
 			&i.CreatedAt,
+			&i.BankAccountID,
 		); err != nil {
 			return nil, err
 		}
@@ -579,7 +586,7 @@ const markReconciliationRunRunning = `-- name: MarkReconciliationRunRunning :one
 UPDATE reconciliation_runs
 SET status = 'running', started_at = now(), error_message = NULL
 WHERE id = $1 AND organization_id = $2 AND status = 'queued'
-RETURNING id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at
+RETURNING id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at, bank_account_id
 `
 
 type MarkReconciliationRunRunningParams struct {
@@ -608,6 +615,7 @@ func (q *Queries) MarkReconciliationRunRunning(ctx context.Context, arg MarkReco
 		&i.FinishedAt,
 		&i.TriggeredBy,
 		&i.CreatedAt,
+		&i.BankAccountID,
 	)
 	return i, err
 }

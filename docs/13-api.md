@@ -143,6 +143,8 @@ POST /v1/provider-accounts/pa_01H.../fee-schedules
   "vat_rate": 0.11,
   "withholding_rate": 0,
   "withholding_basis": "gross",
+  "fee_timing": "at_settlement",
+  "fee_tolerance_minor": 100,
   "effective_from": "2026-12-12"
 }
 ```
@@ -159,6 +161,8 @@ Response `201`:
   "vat_rate": 0.1100,
   "withholding_rate": 0.0000,
   "withholding_basis": "gross",
+  "fee_timing": "at_settlement",
+  "fee_tolerance_minor": 100,
   "effective_from": "2026-12-12",
   "effective_to": null,
   "status": "active",
@@ -336,10 +340,11 @@ Response `202`:
 
 Sampai Domain D tersedia, `period_id` opsional dan matching run dibatasi oleh
 `provider_account_id` + rentang tanggal. `period_id`, `run_number`, input
-snapshot, dan rerun diselesaikan di T11.5. Run tanpa rule payment aktif
-ditolak `422 UNPROCESSABLE`. `GET /v1/reconciliation-runs/{id}/summary`
-mengembalikan total expected, allocated, jumlah allocation/group, exception,
-dan match rate.
+snapshot, dan rerun diselesaikan di T11.5. Run tanpa rule aktif ditolak
+`422 UNPROCESSABLE`. Untuk `layer=bank`, `bank_account_id` wajib: matching
+mencocokkan `bank_credit` dengan `financial_entries` tipe `payout_debit`, dan
+`GET /v1/reconciliation-runs/{id}/summary` mengembalikan `bank_match_count`.
+Tabel payout penuh tetap Sprint 9; `bank_matches.payout_id` nullable.
 
 ### 4.8 Manual match
 

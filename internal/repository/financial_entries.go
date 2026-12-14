@@ -39,6 +39,14 @@ func (r *Repository) CreateFinancialEntry(ctx context.Context, params CreateFina
 	return r.createFinancialEntry(ctx, r.queries, id, params, false)
 }
 
+func (r *Repository) CreateFinancialEntryIfAbsent(ctx context.Context, params CreateFinancialEntryParams) (domain.FinancialEntry, error) {
+	id, err := newID()
+	if err != nil {
+		return domain.FinancialEntry{}, err
+	}
+	return r.createFinancialEntry(ctx, r.queries, id, params, true)
+}
+
 func (r *Repository) createFinancialEntry(ctx context.Context, queries *sqlcgen.Queries, id uuid.UUID, params CreateFinancialEntryParams, allowExisting bool) (domain.FinancialEntry, error) {
 	provenance := params.Provenance
 	if len(provenance) == 0 {
@@ -78,6 +86,17 @@ func (r *Repository) createFinancialEntry(ctx context.Context, queries *sqlcgen.
 		}
 		return financialEntryFromRow(existing), nil
 	}
+	if err != nil {
+		return domain.FinancialEntry{}, mapError(err)
+	}
+	return financialEntryFromRow(row), nil
+}
+
+func (r *Repository) GetFinancialEntry(ctx context.Context, tenant Tenant, id uuid.UUID) (domain.FinancialEntry, error) {
+	row, err := r.queries.GetFinancialEntry(ctx, sqlcgen.GetFinancialEntryParams{
+		ID:             id,
+		OrganizationID: tenant.OrganizationID(),
+	})
 	if err != nil {
 		return domain.FinancialEntry{}, mapError(err)
 	}

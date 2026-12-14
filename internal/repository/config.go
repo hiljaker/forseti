@@ -21,6 +21,8 @@ type CreateFeeScheduleParams struct {
 	VATRate           domain.Rate
 	WithholdingRate   domain.Rate
 	WithholdingBasis  domain.WithholdingBasis
+	FeeTiming         domain.FeeTiming
+	FeeToleranceMinor int64
 	EffectiveFrom     time.Time
 	EffectiveTo       *time.Time
 	Audit             AuditInfo
@@ -50,6 +52,10 @@ func (r *Repository) CreateFeeSchedule(ctx context.Context, params CreateFeeSche
 	withholdingRate, err := numericFromRate(params.WithholdingRate)
 	if err != nil {
 		return domain.FeeSchedule{}, err
+	}
+	feeTiming := params.FeeTiming
+	if feeTiming == "" {
+		feeTiming = domain.FeeTimingAtSettlement
 	}
 
 	var schedule domain.FeeSchedule
@@ -87,6 +93,8 @@ func (r *Repository) CreateFeeSchedule(ctx context.Context, params CreateFeeSche
 			VatRate:           vatRate,
 			WithholdingRate:   withholdingRate,
 			WithholdingBasis:  string(params.WithholdingBasis),
+			FeeTiming:         string(feeTiming),
+			FeeToleranceMinor: params.FeeToleranceMinor,
 			EffectiveFrom:     dateFromTime(params.EffectiveFrom),
 			EffectiveTo:       nullableDate(params.EffectiveTo),
 			Status:            string(domain.ConfigStatusActive),
@@ -120,6 +128,18 @@ func (r *Repository) CreateFeeSchedule(ctx context.Context, params CreateFeeSche
 
 func (r *Repository) GetFeeSchedule(ctx context.Context, tenant Tenant, id uuid.UUID) (domain.FeeSchedule, error) {
 	row, err := r.queries.GetFeeSchedule(ctx, sqlcgen.GetFeeScheduleParams{ID: id, OrganizationID: tenant.OrganizationID()})
+	if err != nil {
+		return domain.FeeSchedule{}, mapError(err)
+	}
+	return feeScheduleFromRow(row)
+}
+
+func (r *Repository) GetActiveFeeScheduleAtDate(ctx context.Context, tenant Tenant, providerAccountID uuid.UUID, date time.Time) (domain.FeeSchedule, error) {
+	row, err := r.queries.GetActiveFeeScheduleAtDate(ctx, sqlcgen.GetActiveFeeScheduleAtDateParams{
+		OrganizationID:    tenant.OrganizationID(),
+		ProviderAccountID: providerAccountID,
+		EffectiveDate:     dateFromTime(date),
+	})
 	if err != nil {
 		return domain.FeeSchedule{}, mapError(err)
 	}
@@ -400,6 +420,8 @@ func feeScheduleFromRow(row sqlcgen.FeeSchedule) (domain.FeeSchedule, error) {
 		VATRate:           vatRate,
 		WithholdingRate:   withholdingRate,
 		WithholdingBasis:  domain.WithholdingBasis(row.WithholdingBasis),
+		FeeTiming:         domain.FeeTiming(row.FeeTiming),
+		FeeToleranceMinor: row.FeeToleranceMinor,
 		EffectiveFrom:     row.EffectiveFrom.Time.UTC(),
 		Status:            domain.ConfigStatus(row.Status),
 		CreatedAt:         row.CreatedAt.Time.UTC(),
@@ -481,6 +503,8 @@ type feeScheduleAudit struct {
 	VATRate           string    `json:"vat_rate"`
 	WithholdingRate   string    `json:"withholding_rate"`
 	WithholdingBasis  string    `json:"withholding_basis"`
+	FeeTiming         string    `json:"fee_timing"`
+	FeeToleranceMinor int64     `json:"fee_tolerance_minor"`
 	EffectiveFrom     string    `json:"effective_from"`
 	EffectiveTo       *string   `json:"effective_to,omitempty"`
 	Status            string    `json:"status"`
@@ -496,6 +520,8 @@ func feeScheduleAuditPayload(schedule domain.FeeSchedule) feeScheduleAudit {
 		VATRate:           schedule.VATRate.String(),
 		WithholdingRate:   schedule.WithholdingRate.String(),
 		WithholdingBasis:  string(schedule.WithholdingBasis),
+		FeeTiming:         string(schedule.FeeTiming),
+		FeeToleranceMinor: schedule.FeeToleranceMinor,
 		EffectiveFrom:     schedule.EffectiveFrom.Format("2006-01-02"),
 		Status:            string(schedule.Status),
 	}

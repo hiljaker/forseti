@@ -24,6 +24,7 @@ const (
 
 type RunStore interface {
 	GetProviderAccount(ctx context.Context, tenant repository.Tenant, accountID uuid.UUID) (domain.ProviderAccount, error)
+	GetBankAccount(ctx context.Context, tenant repository.Tenant, accountID uuid.UUID) (domain.BankAccount, error)
 	ListActiveMatchingRules(ctx context.Context, params repository.ListMatchingRulesParams) ([]domain.MatchingRule, error)
 	CreateReconciliationRun(ctx context.Context, params repository.CreateReconciliationRunParams) (domain.ReconciliationRun, error)
 	GetReconciliationRun(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.ReconciliationRun, error)
@@ -37,6 +38,10 @@ type RunStore interface {
 	CreateMatchGroupWithAllocations(ctx context.Context, params repository.CreateMatchGroupWithAllocationsParams) (repository.CreateMatchGroupResult, error)
 	CreateCandidate(ctx context.Context, params repository.CreateCandidateParams) (domain.CandidateMatch, error)
 	ExpireOpenCandidateByPair(ctx context.Context, tenant repository.Tenant, expectedPaymentID, providerTransactionID uuid.UUID) error
+	ListBankCreditsForMatching(ctx context.Context, tenant repository.Tenant, bankAccountID uuid.UUID, from, to time.Time) ([]repository.MatchingBankCredit, error)
+	ListPayoutDebitsForMatching(ctx context.Context, tenant repository.Tenant, providerAccountID uuid.UUID, from, to time.Time) ([]repository.MatchingPayoutEntry, error)
+	CreateBankMatchGroup(ctx context.Context, params repository.CreateBankMatchGroupParams) (repository.CreateBankMatchGroupResult, error)
+	CountBankMatchesForRun(ctx context.Context, tenant repository.Tenant, runID uuid.UUID) (int, error)
 	GetRunSummary(ctx context.Context, tenant repository.Tenant, runID uuid.UUID) (domain.RunSummary, error)
 }
 
@@ -50,6 +55,7 @@ func NewRunService(store RunStore) *RunService {
 
 type CreateRunInput struct {
 	ProviderAccountID uuid.UUID
+	BankAccountID     *uuid.UUID
 	PeriodID          *uuid.UUID
 	Layer             domain.RuleLayer
 	From              time.Time
@@ -65,8 +71,14 @@ func (s *RunService) CreateRun(ctx context.Context, tenant repository.Tenant, au
 	if layer == "" {
 		layer = domain.RuleLayerPayment
 	}
-	if layer != domain.RuleLayerPayment {
-		fields = append(fields, FieldError{Field: "layer", Message: "only payment is supported in this sprint"})
+	if layer != domain.RuleLayerPayment && layer != domain.RuleLayerBank {
+		fields = append(fields, FieldError{Field: "layer", Message: "must be payment or bank"})
+	}
+	if layer == domain.RuleLayerBank && input.BankAccountID == nil {
+		fields = append(fields, FieldError{Field: "bank_account_id", Message: "is required for bank layer"})
+	}
+	if layer == domain.RuleLayerPayment && input.BankAccountID != nil {
+		fields = append(fields, FieldError{Field: "bank_account_id", Message: "is only valid for bank layer"})
 	}
 	from := dateOnly(input.From)
 	to := dateOnly(input.To)
@@ -94,10 +106,19 @@ func (s *RunService) CreateRun(ctx context.Context, tenant repository.Tenant, au
 	if account.Status != domain.ProviderAccountStatusActive {
 		return domain.ReconciliationRun{}, &ValidationError{Fields: []FieldError{{Field: "provider_account_id", Message: "must be active"}}}
 	}
+	if layer == domain.RuleLayerBank {
+		bankAccount, err := s.store.GetBankAccount(ctx, tenant, *input.BankAccountID)
+		if err != nil {
+			return domain.ReconciliationRun{}, err
+		}
+		if bankAccount.Status != domain.BankAccountStatusActive {
+			return domain.ReconciliationRun{}, &ValidationError{Fields: []FieldError{{Field: "bank_account_id", Message: "must be active"}}}
+		}
+	}
 
 	rules, err := s.store.ListActiveMatchingRules(ctx, repository.ListMatchingRulesParams{
 		Tenant: tenant,
-		Layer:  string(domain.RuleLayerPayment),
+		Layer:  string(layer),
 	})
 	if err != nil {
 		return domain.ReconciliationRun{}, err
@@ -117,6 +138,7 @@ func (s *RunService) CreateRun(ctx context.Context, tenant repository.Tenant, au
 	return s.store.CreateReconciliationRun(ctx, repository.CreateReconciliationRunParams{
 		Tenant:            tenant,
 		ProviderAccountID: input.ProviderAccountID,
+		BankAccountID:     input.BankAccountID,
 		PeriodID:          input.PeriodID,
 		Layer:             layer,
 		RangeFrom:         from,
@@ -171,6 +193,17 @@ func (s *RunService) ProcessRun(ctx context.Context, tenant repository.Tenant, r
 }
 
 func (s *RunService) executeRun(ctx context.Context, tenant repository.Tenant, run domain.ReconciliationRun, audit repository.AuditInfo) error {
+	switch run.Layer {
+	case domain.RuleLayerPayment:
+		return s.executePaymentRun(ctx, tenant, run, audit)
+	case domain.RuleLayerBank:
+		return s.executeBankRun(ctx, tenant, run, audit)
+	default:
+		return fmt.Errorf("matching: unsupported run layer %q", run.Layer)
+	}
+}
+
+func (s *RunService) executePaymentRun(ctx context.Context, tenant repository.Tenant, run domain.ReconciliationRun, audit repository.AuditInfo) error {
 	rules, err := s.store.ListRunRules(ctx, tenant, run.ID)
 	if err != nil {
 		return err
@@ -296,6 +329,94 @@ func (s *RunService) executeRun(ctx context.Context, tenant repository.Tenant, r
 	}
 
 	if _, err := s.store.CompleteReconciliationRun(ctx, tenant, run.ID, exceptionCount, audit); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (s *RunService) executeBankRun(ctx context.Context, tenant repository.Tenant, run domain.ReconciliationRun, audit repository.AuditInfo) error {
+	if run.BankAccountID == nil {
+		return fmt.Errorf("matching: bank run requires bank_account_id")
+	}
+	rules, err := s.store.ListRunRules(ctx, tenant, run.ID)
+	if err != nil {
+		return err
+	}
+	if len(rules) == 0 {
+		return ErrNoActiveRules
+	}
+	credits, err := s.store.ListBankCreditsForMatching(ctx, tenant, *run.BankAccountID, run.RangeFrom, run.RangeTo)
+	if err != nil {
+		return err
+	}
+	if len(credits) > maxRunRecords {
+		return ErrRunInputTooLarge
+	}
+	payouts, err := s.store.ListPayoutDebitsForMatching(ctx, tenant, run.ProviderAccountID, run.RangeFrom, run.RangeTo)
+	if err != nil {
+		return err
+	}
+	if len(payouts) > maxRunRecords {
+		return ErrRunInputTooLarge
+	}
+	creditInputs := make([]BankCreditInput, 0, len(credits))
+	for _, credit := range credits {
+		creditInputs = append(creditInputs, BankCreditInput{
+			BankEntryID:      credit.BankEntry.ID,
+			StatementEntryID: credit.BankEntry.StatementEntryID,
+			BankAccountID:    credit.BankEntry.BankAccountID,
+			AmountMinor:      credit.BankEntry.AmountMinor,
+			MatchedMinor:     credit.MatchedMinor,
+			Currency:         credit.BankEntry.Currency,
+			EffectiveDate:    credit.BankEntry.EffectiveDate,
+			Reference:        credit.BankEntry.Reference,
+		})
+	}
+	payoutInputs := make([]PayoutEntryInput, 0, len(payouts))
+	for _, payout := range payouts {
+		payoutInputs = append(payoutInputs, PayoutEntryInput{
+			FinancialEntryID:      payout.FinancialEntry.ID,
+			ProviderTransactionID: payout.FinancialEntry.ProviderTransactionID,
+			ProviderAccountID:     payout.FinancialEntry.ProviderAccountID,
+			AmountMinor:           payout.FinancialEntry.AmountMinor,
+			MatchedMinor:          payout.MatchedMinor,
+			Currency:              payout.FinancialEntry.Currency,
+			EffectiveDate:         payout.FinancialEntry.EffectiveDate,
+			PayoutRef:             payout.PayoutRef,
+		})
+	}
+	plans, err := PlanBankMatches(rules, creditInputs, payoutInputs)
+	if err != nil {
+		return err
+	}
+	for _, plan := range plans {
+		matches := make([]repository.BankMatchAllocationInput, 0, len(plan.Matches))
+		for _, match := range plan.Matches {
+			matches = append(matches, repository.BankMatchAllocationInput{
+				FinancialEntryID: match.FinancialEntryID,
+				AmountMinor:      match.AmountMinor,
+				Evidence:         match.Evidence,
+			})
+		}
+		_, err := s.store.CreateBankMatchGroup(ctx, repository.CreateBankMatchGroupParams{
+			Tenant:            tenant,
+			RunID:             run.ID,
+			ProviderAccountID: run.ProviderAccountID,
+			BankEntryID:       plan.BankEntryID,
+			RuleID:            plan.RuleID,
+			RuleVersion:       plan.RuleVersion,
+			Evidence:          plan.Evidence,
+			Matches:           matches,
+			Audit:             audit,
+		})
+		if errors.Is(err, repository.ErrOverAllocation) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("create bank match group: %w", err)
+		}
+	}
+	if _, err := s.store.CompleteReconciliationRun(ctx, tenant, run.ID, 0, audit); err != nil {
 		return err
 	}
 	return nil

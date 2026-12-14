@@ -88,9 +88,10 @@ func (q *Queries) CreateExpectedWindow(ctx context.Context, arg CreateExpectedWi
 const createFeeSchedule = `-- name: CreateFeeSchedule :one
 INSERT INTO fee_schedules (
     id, organization_id, provider_account_id, version, percentage, fixed_fee_minor,
-    vat_rate, withholding_rate, withholding_basis, effective_from, effective_to, status
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-RETURNING id, organization_id, provider_account_id, version, percentage, fixed_fee_minor, vat_rate, withholding_rate, withholding_basis, effective_from, effective_to, status, created_at
+    vat_rate, withholding_rate, withholding_basis, fee_timing, fee_tolerance_minor,
+    effective_from, effective_to, status
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+RETURNING id, organization_id, provider_account_id, version, percentage, fixed_fee_minor, vat_rate, withholding_rate, withholding_basis, effective_from, effective_to, status, created_at, fee_timing, fee_tolerance_minor
 `
 
 type CreateFeeScheduleParams struct {
@@ -103,6 +104,8 @@ type CreateFeeScheduleParams struct {
 	VatRate           pgtype.Numeric
 	WithholdingRate   pgtype.Numeric
 	WithholdingBasis  string
+	FeeTiming         string
+	FeeToleranceMinor int64
 	EffectiveFrom     pgtype.Date
 	EffectiveTo       pgtype.Date
 	Status            string
@@ -119,6 +122,8 @@ func (q *Queries) CreateFeeSchedule(ctx context.Context, arg CreateFeeSchedulePa
 		arg.VatRate,
 		arg.WithholdingRate,
 		arg.WithholdingBasis,
+		arg.FeeTiming,
+		arg.FeeToleranceMinor,
 		arg.EffectiveFrom,
 		arg.EffectiveTo,
 		arg.Status,
@@ -138,6 +143,8 @@ func (q *Queries) CreateFeeSchedule(ctx context.Context, arg CreateFeeSchedulePa
 		&i.EffectiveTo,
 		&i.Status,
 		&i.CreatedAt,
+		&i.FeeTiming,
+		&i.FeeToleranceMinor,
 	)
 	return i, err
 }
@@ -316,6 +323,46 @@ func (q *Queries) DeactivateActiveReservePolicies(ctx context.Context, arg Deact
 	return err
 }
 
+const getActiveFeeScheduleAtDate = `-- name: GetActiveFeeScheduleAtDate :one
+SELECT id, organization_id, provider_account_id, version, percentage, fixed_fee_minor, vat_rate, withholding_rate, withholding_basis, effective_from, effective_to, status, created_at, fee_timing, fee_tolerance_minor FROM fee_schedules
+WHERE organization_id = $1
+  AND provider_account_id = $2
+  AND status = 'active'
+  AND effective_from <= $3::date
+  AND (effective_to IS NULL OR effective_to >= $3::date)
+ORDER BY version DESC
+LIMIT 1
+`
+
+type GetActiveFeeScheduleAtDateParams struct {
+	OrganizationID    uuid.UUID
+	ProviderAccountID uuid.UUID
+	EffectiveDate     pgtype.Date
+}
+
+func (q *Queries) GetActiveFeeScheduleAtDate(ctx context.Context, arg GetActiveFeeScheduleAtDateParams) (FeeSchedule, error) {
+	row := q.db.QueryRow(ctx, getActiveFeeScheduleAtDate, arg.OrganizationID, arg.ProviderAccountID, arg.EffectiveDate)
+	var i FeeSchedule
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderAccountID,
+		&i.Version,
+		&i.Percentage,
+		&i.FixedFeeMinor,
+		&i.VatRate,
+		&i.WithholdingRate,
+		&i.WithholdingBasis,
+		&i.EffectiveFrom,
+		&i.EffectiveTo,
+		&i.Status,
+		&i.CreatedAt,
+		&i.FeeTiming,
+		&i.FeeToleranceMinor,
+	)
+	return i, err
+}
+
 const getExpectedWindow = `-- name: GetExpectedWindow :one
 SELECT id, organization_id, provider_account_id, payment_method, version, window_days, effective_from, effective_to, status, created_at FROM expected_windows WHERE id = $1 AND organization_id = $2
 `
@@ -344,7 +391,7 @@ func (q *Queries) GetExpectedWindow(ctx context.Context, arg GetExpectedWindowPa
 }
 
 const getFeeSchedule = `-- name: GetFeeSchedule :one
-SELECT id, organization_id, provider_account_id, version, percentage, fixed_fee_minor, vat_rate, withholding_rate, withholding_basis, effective_from, effective_to, status, created_at FROM fee_schedules WHERE id = $1 AND organization_id = $2
+SELECT id, organization_id, provider_account_id, version, percentage, fixed_fee_minor, vat_rate, withholding_rate, withholding_basis, effective_from, effective_to, status, created_at, fee_timing, fee_tolerance_minor FROM fee_schedules WHERE id = $1 AND organization_id = $2
 `
 
 type GetFeeScheduleParams struct {
@@ -369,6 +416,8 @@ func (q *Queries) GetFeeSchedule(ctx context.Context, arg GetFeeScheduleParams) 
 		&i.EffectiveTo,
 		&i.Status,
 		&i.CreatedAt,
+		&i.FeeTiming,
+		&i.FeeToleranceMinor,
 	)
 	return i, err
 }
@@ -523,7 +572,7 @@ func (q *Queries) ListExpectedWindows(ctx context.Context, arg ListExpectedWindo
 }
 
 const listFeeSchedulesByProvider = `-- name: ListFeeSchedulesByProvider :many
-SELECT id, organization_id, provider_account_id, version, percentage, fixed_fee_minor, vat_rate, withholding_rate, withholding_basis, effective_from, effective_to, status, created_at FROM fee_schedules
+SELECT id, organization_id, provider_account_id, version, percentage, fixed_fee_minor, vat_rate, withholding_rate, withholding_basis, effective_from, effective_to, status, created_at, fee_timing, fee_tolerance_minor FROM fee_schedules
 WHERE organization_id = $1 AND provider_account_id = $2
 ORDER BY version DESC
 `
@@ -556,6 +605,8 @@ func (q *Queries) ListFeeSchedulesByProvider(ctx context.Context, arg ListFeeSch
 			&i.EffectiveTo,
 			&i.Status,
 			&i.CreatedAt,
+			&i.FeeTiming,
+			&i.FeeToleranceMinor,
 		); err != nil {
 			return nil, err
 		}
@@ -803,7 +854,7 @@ UPDATE fee_schedules
 SET status = $3,
     effective_to = $4
 WHERE id = $1 AND organization_id = $2
-RETURNING id, organization_id, provider_account_id, version, percentage, fixed_fee_minor, vat_rate, withholding_rate, withholding_basis, effective_from, effective_to, status, created_at
+RETURNING id, organization_id, provider_account_id, version, percentage, fixed_fee_minor, vat_rate, withholding_rate, withholding_basis, effective_from, effective_to, status, created_at, fee_timing, fee_tolerance_minor
 `
 
 type UpdateFeeScheduleMetadataParams struct {
@@ -835,6 +886,8 @@ func (q *Queries) UpdateFeeScheduleMetadata(ctx context.Context, arg UpdateFeeSc
 		&i.EffectiveTo,
 		&i.Status,
 		&i.CreatedAt,
+		&i.FeeTiming,
+		&i.FeeToleranceMinor,
 	)
 	return i, err
 }

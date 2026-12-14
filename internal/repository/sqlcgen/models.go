@@ -95,6 +95,24 @@ type BankEntry struct {
 	CreatedAt        pgtype.Timestamptz
 }
 
+type BankMatch struct {
+	ID               uuid.UUID
+	OrganizationID   uuid.UUID
+	BankEntryID      uuid.UUID
+	FinancialEntryID pgtype.UUID
+	PayoutID         pgtype.UUID
+	AmountMinor      int64
+	RunID            pgtype.UUID
+	MatchGroupID     pgtype.UUID
+	RuleID           pgtype.UUID
+	RuleVersion      pgtype.Int4
+	ActorType        string
+	ActorID          pgtype.UUID
+	Status           string
+	Evidence         []byte
+	CreatedAt        pgtype.Timestamptz
+}
+
 type BankStatement struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
@@ -217,6 +235,8 @@ type FeeSchedule struct {
 	EffectiveTo       pgtype.Date
 	Status            string
 	CreatedAt         pgtype.Timestamptz
+	FeeTiming         string
+	FeeToleranceMinor int64
 }
 
 type FinancialEntry struct {
@@ -437,6 +457,7 @@ type ReconciliationRun struct {
 	FinishedAt         pgtype.Timestamptz
 	TriggeredBy        pgtype.UUID
 	CreatedAt          pgtype.Timestamptz
+	BankAccountID      pgtype.UUID
 }
 
 type ReservePolicy struct {
@@ -478,6 +499,35 @@ type Session struct {
 	CreatedAt      pgtype.Timestamptz
 	ExpiresAt      pgtype.Timestamptz
 	RevokedAt      pgtype.Timestamptz
+}
+
+type SettlementBatch struct {
+	ID                uuid.UUID
+	OrganizationID    uuid.UUID
+	ProviderAccountID uuid.UUID
+	BatchRef          pgtype.Text
+	PeriodStart       pgtype.Date
+	PeriodEnd         pgtype.Date
+	Currency          string
+	GrossMinor        int64
+	FeeMinor          int64
+	TaxMinor          int64
+	NetMinor          int64
+	CarryForwardMinor int64
+	Status            string
+	OccurredAt        pgtype.Timestamptz
+	CreatedAt         pgtype.Timestamptz
+}
+
+type SettlementLine struct {
+	ID                uuid.UUID
+	OrganizationID    uuid.UUID
+	SettlementBatchID uuid.UUID
+	FinancialEntryID  uuid.UUID
+	AmountMinor       int64
+	Type              string
+	Direction         string
+	CreatedAt         pgtype.Timestamptz
 }
 
 type User struct {
