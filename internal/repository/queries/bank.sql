@@ -41,3 +41,7 @@ RETURNING *;
 -- name: GetBankEntryByStatementEntry :one
 SELECT * FROM bank_entries
 WHERE organization_id = $1 AND statement_entry_id = $2;
+
+-- name: GetBankEntry :one
+SELECT * FROM bank_entries
+WHERE id = $1 AND organization_id = $2;

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -160,7 +162,7 @@ func (r *Repository) GetBankStatementEntryByRow(ctx context.Context, tenant Tena
 type CreateBankEntryParams struct {
 	Tenant           Tenant
 	BankAccountID    uuid.UUID
-	StatementEntryID uuid.UUID
+	StatementEntryID *uuid.UUID
 	EntryType        domain.BankEntryType
 	Direction        domain.BankDirection
 	AmountMinor      int64
@@ -191,7 +193,7 @@ func (r *Repository) CreateBankEntryIfAbsent(ctx context.Context, params CreateB
 		ID:               id,
 		OrganizationID:   params.Tenant.OrganizationID(),
 		BankAccountID:    params.BankAccountID,
-		StatementEntryID: nullableUUID(&params.StatementEntryID),
+		StatementEntryID: nullableUUID(params.StatementEntryID),
 		EntryType:        string(params.EntryType),
 		Direction:        string(params.Direction),
 		AmountMinor:      params.AmountMinor,
@@ -205,7 +207,10 @@ func (r *Repository) CreateBankEntryIfAbsent(ctx context.Context, params CreateB
 		Status:           status,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		existing, getErr := r.GetBankEntryByStatementEntry(ctx, params.Tenant, params.StatementEntryID)
+		if params.StatementEntryID == nil {
+			return domain.BankEntry{}, false, fmt.Errorf("%w: manual bank entry already exists", ErrConflict)
+		}
+		existing, getErr := r.GetBankEntryByStatementEntry(ctx, params.Tenant, *params.StatementEntryID)
 		if getErr != nil {
 			return domain.BankEntry{}, false, getErr
 		}
@@ -226,6 +231,21 @@ func (r *Repository) GetBankEntryByStatementEntry(ctx context.Context, tenant Te
 		return domain.BankEntry{}, mapError(err)
 	}
 	return bankEntryFromRow(row), nil
+}
+
+func (r *Repository) GetBankEntry(ctx context.Context, tenant Tenant, id uuid.UUID) (domain.BankEntry, error) {
+	row, err := r.queries.GetBankEntry(ctx, sqlcgen.GetBankEntryParams{
+		ID:             id,
+		OrganizationID: tenant.OrganizationID(),
+	})
+	if err != nil {
+		return domain.BankEntry{}, mapError(err)
+	}
+	return bankEntryFromRow(row), nil
+}
+
+func (r *Repository) GetPayoutCarryForwardBalance(ctx context.Context, tenant Tenant, providerAccountID uuid.UUID, currency string) (int64, error) {
+	return r.payoutCarryForwardBalance(ctx, r.queries, tenant, providerAccountID, strings.ToUpper(strings.TrimSpace(currency)))
 }
 
 func bankStatementFromRow(row sqlcgen.BankStatement) domain.BankStatement {

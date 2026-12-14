@@ -413,6 +413,35 @@ type PayoutAllocation struct {
 	CreatedAt             pgtype.Timestamptz
 }
 
+type PayoutCarryForward struct {
+	ID                uuid.UUID
+	OrganizationID    uuid.UUID
+	ProviderAccountID uuid.UUID
+	Currency          string
+	AmountMinor       int64
+	SourceType        string
+	SourceRef         string
+	Evidence          []byte
+	ActorType         string
+	ActorID           pgtype.UUID
+	CreatedAt         pgtype.Timestamptz
+}
+
+type PayoutReturn struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	PayoutID       uuid.UUID
+	BankEntryID    uuid.UUID
+	AmountMinor    int64
+	Currency       string
+	EffectiveDate  pgtype.Date
+	Status         string
+	Evidence       []byte
+	ActorType      string
+	ActorID        pgtype.UUID
+	CreatedAt      pgtype.Timestamptz
+}
+
 type ProviderAccount struct {
 	ID                 uuid.UUID
 	OrganizationID     uuid.UUID

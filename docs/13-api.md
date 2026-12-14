@@ -518,6 +518,7 @@ List dan revoke tidak pernah mengembalikan `key` atau `key_hash`. Revoke idempot
 | GET    | `/v1/payouts/{id}`            | all                |
 | PATCH  | `/v1/payouts/{id}/status`     | analyst            |
 | POST   | `/v1/payouts/{id}/allocate`   | analyst            |
+| POST   | `/v1/payouts/{id}/return`     | analyst            |
 | GET    | `/v1/settlement-batches`      | all                |
 | GET    | `/v1/settlement-batches/{id}` | all                |
 | GET    | `/v1/bank-statements`         | all                |
@@ -564,6 +565,10 @@ POST /v1/payouts
 Payout Beta memakai bentuk yang sama tanpa `settlement_batch_id` dan wajib membawa `amount_minor`. Formula yang menghasilkan nominal tidak positif ditolak `422`; nilai tersebut dicatat sebagai carry-forward, bukan payout negatif.
 
 Payout Alpha otomatis dialokasikan penuh ke batch-nya. Payout Beta dimulai `unallocated` dan membuka exception `unallocated_payout`. `POST /v1/payouts/{id}/allocate` menerima `target_type` (`provider_transaction` atau `settlement_batch`), `target_id`, `amount_minor`, dan `reason`. Alokasi parsial diperbolehkan selama total alokasi aktif tidak melebihi nominal payout dan nominal target. Saat alokasi penuh, exception suspense ditutup. `GET /v1/payouts/{id}` mengembalikan payout beserta daftar alokasinya.
+
+`POST /v1/payouts/{id}/return` mencatat payout yang dikembalikan bank. Jika `bank_entry_id` tidak dikirim, sistem membuat `bank_return_debit` manual. Payout asal tidak dihapus. Return penuh mengubah status menjadi `returned`, me-reverse bank match aktif, dan membuka kembali statement entry. Return parsial membuka exception `payout_partial_return`. Return menambah carry-forward positif karena provider masih berutang kepada merchant. `Idempotency-Key` wajib.
+
+Carry-forward disimpan sebagai ledger movement signed per provider account dan currency. Payout berikutnya menyerap saldo secara otomatis. Formula yang tidak positif dicatat sebagai carry-forward negatif dan tidak membuat payout atau bank credit negatif.
 
 ```json
 POST /v1/reserve-reconciliations

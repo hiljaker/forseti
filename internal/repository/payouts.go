@@ -20,6 +20,20 @@ import (
 // membuat payout atau bank credit negatif.
 var ErrNegativePayout = errors.New("repository: payout amount is not positive")
 
+// NegativePayoutError membawa saldo carry-forward setelah movement negatif
+// dicatat, sehingga caller dapat menampilkan atau mengaudit nilai terbaru.
+type NegativePayoutError struct {
+	CarryForwardMinor int64
+}
+
+func (e *NegativePayoutError) Error() string {
+	return "repository: payout amount is not positive"
+}
+
+func (e *NegativePayoutError) Unwrap() error {
+	return ErrNegativePayout
+}
+
 type CreatePayoutParams struct {
 	Tenant            Tenant
 	ProviderAccountID uuid.UUID
@@ -27,7 +41,6 @@ type CreatePayoutParams struct {
 	SettlementBatchID *uuid.UUID
 	PayoutRef         string
 	AmountMinor       int64
-	CarryForwardMinor int64
 	Currency          string
 	OccurredAt        time.Time
 	Source            domain.FinancialEntrySource
@@ -72,9 +85,15 @@ type UpdatePayoutStatusParams struct {
 
 func (r *Repository) CreatePayout(ctx context.Context, params CreatePayoutParams) (domain.Payout, error) {
 	var payout domain.Payout
+	var negative error
 	err := r.withTx(ctx, func(queries *sqlcgen.Queries) error {
 		created, err := r.createPayout(ctx, queries, params)
 		if err != nil {
+			var negativeErr *NegativePayoutError
+			if errors.As(err, &negativeErr) {
+				negative = err
+				return nil
+			}
 			return err
 		}
 		payout = created
@@ -82,6 +101,9 @@ func (r *Repository) CreatePayout(ctx context.Context, params CreatePayoutParams
 	})
 	if err != nil {
 		return domain.Payout{}, err
+	}
+	if negative != nil {
+		return domain.Payout{}, negative
 	}
 	return payout, nil
 }
@@ -97,6 +119,7 @@ func (r *Repository) CreatePayoutIdempotent(ctx context.Context, params CreatePa
 	now := time.Now().UTC()
 
 	var result PayoutIdempotentResult
+	var negative error
 	err = r.withTx(ctx, func(queries *sqlcgen.Queries) error {
 		created, err := queries.CreateIdempotencyKey(ctx, sqlcgen.CreateIdempotencyKeyParams{
 			ID:             keyID,
@@ -144,6 +167,11 @@ func (r *Repository) CreatePayoutIdempotent(ctx context.Context, params CreatePa
 
 		payout, err := r.createPayout(ctx, queries, params.CreatePayoutParams)
 		if err != nil {
+			var negativeErr *NegativePayoutError
+			if errors.As(err, &negativeErr) {
+				negative = err
+				return nil
+			}
 			return err
 		}
 
@@ -164,6 +192,9 @@ func (r *Repository) CreatePayoutIdempotent(ctx context.Context, params CreatePa
 	})
 	if err != nil {
 		return PayoutIdempotentResult{}, err
+	}
+	if negative != nil {
+		return PayoutIdempotentResult{}, negative
 	}
 	return result, nil
 }
@@ -251,10 +282,21 @@ func (r *Repository) createPayout(ctx context.Context, queries *sqlcgen.Queries,
 		if err != nil {
 			return domain.Payout{}, err
 		}
-		amount, err = reserveAdd(amount, params.CarryForwardMinor)
-		if err != nil {
-			return domain.Payout{}, err
-		}
+	}
+
+	carrySourceType := domain.PayoutCarryForwardSourceRequest
+	carrySourceRef := payoutRef
+	if params.SettlementBatchID != nil {
+		carrySourceType = domain.PayoutCarryForwardSourceBatch
+		carrySourceRef = params.SettlementBatchID.String()
+	}
+	payoutID, err := newID()
+	if err != nil {
+		return domain.Payout{}, err
+	}
+	amount, appliedCarry, err := r.applyPayoutCarryForward(ctx, queries, params, amount, payoutID, carrySourceType, carrySourceRef)
+	if err != nil {
+		return domain.Payout{}, err
 	}
 	if amount <= 0 {
 		return domain.Payout{}, ErrNegativePayout
@@ -267,15 +309,12 @@ func (r *Repository) createPayout(ctx context.Context, queries *sqlcgen.Queries,
 		"reserve_holds_minor":        holdsMinor,
 		"reserve_releases_minor":     releasesMinor,
 		"reserve_applications_minor": applicationsMinor,
+		"carry_forward_minor":        appliedCarry,
 	})
 	if err != nil {
 		return domain.Payout{}, fmt.Errorf("marshal payout provenance: %w", err)
 	}
 
-	payoutID, err := newID()
-	if err != nil {
-		return domain.Payout{}, err
-	}
 	entryID, err := newID()
 	if err != nil {
 		return domain.Payout{}, err
@@ -307,7 +346,7 @@ func (r *Repository) createPayout(ctx context.Context, queries *sqlcgen.Queries,
 		FinancialEntryID:       entry.ID,
 		PayoutRef:              payoutRef,
 		AmountMinor:            amount,
-		CarryForwardMinor:      params.CarryForwardMinor,
+		CarryForwardMinor:      appliedCarry,
 		Currency:               currency,
 		Status:                 string(domain.PayoutStatusExpected),
 		AllocationStatus:       string(domain.PayoutAllocationUnallocated),

@@ -143,7 +143,7 @@ func TestBankStatementProvenance(t *testing.T) {
 	bankEntry, created, err := repo.CreateBankEntryIfAbsent(ctx, repository.CreateBankEntryParams{
 		Tenant:           tenant,
 		BankAccountID:    bank.ID,
-		StatementEntryID: entry.ID,
+		StatementEntryID: &entry.ID,
 		EntryType:        domain.BankEntryTypeCredit,
 		Direction:        domain.BankDirectionIn,
 		AmountMinor:      972250,

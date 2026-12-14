@@ -365,7 +365,7 @@ func (p *Processor) processBankStatement(ctx context.Context, tenant repository.
 		if _, _, err := p.store.CreateBankEntryIfAbsent(ctx, repository.CreateBankEntryParams{
 			Tenant:           tenant,
 			BankAccountID:    bankAccount.ID,
-			StatementEntryID: entry.ID,
+			StatementEntryID: &entry.ID,
 			EntryType:        entryType,
 			Direction:        row.Direction,
 			AmountMinor:      row.AmountMinor,

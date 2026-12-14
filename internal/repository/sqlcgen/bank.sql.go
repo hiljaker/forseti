@@ -208,6 +208,40 @@ func (q *Queries) CreateBankStatementIfAbsent(ctx context.Context, arg CreateBan
 	return i, err
 }
 
+const getBankEntry = `-- name: GetBankEntry :one
+SELECT id, organization_id, bank_account_id, statement_entry_id, entry_type, direction, amount_minor, currency, effective_date, reference, raw_source_id, import_batch_id, raw_row_id, provenance, status, created_at FROM bank_entries
+WHERE id = $1 AND organization_id = $2
+`
+
+type GetBankEntryParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+}
+
+func (q *Queries) GetBankEntry(ctx context.Context, arg GetBankEntryParams) (BankEntry, error) {
+	row := q.db.QueryRow(ctx, getBankEntry, arg.ID, arg.OrganizationID)
+	var i BankEntry
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.BankAccountID,
+		&i.StatementEntryID,
+		&i.EntryType,
+		&i.Direction,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.EffectiveDate,
+		&i.Reference,
+		&i.RawSourceID,
+		&i.ImportBatchID,
+		&i.RawRowID,
+		&i.Provenance,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getBankEntryByStatementEntry = `-- name: GetBankEntryByStatementEntry :one
 SELECT id, organization_id, bank_account_id, statement_entry_id, entry_type, direction, amount_minor, currency, effective_date, reference, raw_source_id, import_batch_id, raw_row_id, provenance, status, created_at FROM bank_entries
 WHERE organization_id = $1 AND statement_entry_id = $2

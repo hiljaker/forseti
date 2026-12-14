@@ -380,6 +380,12 @@ Hasil: `Exception — Fee discrepancy`.
 - v1 mendukung carry-forward dan reserve draw; bank debit ditunda.
 - Jangan membuat bank credit negatif.
 
+Catatan implementasi Sprint 9: carry-forward disimpan sebagai ledger movement
+signed `payout_carry_forwards`. Payout return menambah saldo positif; negative
+payable menambah saldo negatif. Payout berikutnya menyerap saldo secara atomik.
+Reserve draw otomatis ditunda karena release reserve Sprint 8 penuh per hold dan
+dibatasi `release_eligible_at`.
+
 ## A.13 Bank reconciliation
 
 - Bank statement entry punya tanggal, nominal, arah, referensi, dan saldo (jika ada).

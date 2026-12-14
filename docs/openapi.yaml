@@ -1037,6 +1037,38 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /v1/payouts/{id}/return:
+    post:
+      tags: [Payouts]
+      operationId: returnPayout
+      summary: Catat payout yang dikembalikan bank
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayoutReturnRequest"
+      responses:
+        "201":
+          description: Payout return dicatat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayoutReturnResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /v1/payouts/{id}/status:
     patch:
       tags: [Payouts]
@@ -2325,10 +2357,6 @@ components:
           type: integer
           format: int64
           description: Wajib untuk payout Beta tanpa settlement_batch_id.
-        carry_forward_minor:
-          type: integer
-          format: int64
-          default: 0
         currency:
           type: string
           minLength: 3
@@ -2482,6 +2510,68 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/PayoutAllocation"
+
+    PayoutReturnRequest:
+      type: object
+      required: [amount_minor, effective_date]
+      properties:
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 1
+        bank_entry_id:
+          type: string
+          format: uuid
+          description: Opsional. Jika kosong, bank_return_debit dibuat manual.
+        effective_date:
+          type: string
+          format: date
+        reason:
+          type: string
+          maxLength: 500
+
+    PayoutReturn:
+      type: object
+      required: [id, payout_id, bank_entry_id, amount_minor, currency, effective_date, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        payout_id:
+          type: string
+          format: uuid
+        bank_entry_id:
+          type: string
+          format: uuid
+        amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        effective_date:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [active, reversed]
+        created_at:
+          type: string
+          format: date-time
+
+    PayoutReturnResult:
+      type: object
+      required: [payout, return, carry_forward_minor, reversed_matches]
+      properties:
+        payout:
+          $ref: "#/components/schemas/Payout"
+        return:
+          $ref: "#/components/schemas/PayoutReturn"
+        carry_forward_minor:
+          type: integer
+          format: int64
+          description: Saldo carry-forward signed setelah return dicatat.
+        reversed_matches:
+          type: integer
 
     ReserveReconciliationRequest:
       type: object

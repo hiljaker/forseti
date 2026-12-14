@@ -32,6 +32,9 @@ type fakePayoutService struct {
 	lastStatusID uuid.UUID
 	lastAllocate payout.AllocateInput
 	lastAllocID  uuid.UUID
+	lastReturn   payout.ReturnInput
+	lastReturnID uuid.UUID
+	returnRes    payout.ReturnResult
 }
 
 func (f *fakePayoutService) CreatePayout(_ context.Context, _ repository.Tenant, audit payout.AuditInfo, idempotencyKey string, input payout.CreatePayoutInput) (payout.CreatePayoutResult, error) {
@@ -66,6 +69,14 @@ func (f *fakePayoutService) Allocate(_ context.Context, _ repository.Tenant, aud
 	f.lastAllocID = id
 	f.lastAllocate = input
 	return f.allocateRes, f.err
+}
+
+func (f *fakePayoutService) ReturnPayout(_ context.Context, _ repository.Tenant, audit payout.AuditInfo, id uuid.UUID, idempotencyKey string, input payout.ReturnInput) (payout.ReturnResult, error) {
+	f.lastAudit = audit
+	f.lastReturnID = id
+	f.lastKey = idempotencyKey
+	f.lastReturn = input
+	return f.returnRes, f.err
 }
 
 func TestCreatePayoutEndpoint(t *testing.T) {
@@ -269,5 +280,39 @@ func TestAllocatePayoutEndpoint(t *testing.T) {
 	}
 	if len(body.Allocations) != 1 || body.Allocations[0].AmountMinor != 40_000 {
 		t.Errorf("allocations = %+v", body.Allocations)
+	}
+}
+
+func TestReturnPayoutEndpoint(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	payoutID := uuid.New()
+	body := []byte(`{"payout":{"id":"0190f000-0000-7000-8000-000000000001"},"carry_forward_minor":100000}`)
+	service := &fakePayoutService{returnRes: payout.ReturnResult{Status: 201, Body: body}}
+	router := NewRouter(RouterConfig{
+		Auth:   &fakeAuthService{principal: principalWithRoles(domain.RoleAnalyst)},
+		Payout: service,
+	})
+	request := authenticatedRequest(http.MethodPost, "/v1/payouts/"+payoutID.String()+"/return", `{
+		"amount_minor": 100000,
+		"effective_date": "2026-01-31",
+		"reason": "bank return"
+	}`)
+	request.Header.Set("Idempotency-Key", "return-key-1")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201; body=%s", response.Code, response.Body.String())
+	}
+	if service.lastReturnID != payoutID || service.lastReturn.AmountMinor != 100_000 || service.lastKey != "return-key-1" {
+		t.Errorf("return input = %+v id=%s key=%s", service.lastReturn, service.lastReturnID, service.lastKey)
+	}
+
+	service.err = repository.ErrOverAllocation
+	request = authenticatedRequest(http.MethodPost, "/v1/payouts/"+payoutID.String()+"/return", `{"amount_minor":1000,"effective_date":"2026-01-31"}`)
+	request.Header.Set("Idempotency-Key", "return-key-2")
+	response = httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusConflict {
+		t.Errorf("status = %d, want 409", response.Code)
 	}
 }

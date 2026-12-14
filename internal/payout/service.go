@@ -38,6 +38,7 @@ type Store interface {
 	UpdatePayoutStatus(ctx context.Context, params repository.UpdatePayoutStatusParams) (domain.Payout, error)
 	AllocatePayout(ctx context.Context, params repository.AllocatePayoutParams) (repository.AllocatePayoutResult, error)
 	ListPayoutAllocations(ctx context.Context, tenant repository.Tenant, payoutID uuid.UUID) ([]domain.PayoutAllocation, error)
+	ReturnPayoutIdempotent(ctx context.Context, params repository.ReturnPayoutIdempotentParams) (repository.ReturnPayoutIdempotentResult, error)
 }
 
 type Service struct {
@@ -71,7 +72,6 @@ type CreatePayoutInput struct {
 	SettlementBatchID string
 	PayoutRef         string
 	AmountMinor       *int64
-	CarryForwardMinor int64
 	Currency          string
 	OccurredAt        string
 	Source            string
@@ -105,6 +105,23 @@ type AllocateInput struct {
 	TargetID    string
 	AmountMinor int64
 	Reason      string
+}
+
+type ReturnInput struct {
+	AmountMinor   int64
+	BankEntryID   string
+	EffectiveDate string
+	Reason        string
+}
+
+type ReturnResult struct {
+	Payout            domain.Payout
+	Return            domain.PayoutReturn
+	CarryForwardMinor int64
+	ReversedMatches   int
+	Status            int
+	Body              []byte
+	Replayed          bool
 }
 
 func (s *Service) CreatePayout(ctx context.Context, tenant repository.Tenant, audit AuditInfo, idempotencyKey string, input CreatePayoutInput) (CreatePayoutResult, error) {
@@ -209,7 +226,6 @@ func (s *Service) CreatePayout(ctx context.Context, tenant repository.Tenant, au
 			SettlementBatchID: settlementBatchID,
 			PayoutRef:         payoutRef,
 			AmountMinor:       amount,
-			CarryForwardMinor: input.CarryForwardMinor,
 			Currency:          currency,
 			OccurredAt:        occurredAt.UTC(),
 			Source:            domain.FinancialEntrySource(source),
@@ -306,6 +322,91 @@ func (s *Service) Allocate(ctx context.Context, tenant repository.Tenant, audit 
 		params.SettlementBatchID = &targetID
 	}
 	return s.store.AllocatePayout(ctx, params)
+}
+
+func (s *Service) ReturnPayout(ctx context.Context, tenant repository.Tenant, audit AuditInfo, id uuid.UUID, idempotencyKey string, input ReturnInput) (ReturnResult, error) {
+	fields := make([]FieldError, 0, 5)
+	key := strings.TrimSpace(idempotencyKey)
+	if key == "" {
+		fields = append(fields, FieldError{Field: "Idempotency-Key", Message: "is required"})
+	} else if len(key) > 255 {
+		fields = append(fields, FieldError{Field: "Idempotency-Key", Message: "must be at most 255 characters"})
+	}
+	if input.AmountMinor <= 0 {
+		fields = append(fields, FieldError{Field: "amount_minor", Message: "must be greater than 0"})
+	}
+	var bankEntryID *uuid.UUID
+	if raw := strings.TrimSpace(input.BankEntryID); raw != "" {
+		parsed, err := uuid.Parse(raw)
+		if err != nil {
+			fields = append(fields, FieldError{Field: "bank_entry_id", Message: "must be a valid UUID"})
+		} else {
+			bankEntryID = &parsed
+		}
+	}
+	effectiveDate, err := time.Parse("2006-01-02", strings.TrimSpace(input.EffectiveDate))
+	if err != nil {
+		fields = append(fields, FieldError{Field: "effective_date", Message: "must be a date (YYYY-MM-DD)"})
+	}
+	reason := strings.TrimSpace(input.Reason)
+	if len(reason) > 500 {
+		fields = append(fields, FieldError{Field: "reason", Message: "must be at most 500 characters"})
+	}
+	if len(fields) > 0 {
+		return ReturnResult{}, &ValidationError{Fields: fields}
+	}
+
+	requestHash, err := payoutReturnRequestHash(id, input.AmountMinor, bankEntryID, effectiveDate, reason)
+	if err != nil {
+		return ReturnResult{}, err
+	}
+	evidence, err := json.Marshal(map[string]string{"reason": reason})
+	if err != nil {
+		return ReturnResult{}, fmt.Errorf("marshal payout return evidence: %w", err)
+	}
+	result, err := s.store.ReturnPayoutIdempotent(ctx, repository.ReturnPayoutIdempotentParams{
+		ReturnPayoutParams: repository.ReturnPayoutParams{
+			Tenant:        tenant,
+			PayoutID:      id,
+			AmountMinor:   input.AmountMinor,
+			BankEntryID:   bankEntryID,
+			EffectiveDate: effectiveDate,
+			Reason:        reason,
+			Evidence:      evidence,
+			ActorType:     audit.ActorType,
+			ActorID:       audit.ActorID,
+			Audit: repository.AuditInfo{
+				ActorType: audit.ActorType,
+				ActorID:   audit.ActorID,
+				RequestID: audit.RequestID,
+			},
+		},
+		Key:         key,
+		RequestHash: requestHash,
+		ExpiresAt:   time.Now().UTC().Add(idempotencyTTL),
+		BuildResponse: func(returned repository.ReturnPayoutResult) (int, []byte) {
+			body, err := json.Marshal(returnResponseFrom(returned))
+			if err != nil {
+				return 0, nil
+			}
+			return 201, body
+		},
+	})
+	if errors.Is(err, repository.ErrIdempotencyConflict) {
+		return ReturnResult{}, ErrIdempotencyConflict
+	}
+	if err != nil {
+		return ReturnResult{}, err
+	}
+	return ReturnResult{
+		Payout:            result.Result.Payout,
+		Return:            result.Result.Return,
+		CarryForwardMinor: result.Result.CarryForwardMinor,
+		ReversedMatches:   result.Result.ReversedMatches,
+		Status:            result.Status,
+		Body:              result.Body,
+		Replayed:          result.Replayed,
+	}, nil
 }
 
 func (s *Service) ListPayouts(ctx context.Context, tenant repository.Tenant, input ListPayoutsInput) ([]domain.Payout, error) {
@@ -471,6 +572,64 @@ func DetailFrom(payout domain.Payout, allocations []domain.PayoutAllocation) Det
 	return DetailResponse{Response: ResponseFrom(payout), Allocations: items}
 }
 
+type ReturnRecordResponse struct {
+	ID            uuid.UUID `json:"id"`
+	PayoutID      uuid.UUID `json:"payout_id"`
+	BankEntryID   uuid.UUID `json:"bank_entry_id"`
+	AmountMinor   int64     `json:"amount_minor"`
+	Currency      string    `json:"currency"`
+	EffectiveDate string    `json:"effective_date"`
+	Status        string    `json:"status"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+type ReturnResponse struct {
+	Payout            Response             `json:"payout"`
+	Return            ReturnRecordResponse `json:"return"`
+	CarryForwardMinor int64                `json:"carry_forward_minor"`
+	ReversedMatches   int                  `json:"reversed_matches"`
+}
+
+func returnResponseFrom(result repository.ReturnPayoutResult) ReturnResponse {
+	return ReturnResponse{
+		Payout: ResponseFrom(result.Payout),
+		Return: ReturnRecordResponse{
+			ID:            result.Return.ID,
+			PayoutID:      result.Return.PayoutID,
+			BankEntryID:   result.Return.BankEntryID,
+			AmountMinor:   result.Return.AmountMinor,
+			Currency:      result.Return.Currency,
+			EffectiveDate: result.Return.EffectiveDate.Format("2006-01-02"),
+			Status:        string(result.Return.Status),
+			CreatedAt:     result.Return.CreatedAt,
+		},
+		CarryForwardMinor: result.CarryForwardMinor,
+		ReversedMatches:   result.ReversedMatches,
+	}
+}
+
+func payoutReturnRequestHash(payoutID uuid.UUID, amount int64, bankEntryID *uuid.UUID, effectiveDate time.Time, reason string) (string, error) {
+	payload := struct {
+		PayoutID      uuid.UUID  `json:"payout_id"`
+		AmountMinor   int64      `json:"amount_minor"`
+		BankEntryID   *uuid.UUID `json:"bank_entry_id,omitempty"`
+		EffectiveDate string     `json:"effective_date"`
+		Reason        string     `json:"reason"`
+	}{
+		PayoutID:      payoutID,
+		AmountMinor:   amount,
+		BankEntryID:   bankEntryID,
+		EffectiveDate: effectiveDate.Format("2006-01-02"),
+		Reason:        reason,
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return "", fmt.Errorf("marshal payout return request hash: %w", err)
+	}
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:]), nil
+}
+
 func payoutRequestHash(input CreatePayoutInput, providerAccountID, bankAccountID uuid.UUID, settlementBatchID *uuid.UUID, payoutRef string, amount int64, currency string, occurredAt time.Time, source string) (string, error) {
 	payload := struct {
 		ProviderAccountID uuid.UUID  `json:"provider_account_id"`
@@ -478,7 +637,6 @@ func payoutRequestHash(input CreatePayoutInput, providerAccountID, bankAccountID
 		SettlementBatchID *uuid.UUID `json:"settlement_batch_id,omitempty"`
 		PayoutRef         string     `json:"payout_ref"`
 		AmountMinor       int64      `json:"amount_minor"`
-		CarryForwardMinor int64      `json:"carry_forward_minor"`
 		Currency          string     `json:"currency"`
 		OccurredAt        string     `json:"occurred_at"`
 		Source            string     `json:"source"`
@@ -488,7 +646,6 @@ func payoutRequestHash(input CreatePayoutInput, providerAccountID, bankAccountID
 		SettlementBatchID: settlementBatchID,
 		PayoutRef:         payoutRef,
 		AmountMinor:       amount,
-		CarryForwardMinor: input.CarryForwardMinor,
 		Currency:          currency,
 		OccurredAt:        occurredAt.UTC().Format(time.RFC3339Nano),
 		Source:            source,

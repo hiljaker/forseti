@@ -556,6 +556,21 @@ payout. Target wajib tepat satu dari `provider_transaction_id` atau
 Payout Alpha dialokasikan penuh ke batch secara otomatis. Payout Beta yang belum
 penuh memiliki exception `unallocated_payout` sampai alokasi selesai.
 
+### payout_returns
+
+Catatan implementasi Sprint 9: satu `bank_return_debit` hanya boleh menjadi
+dasar satu payout return. Return penuh mengubah payout menjadi `returned` dan
+me-reverse bank match aktif. Return parsial membuka exception
+`payout_partial_return`. Payout asal dan financial entry payout tidak dihapus.
+
+### payout_carry_forwards
+
+Catatan implementasi Sprint 9: ledger movement signed per provider account dan
+currency. Positif menambah payout berikutnya, negatif mengurangi. Negative
+payable dan payout return menulis movement baru; payout yang menyerap saldo
+menulis movement konsumsi. Tidak ada payout bernominal negatif dan tidak ada
+bank credit negatif.
+
 ### payout_allocations
 
 | Kolom                   | Tipe        | Catatan         |

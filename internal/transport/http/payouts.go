@@ -24,6 +24,7 @@ type PayoutService interface {
 	ListPayouts(ctx context.Context, tenant repository.Tenant, input payout.ListPayoutsInput) ([]domain.Payout, error)
 	UpdateStatus(ctx context.Context, tenant repository.Tenant, audit payout.AuditInfo, id uuid.UUID, input payout.UpdateStatusInput) (domain.Payout, error)
 	Allocate(ctx context.Context, tenant repository.Tenant, audit payout.AuditInfo, id uuid.UUID, input payout.AllocateInput) (repository.AllocatePayoutResult, error)
+	ReturnPayout(ctx context.Context, tenant repository.Tenant, audit payout.AuditInfo, id uuid.UUID, idempotencyKey string, input payout.ReturnInput) (payout.ReturnResult, error)
 }
 
 type payoutCreateRequest struct {
@@ -32,7 +33,6 @@ type payoutCreateRequest struct {
 	SettlementBatchID string `json:"settlement_batch_id"`
 	PayoutRef         string `json:"payout_ref"`
 	AmountMinor       *int64 `json:"amount_minor"`
-	CarryForwardMinor int64  `json:"carry_forward_minor"`
 	Currency          string `json:"currency"`
 	OccurredAt        string `json:"occurred_at"`
 	Source            string `json:"source"`
@@ -49,6 +49,13 @@ type payoutAllocateRequest struct {
 	TargetID    string `json:"target_id"`
 	AmountMinor int64  `json:"amount_minor"`
 	Reason      string `json:"reason"`
+}
+
+type payoutReturnRequest struct {
+	AmountMinor   int64  `json:"amount_minor"`
+	BankEntryID   string `json:"bank_entry_id"`
+	EffectiveDate string `json:"effective_date"`
+	Reason        string `json:"reason"`
 }
 
 func handleCreatePayout(service PayoutService, logger *slog.Logger) gin.HandlerFunc {
@@ -68,7 +75,6 @@ func handleCreatePayout(service PayoutService, logger *slog.Logger) gin.HandlerF
 			SettlementBatchID: request.SettlementBatchID,
 			PayoutRef:         request.PayoutRef,
 			AmountMinor:       request.AmountMinor,
-			CarryForwardMinor: request.CarryForwardMinor,
 			Currency:          request.Currency,
 			OccurredAt:        request.OccurredAt,
 			Source:            request.Source,
@@ -201,6 +207,36 @@ func handleAllocatePayout(service PayoutService, logger *slog.Logger) gin.Handle
 	}
 }
 
+func handleReturnPayout(service PayoutService, logger *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenant, audit, ok := payoutRequestContext(c)
+		if !ok {
+			return
+		}
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			AbortNotFound(c)
+			return
+		}
+		var request payoutReturnRequest
+		if err := c.ShouldBindJSON(&request); err != nil {
+			AbortValidation(c, []FieldError{{Field: "body", Message: "must be valid JSON"}})
+			return
+		}
+		result, err := service.ReturnPayout(c.Request.Context(), tenant, audit, id, c.GetHeader("Idempotency-Key"), payout.ReturnInput{
+			AmountMinor:   request.AmountMinor,
+			BankEntryID:   request.BankEntryID,
+			EffectiveDate: request.EffectiveDate,
+			Reason:        request.Reason,
+		})
+		if err != nil {
+			handlePayoutError(c, logger, "return payout failed", err)
+			return
+		}
+		c.Data(result.Status, "application/json; charset=utf-8", result.Body)
+	}
+}
+
 func handleUpdatePayoutStatus(service PayoutService, logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tenant, audit, ok := payoutRequestContext(c)
@@ -259,6 +295,8 @@ func handlePayoutError(c *gin.Context, logger *slog.Logger, action string, err e
 		AbortNotFound(c)
 	case errors.Is(err, repository.ErrConflict):
 		AbortDuplicate(c)
+	case errors.Is(err, repository.ErrOverAllocation):
+		AbortStateConflict(c, "allocation or return exceeds the remaining amount")
 	case errors.Is(err, repository.ErrInvalidReference):
 		AbortStateConflict(c, "payout state or reference is invalid")
 	default:
