@@ -34,6 +34,8 @@ tags:
     description: Manual match dan approval supervisor.
   - name: Candidates
     description: Candidate matching untuk review manual.
+  - name: Payouts
+    description: Payout creation, status, dan allocation.
 security:
   - sessionCookie: []
   - bearerAuth: []
@@ -892,6 +894,148 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /v1/payouts:
+    get:
+      tags: [Payouts]
+      operationId: listPayouts
+      summary: Daftar payout
+      parameters:
+        - name: provider_account_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: bank_account_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [expected, initiated, paid_out, awaiting_bank_credit, bank_credited, returned, mismatch]
+        - name: allocation_status
+          in: query
+          schema:
+            type: string
+            enum: [unallocated, partially_allocated, allocated]
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 100
+      responses:
+        "200":
+          description: Daftar payout
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayoutList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [Payouts]
+      operationId: createPayout
+      summary: Buat payout dari batch atau saldo tersedia
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayoutCreate"
+      responses:
+        "201":
+          description: Payout dibuat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payout"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Idempotency conflict, duplicate ref, atau batch sudah punya payout
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+
+  /v1/payouts/{id}:
+    get:
+      tags: [Payouts]
+      operationId: getPayout
+      summary: Detail payout
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      responses:
+        "200":
+          description: Detail payout
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payout"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/payouts/{id}/status:
+    patch:
+      tags: [Payouts]
+      operationId: updatePayoutStatus
+      summary: Ubah status payout
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayoutStatusUpdate"
+      responses:
+        "200":
+          description: Status payout diperbarui
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payout"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /v1/expected-windows:
     get:
@@ -2125,6 +2269,118 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ReserveMovement"
+        next_cursor:
+          type: string
+          nullable: true
+
+    PayoutCreate:
+      type: object
+      required: [provider_account_id, bank_account_id, payout_ref, currency, occurred_at]
+      properties:
+        provider_account_id:
+          type: string
+          format: uuid
+        bank_account_id:
+          type: string
+          format: uuid
+        settlement_batch_id:
+          type: string
+          format: uuid
+          description: Wajib untuk payout Alpha; amount dihitung dari batch.
+        payout_ref:
+          type: string
+          maxLength: 200
+        amount_minor:
+          type: integer
+          format: int64
+          description: Wajib untuk payout Beta tanpa settlement_batch_id.
+        carry_forward_minor:
+          type: integer
+          format: int64
+          default: 0
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+        occurred_at:
+          type: string
+          format: date-time
+        source:
+          type: string
+          enum: [report, manual]
+          default: manual
+
+    PayoutStatusUpdate:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [expected, initiated, paid_out, awaiting_bank_credit, bank_credited, returned, mismatch]
+        paid_at:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          maxLength: 500
+
+    Payout:
+      type: object
+      required: [id, provider_account_id, bank_account_id, financial_entry_id, payout_ref, amount_minor, carry_forward_minor, currency, status, allocation_status, allocated_amount_minor, unallocated_amount_minor, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider_account_id:
+          type: string
+          format: uuid
+        bank_account_id:
+          type: string
+          format: uuid
+        settlement_batch_id:
+          type: string
+          format: uuid
+          nullable: true
+        financial_entry_id:
+          type: string
+          format: uuid
+        payout_ref:
+          type: string
+        amount_minor:
+          type: integer
+          format: int64
+        carry_forward_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [expected, initiated, paid_out, awaiting_bank_credit, bank_credited, returned, mismatch]
+        allocation_status:
+          type: string
+          enum: [unallocated, partially_allocated, allocated]
+        paid_at:
+          type: string
+          format: date-time
+          nullable: true
+        allocated_amount_minor:
+          type: integer
+          format: int64
+        unallocated_amount_minor:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+    PayoutList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Payout"
         next_cursor:
           type: string
           nullable: true

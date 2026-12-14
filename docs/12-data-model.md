@@ -464,7 +464,7 @@ Catatan implementasi Sprint 3:
 | effective_date            | DATE        |                                          |
 | release_eligible_at       | DATE        | wajib untuk hold, null untuk tipe lain   |
 | status                    | TEXT        | pending/settled/reversed                 |
-| payout_id                 | UUID        | nullable sampai payout record Sprint 9   |
+| payout_id                 | UUID        | FK ke payout; nullable sampai payout dibuat |
 | financial_entry_id        | UUID        | entry reserve yang dibuat atomik         |
 | source_financial_entry_id | UUID        | chargeback/refund sumber application     |
 | source_movement_id        | UUID        | hold yang dipakai release/application    |
@@ -477,6 +477,10 @@ Catatan implementasi Sprint 3:
 Unique: `(organization_id, id)`, `(organization_id, source_key)`.
 Unique parsial: satu release per hold; satu application allocation per
 `source_financial_entry_id` + hold (termasuk satu baris unallocated).
+
+Catatan implementasi Sprint 9: `reserve_movements.payout_id` sekarang memiliki
+FK composite ke `payouts`. Payout Alpha menautkan hold batch beserta
+release/application turunannya agar traceability payout utuh.
 Hold wajib punya `release_eligible_at`; release/application/adjustment tidak.
 `source_movement_id` tidak boleh menunjuk dirinya sendiri. Saldo reserve
 dihitung dari movement non-reversed dengan `effective_date <= as_of`.
@@ -538,6 +542,11 @@ Carry-forward negatif tidak membuat baris baru: nilainya adalah
 | created_at               | TIMESTAMPTZ |                                                                                  |
 
 Unique: `(provider_account_id, payout_ref)`.
+
+Catatan implementasi Sprint 9: `payouts` juga menyimpan `financial_entry_id`
+unik ke `financial_entries` tipe `payout_debit`, dan `settlement_batch_id` unik
+untuk payout Alpha. Payout Beta tidak memiliki batch. Setiap payout wajib
+memiliki satu bank account tujuan dan satu financial entry payout.
 
 ### payout_allocations
 
@@ -653,7 +662,8 @@ Catatan implementasi Sprint 7: `bank_matches.financial_entry_id` menunjuk ke
 T9.1. `payout_id` tetap nullable dan wajib diisi saat payout record tersedia.
 Hanya satu target (`financial_entry_id` atau `payout_id`) yang boleh terisi.
 Unique pair berlaku per target. `reconciliation_runs.bank_account_id` wajib
-untuk layer bank.
+untuk layer bank. Mulai Sprint 9, match baru menulis `payout_id`; match lama
+berbasis `financial_entry_id` tetap dihitung sebagai histori.
 
 ## 8. Tabel exception, period, audit
 

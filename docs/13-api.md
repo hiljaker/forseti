@@ -514,7 +514,9 @@ List dan revoke tidak pernah mengembalikan `key` atau `key_hash`. Revoke idempot
 | Method | Path                          | Role               |
 | ------ | ----------------------------- | ------------------ |
 | GET    | `/v1/payouts`                 | all                |
+| POST   | `/v1/payouts`                 | analyst            |
 | GET    | `/v1/payouts/{id}`            | all                |
+| PATCH  | `/v1/payouts/{id}/status`     | analyst            |
 | POST   | `/v1/payouts/{id}/allocate`   | analyst            |
 | GET    | `/v1/settlement-batches`      | all                |
 | GET    | `/v1/settlement-batches/{id}` | all                |
@@ -541,6 +543,25 @@ List dan revoke tidak pernah mengembalikan `key` atau `key_hash`. Revoke idempot
 Catatan: endpoint ini adalah read/write model untuk dashboard dan admin. Resource worker-only tidak diekspos langsung. `/v1/approvals` bisa difilter `entity_type` (`exception`/`manual_match`/`period_reopen`) dan `status`.
 
 `GET /v1/reserve-balances` mengembalikan saldo kumulatif reserve per provider account dan currency sampai `as_of`. `GET /v1/reserve-movements` menampilkan ledger movement dengan traceability ke financial entry, source entry (chargeback/refund), dan hold yang dipakai release/application. `POST /v1/reserve-reconciliations` membandingkan saldo internal dengan saldo laporan provider; selisih membuat exception `reserve_mismatch`.
+
+### 4.15 Payout
+
+`POST /v1/payouts` membuat payout Alpha dari `settlement_batch_id` atau payout Beta tanpa batch dengan `amount_minor` eksplisit. `Idempotency-Key` wajib. Payout Alpha memakai formula net settlement dikurangi reserve hold, ditambah release/application dan carry-forward. Setiap payout membuat satu `financial_entries` tipe `payout_debit` dan menautkan reserve movement batch ke `payout_id`. `PATCH /v1/payouts/{id}/status` memakai transisi kamus status; `paid_at` diisi otomatis saat status menjadi `paid_out`.
+
+```json
+POST /v1/payouts
+{
+  "provider_account_id": "pa_01H...",
+  "bank_account_id": "ba_01H...",
+  "settlement_batch_id": "sb_01H...",
+  "payout_ref": "PO-2026-01-001",
+  "currency": "IDR",
+  "occurred_at": "2026-01-31T00:00:00Z",
+  "source": "report"
+}
+```
+
+Payout Beta memakai bentuk yang sama tanpa `settlement_batch_id` dan wajib membawa `amount_minor`. Formula yang menghasilkan nominal tidak positif ditolak `422`; nilai tersebut dicatat sebagai carry-forward, bukan payout negatif.
 
 ```json
 POST /v1/reserve-reconciliations

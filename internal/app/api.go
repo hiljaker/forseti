@@ -29,6 +29,7 @@ type APIDependencies struct {
 	ManualMatch         transport.ManualMatchService
 	Candidates          transport.CandidateService
 	Reserve             transport.ReserveService
+	Payout              transport.PayoutService
 	SessionCookieSecure bool
 }
 
@@ -56,6 +57,7 @@ func NewAPI(addr string, deps APIDependencies) *http.Server {
 			ManualMatch:         deps.ManualMatch,
 			Candidates:          deps.Candidates,
 			Reserve:             deps.Reserve,
+			Payout:              deps.Payout,
 			SessionCookieSecure: deps.SessionCookieSecure,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,

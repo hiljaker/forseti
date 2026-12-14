@@ -21,6 +21,7 @@ import (
 	"github.com/hiljaker/forseti/internal/matching"
 	"github.com/hiljaker/forseti/internal/organization"
 	"github.com/hiljaker/forseti/internal/payment"
+	"github.com/hiljaker/forseti/internal/payout"
 	"github.com/hiljaker/forseti/internal/platform/config"
 	"github.com/hiljaker/forseti/internal/platform/database"
 	"github.com/hiljaker/forseti/internal/platform/health"
@@ -114,6 +115,7 @@ func run() error {
 	webhookService := ingestion.NewWebhookService(repo, eventService, cfg.WebhookSecrets, cfg.WebhookMaxBytes)
 	providerSyncService := ingestion.NewProviderSyncService(repo)
 	reserveService := reserve.NewService(repo)
+	payoutService := payout.NewService(repo)
 
 	addr := cfg.HTTPAddr()
 	server := app.NewAPI(addr, app.APIDependencies{
@@ -135,6 +137,7 @@ func run() error {
 		ManualMatch:         manualMatchService,
 		Candidates:          candidateService,
 		Reserve:             reserveService,
+		Payout:              payoutService,
 		SessionCookieSecure: cfg.AppEnv == config.AppEnvProduction,
 	})
 

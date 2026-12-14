@@ -375,6 +375,26 @@ type PaymentAttempt struct {
 	CompletedAt          pgtype.Timestamptz
 }
 
+type Payout struct {
+	ID                     uuid.UUID
+	OrganizationID         uuid.UUID
+	ProviderAccountID      uuid.UUID
+	BankAccountID          uuid.UUID
+	SettlementBatchID      pgtype.UUID
+	FinancialEntryID       uuid.UUID
+	PayoutRef              string
+	AmountMinor            int64
+	CarryForwardMinor      int64
+	Currency               string
+	Status                 string
+	AllocationStatus       string
+	PaidAt                 pgtype.Timestamptz
+	AllocatedAmountMinor   int64
+	UnallocatedAmountMinor int64
+	RawSourceID            pgtype.UUID
+	CreatedAt              pgtype.Timestamptz
+}
+
 type ProviderAccount struct {
 	ID                 uuid.UUID
 	OrganizationID     uuid.UUID
