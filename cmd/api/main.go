@@ -16,6 +16,7 @@ import (
 	"github.com/hiljaker/forseti/internal/app"
 	"github.com/hiljaker/forseti/internal/audit"
 	"github.com/hiljaker/forseti/internal/auth"
+	"github.com/hiljaker/forseti/internal/bank"
 	"github.com/hiljaker/forseti/internal/configuration"
 	"github.com/hiljaker/forseti/internal/ingestion"
 	"github.com/hiljaker/forseti/internal/matching"
@@ -116,6 +117,7 @@ func run() error {
 	providerSyncService := ingestion.NewProviderSyncService(repo)
 	reserveService := reserve.NewService(repo)
 	payoutService := payout.NewService(repo)
+	bankService := bank.NewService(repo)
 
 	addr := cfg.HTTPAddr()
 	server := app.NewAPI(addr, app.APIDependencies{
@@ -138,6 +140,7 @@ func run() error {
 		Candidates:          candidateService,
 		Reserve:             reserveService,
 		Payout:              payoutService,
+		Bank:                bankService,
 		SessionCookieSecure: cfg.AppEnv == config.AppEnvProduction,
 	})
 

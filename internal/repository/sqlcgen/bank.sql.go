@@ -342,6 +342,122 @@ func (q *Queries) GetBankStatementEntryByRow(ctx context.Context, arg GetBankSta
 	return i, err
 }
 
+const listBankEntries = `-- name: ListBankEntries :many
+SELECT id, organization_id, bank_account_id, statement_entry_id, entry_type, direction, amount_minor, currency, effective_date, reference, raw_source_id, import_batch_id, raw_row_id, provenance, status, created_at FROM bank_entries
+WHERE organization_id = $1
+  AND ($3::uuid IS NULL OR bank_account_id = $3::uuid)
+  AND ($4::text IS NULL OR entry_type = $4::text)
+  AND ($5::text IS NULL OR status = $5::text)
+  AND ($6::date IS NULL OR effective_date >= $6::date)
+  AND ($7::date IS NULL OR effective_date <= $7::date)
+ORDER BY effective_date DESC, created_at DESC, id DESC
+LIMIT $2
+`
+
+type ListBankEntriesParams struct {
+	OrganizationID uuid.UUID
+	Limit          int32
+	BankAccountID  pgtype.UUID
+	EntryType      pgtype.Text
+	Status         pgtype.Text
+	FromDate       pgtype.Date
+	ToDate         pgtype.Date
+}
+
+func (q *Queries) ListBankEntries(ctx context.Context, arg ListBankEntriesParams) ([]BankEntry, error) {
+	rows, err := q.db.Query(ctx, listBankEntries,
+		arg.OrganizationID,
+		arg.Limit,
+		arg.BankAccountID,
+		arg.EntryType,
+		arg.Status,
+		arg.FromDate,
+		arg.ToDate,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BankEntry{}
+	for rows.Next() {
+		var i BankEntry
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.BankAccountID,
+			&i.StatementEntryID,
+			&i.EntryType,
+			&i.Direction,
+			&i.AmountMinor,
+			&i.Currency,
+			&i.EffectiveDate,
+			&i.Reference,
+			&i.RawSourceID,
+			&i.ImportBatchID,
+			&i.RawRowID,
+			&i.Provenance,
+			&i.Status,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sumBankEntriesByType = `-- name: SumBankEntriesByType :many
+SELECT entry_type, direction, COALESCE(SUM(amount_minor), 0)::bigint AS total
+FROM bank_entries
+WHERE organization_id = $1
+  AND bank_account_id = $2
+  AND status = 'active'
+  AND effective_date >= $3
+  AND effective_date <= $4
+GROUP BY entry_type, direction
+`
+
+type SumBankEntriesByTypeParams struct {
+	OrganizationID  uuid.UUID
+	BankAccountID   uuid.UUID
+	EffectiveDate   pgtype.Date
+	EffectiveDate_2 pgtype.Date
+}
+
+type SumBankEntriesByTypeRow struct {
+	EntryType string
+	Direction string
+	Total     int64
+}
+
+func (q *Queries) SumBankEntriesByType(ctx context.Context, arg SumBankEntriesByTypeParams) ([]SumBankEntriesByTypeRow, error) {
+	rows, err := q.db.Query(ctx, sumBankEntriesByType,
+		arg.OrganizationID,
+		arg.BankAccountID,
+		arg.EffectiveDate,
+		arg.EffectiveDate_2,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SumBankEntriesByTypeRow{}
+	for rows.Next() {
+		var i SumBankEntriesByTypeRow
+		if err := rows.Scan(&i.EntryType, &i.Direction, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateBankStatementStatus = `-- name: UpdateBankStatementStatus :one
 UPDATE bank_statements
 SET status = $3

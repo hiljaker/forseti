@@ -30,6 +30,7 @@ type APIDependencies struct {
 	Candidates          transport.CandidateService
 	Reserve             transport.ReserveService
 	Payout              transport.PayoutService
+	Bank                transport.BankService
 	SessionCookieSecure bool
 }
 
@@ -58,6 +59,7 @@ func NewAPI(addr string, deps APIDependencies) *http.Server {
 			Candidates:          deps.Candidates,
 			Reserve:             deps.Reserve,
 			Payout:              deps.Payout,
+			Bank:                deps.Bank,
 			SessionCookieSecure: deps.SessionCookieSecure,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,

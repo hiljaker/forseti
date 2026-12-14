@@ -248,6 +248,72 @@ func (r *Repository) GetPayoutCarryForwardBalance(ctx context.Context, tenant Te
 	return r.payoutCarryForwardBalance(ctx, r.queries, tenant, providerAccountID, strings.ToUpper(strings.TrimSpace(currency)))
 }
 
+type ListBankEntriesParams struct {
+	Tenant        Tenant
+	BankAccountID *uuid.UUID
+	EntryType     *domain.BankEntryType
+	Status        *string
+	From          *time.Time
+	To            *time.Time
+	Limit         int
+}
+
+func (r *Repository) ListBankEntries(ctx context.Context, params ListBankEntriesParams) ([]domain.BankEntry, error) {
+	limit := params.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	var entryType *string
+	if params.EntryType != nil {
+		value := string(*params.EntryType)
+		entryType = &value
+	}
+	rows, err := r.queries.ListBankEntries(ctx, sqlcgen.ListBankEntriesParams{
+		OrganizationID: params.Tenant.OrganizationID(),
+		BankAccountID:  nullableUUID(params.BankAccountID),
+		EntryType:      nullableTextPtr(entryType),
+		Status:         nullableTextPtr(params.Status),
+		FromDate:       nullableDate(params.From),
+		ToDate:         nullableDate(params.To),
+		Limit:          int32FromInt(limit),
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	items := make([]domain.BankEntry, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, bankEntryFromRow(row))
+	}
+	return items, nil
+}
+
+type BankEntryTotal struct {
+	EntryType domain.BankEntryType
+	Direction domain.BankDirection
+	Total     int64
+}
+
+func (r *Repository) SumBankEntriesByType(ctx context.Context, tenant Tenant, bankAccountID uuid.UUID, from, to time.Time) ([]BankEntryTotal, error) {
+	rows, err := r.queries.SumBankEntriesByType(ctx, sqlcgen.SumBankEntriesByTypeParams{
+		OrganizationID:  tenant.OrganizationID(),
+		BankAccountID:   bankAccountID,
+		EffectiveDate:   dateFromTime(from),
+		EffectiveDate_2: dateFromTime(to),
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	items := make([]BankEntryTotal, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, BankEntryTotal{
+			EntryType: domain.BankEntryType(row.EntryType),
+			Direction: domain.BankDirection(row.Direction),
+			Total:     row.Total,
+		})
+	}
+	return items, nil
+}
+
 func bankStatementFromRow(row sqlcgen.BankStatement) domain.BankStatement {
 	return domain.BankStatement{
 		ID:             row.ID,

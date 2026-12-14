@@ -22,6 +22,10 @@ FOR UPDATE;
 SELECT * FROM payouts
 WHERE organization_id = $1 AND provider_account_id = $2 AND payout_ref = $3;
 
+-- name: GetPayoutByFinancialEntry :one
+SELECT * FROM payouts
+WHERE organization_id = $1 AND financial_entry_id = $2;
+
 -- name: ListPayouts :many
 SELECT * FROM payouts
 WHERE organization_id = $1

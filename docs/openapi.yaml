@@ -36,6 +36,8 @@ tags:
     description: Candidate matching untuk review manual.
   - name: Payouts
     description: Payout creation, status, dan allocation.
+  - name: Bank entries
+    description: Ledger bank-side, klasifikasi, dan net bank credit.
 security:
   - sessionCookie: []
   - bearerAuth: []
@@ -886,6 +888,114 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReserveReconciliation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/bank-entries:
+    get:
+      tags: [Bank entries]
+      operationId: listBankEntries
+      summary: Daftar bank entry
+      parameters:
+        - name: bank_account_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: entry_type
+          in: query
+          schema:
+            type: string
+            enum: [bank_credit, bank_fee_debit, bank_adjustment_debit, bank_adjustment_credit, bank_return_debit]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, reversed]
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 100
+      responses:
+        "200":
+          description: Daftar bank entry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankEntryList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/bank-entries/{id}:
+    get:
+      tags: [Bank entries]
+      operationId: getBankEntry
+      summary: Detail bank entry
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      responses:
+        "200":
+          description: Detail bank entry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankEntry"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/bank-accounts/{id}/bank-summary:
+    get:
+      tags: [Bank entries]
+      operationId: getBankNetCredit
+      summary: Ringkasan net bank credit
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Ringkasan bank-side
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankSummary"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2572,6 +2682,89 @@ components:
           description: Saldo carry-forward signed setelah return dicatat.
         reversed_matches:
           type: integer
+
+    BankEntry:
+      type: object
+      required: [id, bank_account_id, entry_type, direction, amount_minor, currency, effective_date, reference, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bank_account_id:
+          type: string
+          format: uuid
+        statement_entry_id:
+          type: string
+          format: uuid
+          nullable: true
+        entry_type:
+          type: string
+          enum: [bank_credit, bank_fee_debit, bank_adjustment_debit, bank_adjustment_credit, bank_return_debit]
+        direction:
+          type: string
+          enum: [in, out]
+        amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        effective_date:
+          type: string
+          format: date
+        reference:
+          type: string
+        status:
+          type: string
+          enum: [active, reversed]
+        created_at:
+          type: string
+          format: date-time
+
+    BankEntryList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/BankEntry"
+        next_cursor:
+          type: string
+          nullable: true
+
+    BankSummary:
+      type: object
+      required: [bank_account_id, currency, from, to, bank_credit_minor, bank_fee_minor, bank_return_minor, adjustment_credit_minor, adjustment_debit_minor, net_bank_credit_minor]
+      properties:
+        bank_account_id:
+          type: string
+          format: uuid
+        currency:
+          type: string
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        bank_credit_minor:
+          type: integer
+          format: int64
+        bank_fee_minor:
+          type: integer
+          format: int64
+        bank_return_minor:
+          type: integer
+          format: int64
+        adjustment_credit_minor:
+          type: integer
+          format: int64
+        adjustment_debit_minor:
+          type: integer
+          format: int64
+        net_bank_credit_minor:
+          type: integer
+          format: int64
 
     ReserveReconciliationRequest:
       type: object

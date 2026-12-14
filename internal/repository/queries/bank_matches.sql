@@ -30,9 +30,13 @@ LIMIT 5001;
 SELECT f.*,
        COALESCE(SUM(m.amount_minor) FILTER (WHERE m.status = 'active'), 0)::bigint AS matched_minor
 FROM financial_entries f
+LEFT JOIN payouts p
+  ON p.organization_id = f.organization_id
+ AND p.financial_entry_id = f.id
 LEFT JOIN bank_matches m
   ON m.organization_id = f.organization_id
- AND m.financial_entry_id = f.id
+ AND m.status = 'active'
+ AND (m.financial_entry_id = f.id OR m.payout_id = p.id)
 WHERE f.organization_id = $1
   AND f.provider_account_id = $2
   AND f.entry_type = 'payout_debit'
@@ -40,7 +44,7 @@ WHERE f.organization_id = $1
   AND f.status = 'active'
   AND f.effective_date >= $3
   AND f.effective_date <= $4
-GROUP BY f.id
+GROUP BY f.id, p.id
 ORDER BY f.effective_date, f.id
 LIMIT 5001;
 
@@ -53,6 +57,11 @@ WHERE organization_id = $1 AND bank_entry_id = $2 AND status = 'active';
 SELECT COALESCE(SUM(amount_minor), 0)::bigint AS total
 FROM bank_matches
 WHERE organization_id = $1 AND financial_entry_id = $2 AND status = 'active';
+
+-- name: SumActiveBankMatchesForPayout :one
+SELECT COALESCE(SUM(amount_minor), 0)::bigint AS total
+FROM bank_matches
+WHERE organization_id = $1 AND payout_id = $2 AND status = 'active';
 
 -- name: CreateBankMatch :one
 INSERT INTO bank_matches (

@@ -524,6 +524,9 @@ List dan revoke tidak pernah mengembalikan `key` atau `key_hash`. Revoke idempot
 | GET    | `/v1/bank-statements`         | all                |
 | GET    | `/v1/bank-statements/{id}`    | all                |
 | GET    | `/v1/bank-statement-entries`  | all                |
+| GET    | `/v1/bank-entries`            | all                |
+| GET    | `/v1/bank-entries/{id}`       | all                |
+| GET    | `/v1/bank-accounts/{id}/bank-summary` | all        |
 | GET    | `/v1/reserve-balances`        | all                |
 | GET    | `/v1/reserve-movements`       | all                |
 | POST   | `/v1/reserve-reconciliations` | analyst/supervisor |
@@ -569,6 +572,8 @@ Payout Alpha otomatis dialokasikan penuh ke batch-nya. Payout Beta dimulai `unal
 `POST /v1/payouts/{id}/return` mencatat payout yang dikembalikan bank. Jika `bank_entry_id` tidak dikirim, sistem membuat `bank_return_debit` manual. Payout asal tidak dihapus. Return penuh mengubah status menjadi `returned`, me-reverse bank match aktif, dan membuka kembali statement entry. Return parsial membuka exception `payout_partial_return`. Return menambah carry-forward positif karena provider masih berutang kepada merchant. `Idempotency-Key` wajib.
 
 Carry-forward disimpan sebagai ledger movement signed per provider account dan currency. Payout berikutnya menyerap saldo secara otomatis. Formula yang tidak positif dicatat sebagai carry-forward negatif dan tidak membuat payout atau bank credit negatif.
+
+`GET /v1/bank-entries` menampilkan ledger bank-side dengan filter rekening, tipe, status, dan tanggal efektif. `GET /v1/bank-accounts/{id}/bank-summary` menghitung `bank_credit`, `bank_fee_debit`, `bank_return_debit`, dan adjustment dalam rentang tanggal, lalu mengembalikan `net_bank_credit`. Matching bank baru menulis `bank_matches.payout_id`; match lama berbasis `financial_entry_id` tetap dihitung sebagai sisa payout agar tidak double match.
 
 ```json
 POST /v1/reserve-reconciliations

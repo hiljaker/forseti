@@ -33,6 +33,7 @@ type RouterConfig struct {
 	Candidates          CandidateService
 	Reserve             ReserveService
 	Payout              PayoutService
+	Bank                BankService
 	SessionCookieSecure bool
 	loginRateLimiter    *rateLimiter
 }
@@ -158,6 +159,12 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			protect(protected, http.MethodPost, "/payouts/:id/allocate", authz.PermissionFinancialWrite, handleAllocatePayout(cfg.Payout, logger), logger)
 			protect(protected, http.MethodPost, "/payouts/:id/return", authz.PermissionFinancialWrite, handleReturnPayout(cfg.Payout, logger), logger)
 			protect(protected, http.MethodPatch, "/payouts/:id/status", authz.PermissionFinancialWrite, handleUpdatePayoutStatus(cfg.Payout, logger), logger)
+		}
+
+		if cfg.Bank != nil {
+			protect(protected, http.MethodGet, "/bank-entries", authz.PermissionFinancialRead, handleListBankEntries(cfg.Bank, logger), logger)
+			protect(protected, http.MethodGet, "/bank-entries/:id", authz.PermissionFinancialRead, handleGetBankEntry(cfg.Bank, logger), logger)
+			protect(protected, http.MethodGet, "/bank-accounts/:id/bank-summary", authz.PermissionFinancialRead, handleBankNetCredit(cfg.Bank, logger), logger)
 		}
 
 		if cfg.Imports != nil {

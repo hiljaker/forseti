@@ -120,6 +120,41 @@ func (q *Queries) GetPayout(ctx context.Context, arg GetPayoutParams) (Payout, e
 	return i, err
 }
 
+const getPayoutByFinancialEntry = `-- name: GetPayoutByFinancialEntry :one
+SELECT id, organization_id, provider_account_id, bank_account_id, settlement_batch_id, financial_entry_id, payout_ref, amount_minor, carry_forward_minor, currency, status, allocation_status, paid_at, allocated_amount_minor, unallocated_amount_minor, raw_source_id, created_at FROM payouts
+WHERE organization_id = $1 AND financial_entry_id = $2
+`
+
+type GetPayoutByFinancialEntryParams struct {
+	OrganizationID   uuid.UUID
+	FinancialEntryID uuid.UUID
+}
+
+func (q *Queries) GetPayoutByFinancialEntry(ctx context.Context, arg GetPayoutByFinancialEntryParams) (Payout, error) {
+	row := q.db.QueryRow(ctx, getPayoutByFinancialEntry, arg.OrganizationID, arg.FinancialEntryID)
+	var i Payout
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderAccountID,
+		&i.BankAccountID,
+		&i.SettlementBatchID,
+		&i.FinancialEntryID,
+		&i.PayoutRef,
+		&i.AmountMinor,
+		&i.CarryForwardMinor,
+		&i.Currency,
+		&i.Status,
+		&i.AllocationStatus,
+		&i.PaidAt,
+		&i.AllocatedAmountMinor,
+		&i.UnallocatedAmountMinor,
+		&i.RawSourceID,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getPayoutByRef = `-- name: GetPayoutByRef :one
 SELECT id, organization_id, provider_account_id, bank_account_id, settlement_batch_id, financial_entry_id, payout_ref, amount_minor, carry_forward_minor, currency, status, allocation_status, paid_at, allocated_amount_minor, unallocated_amount_minor, raw_source_id, created_at FROM payouts
 WHERE organization_id = $1 AND provider_account_id = $2 AND payout_ref = $3

@@ -45,3 +45,24 @@ WHERE organization_id = $1 AND statement_entry_id = $2;
 -- name: GetBankEntry :one
 SELECT * FROM bank_entries
 WHERE id = $1 AND organization_id = $2;
+
+-- name: ListBankEntries :many
+SELECT * FROM bank_entries
+WHERE organization_id = $1
+  AND (sqlc.narg('bank_account_id')::uuid IS NULL OR bank_account_id = sqlc.narg('bank_account_id')::uuid)
+  AND (sqlc.narg('entry_type')::text IS NULL OR entry_type = sqlc.narg('entry_type')::text)
+  AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
+  AND (sqlc.narg('from_date')::date IS NULL OR effective_date >= sqlc.narg('from_date')::date)
+  AND (sqlc.narg('to_date')::date IS NULL OR effective_date <= sqlc.narg('to_date')::date)
+ORDER BY effective_date DESC, created_at DESC, id DESC
+LIMIT $2;
+
+-- name: SumBankEntriesByType :many
+SELECT entry_type, direction, COALESCE(SUM(amount_minor), 0)::bigint AS total
+FROM bank_entries
+WHERE organization_id = $1
+  AND bank_account_id = $2
+  AND status = 'active'
+  AND effective_date >= $3
+  AND effective_date <= $4
+GROUP BY entry_type, direction;
