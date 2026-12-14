@@ -147,6 +147,40 @@ func (q *Queries) CreateFinancialEntryIfAbsent(ctx context.Context, arg CreateFi
 	return i, err
 }
 
+const getFinancialEntry = `-- name: GetFinancialEntry :one
+SELECT id, organization_id, provider_account_id, provider_transaction_id, modification_id, entry_type, direction, amount_minor, currency, occurred_at, effective_date, source, provenance, status, source_key, created_at FROM financial_entries
+WHERE id = $1 AND organization_id = $2
+`
+
+type GetFinancialEntryParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+}
+
+func (q *Queries) GetFinancialEntry(ctx context.Context, arg GetFinancialEntryParams) (FinancialEntry, error) {
+	row := q.db.QueryRow(ctx, getFinancialEntry, arg.ID, arg.OrganizationID)
+	var i FinancialEntry
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderAccountID,
+		&i.ProviderTransactionID,
+		&i.ModificationID,
+		&i.EntryType,
+		&i.Direction,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.OccurredAt,
+		&i.EffectiveDate,
+		&i.Source,
+		&i.Provenance,
+		&i.Status,
+		&i.SourceKey,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getFinancialEntryBySourceKey = `-- name: GetFinancialEntryBySourceKey :one
 SELECT id, organization_id, provider_account_id, provider_transaction_id, modification_id, entry_type, direction, amount_minor, currency, occurred_at, effective_date, source, provenance, status, source_key, created_at FROM financial_entries
 WHERE organization_id = $1 AND source_key = $2

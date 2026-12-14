@@ -92,6 +92,17 @@ func (r *Repository) createFinancialEntry(ctx context.Context, queries *sqlcgen.
 	return financialEntryFromRow(row), nil
 }
 
+func (r *Repository) GetFinancialEntry(ctx context.Context, tenant Tenant, id uuid.UUID) (domain.FinancialEntry, error) {
+	row, err := r.queries.GetFinancialEntry(ctx, sqlcgen.GetFinancialEntryParams{
+		ID:             id,
+		OrganizationID: tenant.OrganizationID(),
+	})
+	if err != nil {
+		return domain.FinancialEntry{}, mapError(err)
+	}
+	return financialEntryFromRow(row), nil
+}
+
 func (r *Repository) GetFinancialEntryBySourceKey(ctx context.Context, tenant Tenant, sourceKey string) (domain.FinancialEntry, error) {
 	row, err := r.queries.GetFinancialEntryBySourceKey(ctx, sqlcgen.GetFinancialEntryBySourceKeyParams{
 		OrganizationID: tenant.OrganizationID(),

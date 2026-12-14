@@ -429,6 +429,7 @@ Catatan implementasi Sprint 6:
 - `run_rule_versions` menyimpan rule dan versi yang dipakai run; hash set disimpan di `reconciliation_runs.rule_set_hash`.
 - `financial_entries.source_key` wajib dan unik per organisasi. Allocation aktif otomatis membuat `payment_credit` dengan source key `allocation:<id>:payment_credit`; entry fee/tax/refund/chargeback/adjustment/rounding dicatat oleh service. `effective_date` memakai GMT+7.
 - `tax_debit` untuk VAT dan PPh dibedakan lewat `provenance.kind` (`vat_on_fee`/`withholding_tax`). Keduanya entry terpisah dengan source key deterministik.
+- `settlement_lines.direction` ditambahkan agar adjustment dan rounding dapat direkonsiliasi bertanda. Batch net yang selisih 1 minor dari komponen dicatat sebagai rounding adjustment; selisih lebih besar ditolak.
 - Index unik `modifications (organization_id, id)` ditambahkan agar financial entry bisa mereferensikan modification dengan FK composite.
 - `candidate_matches.run_id` wajib di Sprint 6. Satu pasangan open unik per organisasi. Accept menautkan `result_allocation_id` dan menutup kandidat; reject/expired juga menutup. Kandidat stale tidak bisa di-accept.
 
@@ -489,6 +490,7 @@ Catatan implementasi Sprint 3:
 | financial_entry_id  | UUID   | FK      |
 | amount_minor        | BIGINT |         |
 | type                | TEXT   |         |
+| direction           | TEXT   | in/out; diperlukan untuk adjustment/rounding |
 
 ## 7. Tabel payout dan bank
 

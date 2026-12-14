@@ -19,6 +19,10 @@ RETURNING *;
 SELECT * FROM financial_entries
 WHERE organization_id = $1 AND source_key = $2;
 
+-- name: GetFinancialEntry :one
+SELECT * FROM financial_entries
+WHERE id = $1 AND organization_id = $2;
+
 -- name: ListFinancialEntriesByRange :many
 SELECT * FROM financial_entries
 WHERE organization_id = $1

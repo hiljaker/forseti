@@ -482,6 +482,35 @@ type Session struct {
 	RevokedAt      pgtype.Timestamptz
 }
 
+type SettlementBatch struct {
+	ID                uuid.UUID
+	OrganizationID    uuid.UUID
+	ProviderAccountID uuid.UUID
+	BatchRef          pgtype.Text
+	PeriodStart       pgtype.Date
+	PeriodEnd         pgtype.Date
+	Currency          string
+	GrossMinor        int64
+	FeeMinor          int64
+	TaxMinor          int64
+	NetMinor          int64
+	CarryForwardMinor int64
+	Status            string
+	OccurredAt        pgtype.Timestamptz
+	CreatedAt         pgtype.Timestamptz
+}
+
+type SettlementLine struct {
+	ID                uuid.UUID
+	OrganizationID    uuid.UUID
+	SettlementBatchID uuid.UUID
+	FinancialEntryID  uuid.UUID
+	AmountMinor       int64
+	Type              string
+	Direction         string
+	CreatedAt         pgtype.Timestamptz
+}
+
 type User struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
