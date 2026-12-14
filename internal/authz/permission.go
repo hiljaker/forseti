@@ -15,6 +15,7 @@ const (
 	PermissionExceptionInvestigate Permission = "exception.investigate"
 	PermissionExceptionResolve     Permission = "exception.resolve"
 	PermissionExceptionApprove     Permission = "exception.approve"
+	PermissionApprovalDecide       Permission = "approval.decide"
 	PermissionPeriodClose          Permission = "period.close"
 	PermissionOrganizationRead     Permission = "organization.read"
 	PermissionOrganizationWrite    Permission = "organization.write"
@@ -49,6 +50,7 @@ var rolePermissions = map[domain.RoleName]map[Permission]struct{}{
 		PermissionExceptionInvestigate,
 		PermissionExceptionResolve,
 		PermissionExceptionApprove,
+		PermissionApprovalDecide,
 		PermissionPeriodClose,
 		PermissionOrganizationRead,
 		PermissionConfigRead,

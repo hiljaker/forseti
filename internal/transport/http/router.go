@@ -28,6 +28,9 @@ type RouterConfig struct {
 	ExpectedPayments    ExpectedPaymentService
 	Accounts            AccountService
 	Organizations       OrganizationService
+	Runs                RunService
+	ManualMatch         ManualMatchService
+	Candidates          CandidateService
 	SessionCookieSecure bool
 	loginRateLimiter    *rateLimiter
 }
@@ -117,6 +120,27 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 
 		if cfg.ExpectedPayments != nil {
 			protect(protected, http.MethodPost, "/expected-payments", authz.PermissionFinancialWrite, handleCreateExpectedPayment(cfg.ExpectedPayments, logger), logger)
+		}
+
+		if cfg.Runs != nil {
+			protect(protected, http.MethodPost, "/reconciliation-runs", authz.PermissionFinancialWrite, handleCreateRun(cfg.Runs, logger), logger)
+			protect(protected, http.MethodGet, "/reconciliation-runs", authz.PermissionFinancialRead, handleListRuns(cfg.Runs, logger), logger)
+			protect(protected, http.MethodGet, "/reconciliation-runs/:id", authz.PermissionFinancialRead, handleGetRun(cfg.Runs, logger), logger)
+			protect(protected, http.MethodGet, "/reconciliation-runs/:id/summary", authz.PermissionFinancialRead, handleRunSummary(cfg.Runs, logger), logger)
+		}
+
+		if cfg.ManualMatch != nil {
+			protect(protected, http.MethodPost, "/matches/manual", authz.PermissionFinancialWrite, handleCreateManualMatch(cfg.ManualMatch, logger), logger)
+			protect(protected, http.MethodGet, "/approvals/:id", authz.PermissionApprovalDecide, handleGetApproval(cfg.ManualMatch, logger), logger)
+			protect(protected, http.MethodPost, "/approvals/:id/approve", authz.PermissionApprovalDecide, handleApproveManualMatch(cfg.ManualMatch, logger), logger)
+			protect(protected, http.MethodPost, "/approvals/:id/reject", authz.PermissionApprovalDecide, handleRejectManualMatch(cfg.ManualMatch, logger), logger)
+		}
+
+		if cfg.Candidates != nil {
+			protect(protected, http.MethodGet, "/candidates", authz.PermissionFinancialRead, handleListCandidates(cfg.Candidates, logger), logger)
+			protect(protected, http.MethodGet, "/candidates/:id", authz.PermissionFinancialRead, handleGetCandidate(cfg.Candidates, logger), logger)
+			protect(protected, http.MethodPost, "/candidates/:id/accept", authz.PermissionFinancialWrite, handleAcceptCandidate(cfg.Candidates, logger), logger)
+			protect(protected, http.MethodPost, "/candidates/:id/reject", authz.PermissionFinancialWrite, handleRejectCandidate(cfg.Candidates, logger), logger)
 		}
 
 		if cfg.Imports != nil {

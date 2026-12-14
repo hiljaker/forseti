@@ -36,6 +36,22 @@ type ApiKey struct {
 	RevokedAt      pgtype.Timestamptz
 }
 
+type Approval struct {
+	ID              uuid.UUID
+	OrganizationID  uuid.UUID
+	EntityType      string
+	EntityID        uuid.UUID
+	RequestedByType string
+	RequestedBy     pgtype.UUID
+	ApprovedByType  pgtype.Text
+	ApprovedBy      pgtype.UUID
+	Payload         []byte
+	Status          string
+	Note            pgtype.Text
+	CreatedAt       pgtype.Timestamptz
+	DecidedAt       pgtype.Timestamptz
+}
+
 type AuditEvent struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
@@ -114,6 +130,25 @@ type BankStatementEntry struct {
 	Status          string
 }
 
+type CandidateMatch struct {
+	ID                 uuid.UUID
+	OrganizationID     uuid.UUID
+	RunID              uuid.UUID
+	Layer              string
+	LeftEntityType     string
+	LeftEntityID       uuid.UUID
+	RightEntityType    string
+	RightEntityID      uuid.UUID
+	Score              pgtype.Numeric
+	Evidence           []byte
+	RuleID             pgtype.UUID
+	RuleVersion        pgtype.Int4
+	ResultMatchGroupID pgtype.UUID
+	ResultAllocationID pgtype.UUID
+	Status             string
+	CreatedAt          pgtype.Timestamptz
+}
+
 type ExceptionCase struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
@@ -184,6 +219,25 @@ type FeeSchedule struct {
 	CreatedAt         pgtype.Timestamptz
 }
 
+type FinancialEntry struct {
+	ID                    uuid.UUID
+	OrganizationID        uuid.UUID
+	ProviderAccountID     uuid.UUID
+	ProviderTransactionID pgtype.UUID
+	ModificationID        pgtype.UUID
+	EntryType             string
+	Direction             string
+	AmountMinor           int64
+	Currency              string
+	OccurredAt            pgtype.Timestamptz
+	EffectiveDate         pgtype.Date
+	Source                string
+	Provenance            []byte
+	Status                string
+	SourceKey             string
+	CreatedAt             pgtype.Timestamptz
+}
+
 type IdempotencyKey struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
@@ -223,6 +277,17 @@ type ImportRowError struct {
 	ErrorCode      string
 	ErrorMessage   string
 	RowHash        string
+}
+
+type MatchGroup struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	RunID          uuid.UUID
+	Layer          string
+	Status         string
+	RuleVersion    int
+	Evidence       []byte
+	CreatedAt      pgtype.Timestamptz
 }
 
 type MatchingRule struct {
@@ -354,6 +419,26 @@ type RawSource struct {
 	ReceivedAt     pgtype.Timestamptz
 }
 
+type ReconciliationRun struct {
+	ID                 uuid.UUID
+	OrganizationID     uuid.UUID
+	ProviderAccountID  uuid.UUID
+	PeriodID           pgtype.UUID
+	Layer              string
+	RangeFrom          pgtype.Date
+	RangeTo            pgtype.Date
+	Status             string
+	RuleSetHash        string
+	ExpectedTotalMinor int64
+	MatchRate          pgtype.Numeric
+	ExceptionCount     int
+	ErrorMessage       pgtype.Text
+	StartedAt          pgtype.Timestamptz
+	FinishedAt         pgtype.Timestamptz
+	TriggeredBy        pgtype.UUID
+	CreatedAt          pgtype.Timestamptz
+}
+
 type ReservePolicy struct {
 	ID                   uuid.UUID
 	OrganizationID       uuid.UUID
@@ -374,6 +459,15 @@ type ReservePolicy struct {
 type Role struct {
 	ID   uuid.UUID
 	Name string
+}
+
+type RunRuleVersion struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	RunID          uuid.UUID
+	RuleID         uuid.UUID
+	RuleVersion    int
+	CreatedAt      pgtype.Timestamptz
 }
 
 type Session struct {

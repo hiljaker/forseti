@@ -418,6 +418,17 @@ Catatan: candidate tidak auto-match. Accept menghasilkan manual match yang mengi
 | status                  | TEXT        | active/reversed              |
 | created_at              | TIMESTAMPTZ |                              |
 
+Catatan implementasi Sprint 6:
+
+- `reconciliation_runs.period_id` nullable sampai Sprint 10; `expected_total_minor` adalah snapshot nominal expected payment dalam rentang run.
+- `run_number`, `input_snapshot_hash`, `run_inputs`, dan rerun belum diisi; scope T11.5.
+- `match_groups.run_id` wajib. Setiap cluster expected payment membuat satu group, termasuk match tunggal.
+- `allocations.match_group_id` sekarang memiliki FK composite `(organization_id, match_group_id)`.
+- `run_rule_versions` menyimpan rule dan versi yang dipakai run; hash set disimpan di `reconciliation_runs.rule_set_hash`.
+- `financial_entries.source_key` wajib dan unik per organisasi. Allocation aktif otomatis membuat `payment_credit` dengan source key `allocation:<id>:payment_credit`; entry fee/tax/refund/chargeback/adjustment/rounding dicatat oleh service. `effective_date` memakai GMT+7.
+- Index unik `modifications (organization_id, id)` ditambahkan agar financial entry bisa mereferensikan modification dengan FK composite.
+- `candidate_matches.run_id` wajib di Sprint 6. Satu pasangan open unik per organisasi. Accept menautkan `result_allocation_id` dan menutup kandidat; reject/expired juga menutup. Kandidat stale tidak bisa di-accept.
+
 Catatan implementasi Sprint 3:
 
 - `provider_transactions.raw_source_id` dan `modifications.raw_source_id` nullable tanpa FK sampai tabel `raw_sources` dibuat di Sprint 4.

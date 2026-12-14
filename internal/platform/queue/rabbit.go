@@ -21,12 +21,14 @@ const (
 	importRouteKey       = RouteImportReceived
 	webhookRouteKey      = RouteWebhookReceived
 	providerSyncRouteKey = RouteProviderSyncRequested
+	matchingRunRouteKey  = RouteMatchingRunRequested
 )
 
 const (
 	RouteImportReceived        = "import.received"
 	RouteWebhookReceived       = "webhook.received"
 	RouteProviderSyncRequested = "provider.sync.requested"
+	RouteMatchingRunRequested  = "matching.run.requested"
 )
 
 type Publisher interface {
@@ -70,7 +72,7 @@ func (r *Rabbit) declare() error {
 	if _, err := r.channel.QueueDeclare(importDLQName, true, false, false, false, nil); err != nil {
 		return fmt.Errorf("declare import dlq: %w", err)
 	}
-	for _, routeKey := range []string{importRouteKey, webhookRouteKey, providerSyncRouteKey} {
+	for _, routeKey := range []string{importRouteKey, webhookRouteKey, providerSyncRouteKey, matchingRunRouteKey} {
 		if err := r.channel.QueueBind(importDLQName, routeKey, deadLetterName, false, nil); err != nil {
 			return fmt.Errorf("bind import dlq %s: %w", routeKey, err)
 		}
@@ -82,7 +84,7 @@ func (r *Rabbit) declare() error {
 	if _, err := r.channel.QueueDeclare(importQueueName, true, false, false, false, args); err != nil {
 		return fmt.Errorf("declare import queue: %w", err)
 	}
-	for _, routeKey := range []string{importRouteKey, webhookRouteKey, providerSyncRouteKey} {
+	for _, routeKey := range []string{importRouteKey, webhookRouteKey, providerSyncRouteKey, matchingRunRouteKey} {
 		if err := r.channel.QueueBind(importQueueName, routeKey, exchangeName, false, nil); err != nil {
 			return fmt.Errorf("bind worker queue %s: %w", routeKey, err)
 		}

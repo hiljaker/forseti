@@ -19,6 +19,7 @@ var allPermissions = []Permission{
 	PermissionExceptionInvestigate,
 	PermissionExceptionResolve,
 	PermissionExceptionApprove,
+	PermissionApprovalDecide,
 	PermissionPeriodClose,
 	PermissionOrganizationRead,
 	PermissionOrganizationWrite,
@@ -52,6 +53,7 @@ func TestCanMatrix(t *testing.T) {
 			PermissionExceptionInvestigate,
 			PermissionExceptionResolve,
 			PermissionExceptionApprove,
+			PermissionApprovalDecide,
 			PermissionPeriodClose,
 			PermissionOrganizationRead,
 			PermissionConfigRead,
@@ -139,6 +141,7 @@ func TestAdminCannotWriteFinancial(t *testing.T) {
 		PermissionExceptionInvestigate,
 		PermissionExceptionResolve,
 		PermissionExceptionApprove,
+		PermissionApprovalDecide,
 		PermissionPeriodClose,
 	} {
 		if Can(roles, permission) {

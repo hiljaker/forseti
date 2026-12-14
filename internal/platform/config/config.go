@@ -34,47 +34,50 @@ const (
 	defaultSessionTTL             = 24 * time.Hour
 	defaultImportMaxBytes         = 100 << 20
 	defaultWebhookMaxBytes        = 1 << 20
+	defaultManualMatchThreshold   = 0
 	defaultWorkerMetricsAddr      = ":9091"
 	webhookSecretPrefix           = "WEBHOOK_SECRET_"
 )
 
 type Config struct {
-	AppEnv               AppEnv
-	HTTPPort             int
-	LogLevel             LogLevel
-	ShutdownTimeout      time.Duration
-	SessionTTL           time.Duration
-	DatabaseURL          string
-	MigrateDatabaseURL   string
-	DBMaxConns           int32
-	ImportMaxBytes       int64
-	WebhookMaxBytes      int64
-	WebhookSecrets       map[string]string
-	WorkerMetricsAddr    string
-	RabbitMQURL          string
-	S3Endpoint           string
-	S3Bucket             string
-	S3Region             string
-	S3AccessKey          string
-	S3SecretKey          string
-	OTELExporterEndpoint string
-	OTELExporterHeaders  string
+	AppEnv                            AppEnv
+	HTTPPort                          int
+	LogLevel                          LogLevel
+	ShutdownTimeout                   time.Duration
+	SessionTTL                        time.Duration
+	DatabaseURL                       string
+	MigrateDatabaseURL                string
+	DBMaxConns                        int32
+	ImportMaxBytes                    int64
+	WebhookMaxBytes                   int64
+	WebhookSecrets                    map[string]string
+	ManualMatchApprovalThresholdMinor int64
+	WorkerMetricsAddr                 string
+	RabbitMQURL                       string
+	S3Endpoint                        string
+	S3Bucket                          string
+	S3Region                          string
+	S3AccessKey                       string
+	S3SecretKey                       string
+	OTELExporterEndpoint              string
+	OTELExporterHeaders               string
 }
 
 // Load membaca environment, menerapkan default, lalu memvalidasi hasilnya.
 // File .env tidak dibaca otomatis; gunakan shell/Compose untuk memuatnya.
 func Load() (Config, error) {
 	cfg := Config{
-		AppEnv:            AppEnvDevelopment,
-		HTTPPort:          8080,
-		LogLevel:          LogLevelInfo,
-		ShutdownTimeout:   10 * time.Second,
-		SessionTTL:        defaultSessionTTL,
-		DBMaxConns:        defaultDBMaxConns,
-		ImportMaxBytes:    defaultImportMaxBytes,
-		WebhookMaxBytes:   defaultWebhookMaxBytes,
-		WebhookSecrets:    make(map[string]string),
-		WorkerMetricsAddr: defaultWorkerMetricsAddr,
+		AppEnv:                            AppEnvDevelopment,
+		HTTPPort:                          8080,
+		LogLevel:                          LogLevelInfo,
+		ShutdownTimeout:                   10 * time.Second,
+		SessionTTL:                        defaultSessionTTL,
+		DBMaxConns:                        defaultDBMaxConns,
+		ImportMaxBytes:                    defaultImportMaxBytes,
+		WebhookMaxBytes:                   defaultWebhookMaxBytes,
+		WebhookSecrets:                    make(map[string]string),
+		ManualMatchApprovalThresholdMinor: defaultManualMatchThreshold,
+		WorkerMetricsAddr:                 defaultWorkerMetricsAddr,
 	}
 
 	if value := strings.TrimSpace(os.Getenv("APP_ENV")); value != "" {
@@ -152,6 +155,14 @@ func Load() (Config, error) {
 		}
 		cfg.WebhookMaxBytes = maxBytes
 	}
+
+	if value := strings.TrimSpace(os.Getenv("MANUAL_MATCH_APPROVAL_THRESHOLD_MINOR")); value != "" {
+		threshold, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			return Config{}, fmt.Errorf("MANUAL_MATCH_APPROVAL_THRESHOLD_MINOR must be an integer: %q", value)
+		}
+		cfg.ManualMatchApprovalThresholdMinor = threshold
+	}
 	for _, entry := range os.Environ() {
 		key, value, ok := strings.Cut(entry, "=")
 		if !ok || !strings.HasPrefix(key, webhookSecretPrefix) {
@@ -224,6 +235,9 @@ func (c Config) Validate() error {
 
 	if c.WebhookMaxBytes < 1 {
 		return fmt.Errorf("WEBHOOK_MAX_BYTES must be greater than zero: %d", c.WebhookMaxBytes)
+	}
+	if c.ManualMatchApprovalThresholdMinor < 0 {
+		return fmt.Errorf("MANUAL_MATCH_APPROVAL_THRESHOLD_MINOR must not be negative: %d", c.ManualMatchApprovalThresholdMinor)
 	}
 	for providerCode, secret := range c.WebhookSecrets {
 		if len(secret) < 32 {

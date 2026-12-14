@@ -62,6 +62,20 @@ func (f *fakeProviderSyncProcessor) Process(_ context.Context, tenant repository
 	return f.err
 }
 
+type fakeMatchingRunProcessor struct {
+	runID  uuid.UUID
+	tenant repository.Tenant
+	called bool
+	err    error
+}
+
+func (f *fakeMatchingRunProcessor) ProcessRun(_ context.Context, tenant repository.Tenant, runID uuid.UUID) error {
+	f.tenant = tenant
+	f.runID = runID
+	f.called = true
+	return f.err
+}
+
 func TestRunWorkerHandlesImportMessage(t *testing.T) {
 	importID := uuid.New()
 	orgID := uuid.New()
@@ -78,6 +92,7 @@ func TestRunWorkerHandlesImportMessage(t *testing.T) {
 		Processor:      processor,
 		EventProcessor: &fakeEventProcessor{},
 		ProviderSync:   &fakeProviderSyncProcessor{},
+		MatchingRun:    &fakeMatchingRunProcessor{},
 	}); err != nil {
 		t.Fatalf("RunWorker() error = %v", err)
 	}
@@ -108,6 +123,7 @@ func TestRunWorkerHandlesWebhookMessage(t *testing.T) {
 		Processor:      &fakeProcessor{},
 		EventProcessor: processor,
 		ProviderSync:   &fakeProviderSyncProcessor{},
+		MatchingRun:    &fakeMatchingRunProcessor{},
 	}); err != nil {
 		t.Fatalf("RunWorker() error = %v", err)
 	}
@@ -132,10 +148,36 @@ func TestRunWorkerHandlesProviderSyncMessage(t *testing.T) {
 		Processor:      &fakeProcessor{},
 		EventProcessor: &fakeEventProcessor{},
 		ProviderSync:   processor,
+		MatchingRun:    &fakeMatchingRunProcessor{},
 	}); err != nil {
 		t.Fatalf("RunWorker() error = %v", err)
 	}
 	if !processor.called || processor.providerAccountID != accountID || processor.tenant.OrganizationID() != orgID {
+		t.Errorf("processor = %+v", processor)
+	}
+}
+
+func TestRunWorkerHandlesMatchingRunMessage(t *testing.T) {
+	runID := uuid.New()
+	orgID := uuid.New()
+	body, err := json.Marshal(map[string]string{
+		"run_id":          runID.String(),
+		"organization_id": orgID.String(),
+	})
+	if err != nil {
+		t.Fatalf("marshal payload: %v", err)
+	}
+	processor := &fakeMatchingRunProcessor{}
+	if err := RunWorker(context.Background(), WorkerDependencies{
+		Consumer:       &fakeConsumer{routingKey: "matching.run.requested", body: body},
+		Processor:      &fakeProcessor{},
+		EventProcessor: &fakeEventProcessor{},
+		ProviderSync:   &fakeProviderSyncProcessor{},
+		MatchingRun:    processor,
+	}); err != nil {
+		t.Fatalf("RunWorker() error = %v", err)
+	}
+	if !processor.called || processor.runID != runID || processor.tenant.OrganizationID() != orgID {
 		t.Errorf("processor = %+v", processor)
 	}
 }

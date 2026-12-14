@@ -128,6 +128,31 @@ SELECT * FROM allocations
 WHERE organization_id = $1 AND expected_payment_id = $2
 ORDER BY created_at, id;
 
+-- name: GetAllocation :one
+SELECT * FROM allocations WHERE id = $1 AND organization_id = $2;
+
+-- name: LockAllocation :one
+SELECT * FROM allocations WHERE id = $1 AND organization_id = $2 FOR UPDATE;
+
+-- name: UpdateAllocationStatus :one
+UPDATE allocations SET status = $3
+WHERE id = $1 AND organization_id = $2
+RETURNING *;
+
+-- name: SumActiveAllocationsForExpectedPayment :one
+SELECT COALESCE(SUM(amount_minor), 0)::bigint AS total
+FROM allocations
+WHERE organization_id = $1
+  AND expected_payment_id = $2
+  AND status = 'active';
+
+-- name: SumActiveAllocationsForTransaction :one
+SELECT COALESCE(SUM(amount_minor), 0)::bigint AS total
+FROM allocations
+WHERE organization_id = $1
+  AND provider_transaction_id = $2
+  AND status = 'active';
+
 -- name: CreateProviderEventIfAbsent :one
 INSERT INTO provider_events (
     id, organization_id, provider_account_id, provider_event_id, event_type,

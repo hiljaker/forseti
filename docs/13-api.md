@@ -318,8 +318,10 @@ Contoh create:
 ```json
 POST /v1/reconciliation-runs
 {
-  "period_id": "per_01H...",
-  "layer": "all"
+  "provider_account_id": "pa_01H...",
+  "layer": "payment",
+  "from": "2026-12-01",
+  "to": "2026-12-07"
 }
 ```
 
@@ -331,6 +333,13 @@ Response `202`:
   "status": "queued"
 }
 ```
+
+Sampai Domain D tersedia, `period_id` opsional dan matching run dibatasi oleh
+`provider_account_id` + rentang tanggal. `period_id`, `run_number`, input
+snapshot, dan rerun diselesaikan di T11.5. Run tanpa rule payment aktif
+ditolak `422 UNPROCESSABLE`. `GET /v1/reconciliation-runs/{id}/summary`
+mengembalikan total expected, allocated, jumlah allocation/group, exception,
+dan match rate.
 
 ### 4.8 Manual match
 
@@ -356,9 +365,9 @@ POST /v1/matches/manual
 }
 ```
 
-Jika di atas threshold, response `202` memuat `approval_id`; approval record memakai `entity_type = manual_match`.
+Jika di atas threshold, response `202` memuat `approval_id`; approval record memakai `entity_type = manual_match`. Threshold dibaca dari `MANUAL_MATCH_APPROVAL_THRESHOLD_MINOR` (default `0`, artinya semua manual match positif membutuhkan approval). Allocation `pending_approval` tidak mengubah total/status expected payment maupun provider transaction sampai supervisor approve. Reject tidak memiliki efek finansial.
 
-Kandidat matching disimpan di `candidate_matches`. `accept` membuat manual match (dan approval jika di atas threshold); `reject` menutup kandidat.
+Kandidat matching disimpan di `candidate_matches`. `accept` membuat manual match untuk remaining amount saat itu dan mengikuti threshold approval; `reject` menutup kandidat. Kandidat tidak pernah auto-match. Kandidat dibuat oleh matching run dari rule `match_type=candidate`; skor amount/date/reference disimpan di evidence. Accept pada kandidat yang sudah tidak open atau tanpa remaining ditolak `409`.
 
 ### 4.9 Exception
 
