@@ -168,10 +168,80 @@ func TestSettlementBatchRoundingAndCarryForward(t *testing.T) {
 	}
 }
 
+func TestSettlementBatchNegativeNetAndCarryForward(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newBatchFixture(t, repo)
+	payment := batchEntry(t, repo, fixture, domain.FinancialEntryPaymentCredit, domain.FinancialDirectionIn, 100_000)
+	fee := batchEntry(t, repo, fixture, domain.FinancialEntryFeeDebit, domain.FinancialDirectionOut, 150_000)
+	result, err := fixture.service.CreateBatch(context.Background(), fixture.tenant, testAuditInfo(), settlement.CreateBatchInput{
+		ProviderAccountID: fixture.account.ID,
+		PeriodStart:       fixture.occurredAt.AddDate(0, 0, -1),
+		PeriodEnd:         fixture.occurredAt,
+		Currency:          "IDR",
+		GrossMinor:        100_000,
+		FeeMinor:          150_000,
+		TaxMinor:          0,
+		NetMinor:          -50_000,
+		CarryForwardMinor: -50_000,
+		OccurredAt:        fixture.occurredAt,
+		Lines: []settlement.BatchLineInput{
+			{FinancialEntryID: payment.ID, AmountMinor: 100_000, Type: domain.SettlementLinePaymentCredit, Direction: domain.FinancialDirectionIn},
+			{FinancialEntryID: fee.ID, AmountMinor: 150_000, Type: domain.SettlementLineFeeDebit, Direction: domain.FinancialDirectionOut},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateBatch() error = %v", err)
+	}
+	if result.Batch.NetMinor != -50_000 || result.Batch.CarryForwardMinor != -50_000 {
+		t.Errorf("batch = %+v", result.Batch)
+	}
+	if _, err := fixture.service.VerifyBatch(context.Background(), fixture.tenant, result.Batch.ID); err != nil {
+		t.Fatalf("VerifyBatch() error = %v", err)
+	}
+	entries, err := repo.ListFinancialEntriesByRange(context.Background(), fixture.tenant, "IDR", fixture.occurredAt, fixture.occurredAt)
+	if err != nil {
+		t.Fatalf("ListFinancialEntriesByRange() error = %v", err)
+	}
+	for _, entry := range entries {
+		if entry.SourceKey == "carry_forward" {
+			t.Error("carry forward must not be recorded as financial entry")
+		}
+	}
+}
+
+func TestSettlementBatchRejectsLineMismatch(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newBatchFixture(t, repo)
+	payment := batchEntry(t, repo, fixture, domain.FinancialEntryPaymentCredit, domain.FinancialDirectionIn, 1_000_000)
+	fee := batchEntry(t, repo, fixture, domain.FinancialEntryFeeDebit, domain.FinancialDirectionOut, 25_000)
+	tax := batchEntry(t, repo, fixture, domain.FinancialEntryTaxDebit, domain.FinancialDirectionOut, 2_750)
+	_, err := fixture.service.CreateBatch(context.Background(), fixture.tenant, testAuditInfo(), settlement.CreateBatchInput{
+		ProviderAccountID: fixture.account.ID,
+		PeriodStart:       fixture.occurredAt.AddDate(0, 0, -1),
+		PeriodEnd:         fixture.occurredAt,
+		Currency:          "IDR",
+		GrossMinor:        1_000_000,
+		FeeMinor:          25_000,
+		TaxMinor:          2_750,
+		NetMinor:          972_250,
+		OccurredAt:        fixture.occurredAt,
+		Lines: []settlement.BatchLineInput{
+			{FinancialEntryID: payment.ID, AmountMinor: 500_000, Type: domain.SettlementLinePaymentCredit, Direction: domain.FinancialDirectionIn},
+			{FinancialEntryID: fee.ID, AmountMinor: 25_000, Type: domain.SettlementLineFeeDebit, Direction: domain.FinancialDirectionOut},
+			{FinancialEntryID: tax.ID, AmountMinor: 2_750, Type: domain.SettlementLineTaxDebit, Direction: domain.FinancialDirectionOut},
+		},
+	})
+	if !errors.Is(err, settlement.ErrBatchLineMismatch) {
+		t.Errorf("CreateBatch() error = %v, want ErrBatchLineMismatch", err)
+	}
+}
+
 func TestSettlementBatchRejectsLargeNetVariance(t *testing.T) {
 	repo := newTestRepository(t)
 	fixture := newBatchFixture(t, repo)
 	payment := batchEntry(t, repo, fixture, domain.FinancialEntryPaymentCredit, domain.FinancialDirectionIn, 1_000_000)
+	fee := batchEntry(t, repo, fixture, domain.FinancialEntryFeeDebit, domain.FinancialDirectionOut, 25_000)
+	tax := batchEntry(t, repo, fixture, domain.FinancialEntryTaxDebit, domain.FinancialDirectionOut, 2_750)
 	_, err := fixture.service.CreateBatch(context.Background(), fixture.tenant, testAuditInfo(), settlement.CreateBatchInput{
 		ProviderAccountID: fixture.account.ID,
 		PeriodStart:       fixture.occurredAt.AddDate(0, 0, -1),
@@ -184,6 +254,8 @@ func TestSettlementBatchRejectsLargeNetVariance(t *testing.T) {
 		OccurredAt:        fixture.occurredAt,
 		Lines: []settlement.BatchLineInput{
 			{FinancialEntryID: payment.ID, AmountMinor: 1_000_000, Type: domain.SettlementLinePaymentCredit, Direction: domain.FinancialDirectionIn},
+			{FinancialEntryID: fee.ID, AmountMinor: 25_000, Type: domain.SettlementLineFeeDebit, Direction: domain.FinancialDirectionOut},
+			{FinancialEntryID: tax.ID, AmountMinor: 2_750, Type: domain.SettlementLineTaxDebit, Direction: domain.FinancialDirectionOut},
 		},
 	})
 	if !errors.Is(err, settlement.ErrBatchNetMismatch) {

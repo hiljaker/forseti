@@ -50,6 +50,23 @@ func (s *Service) CreateBatch(ctx context.Context, tenant repository.Tenant, aud
 		return repository.CreateSettlementBatchResult{}, fmt.Errorf("%w: invalid provider or currency", ErrInvalidFeeInput)
 	}
 
+	lineGross := int64(0)
+	lineFee := int64(0)
+	lineTax := int64(0)
+	for _, line := range input.Lines {
+		switch line.Type {
+		case domain.SettlementLinePaymentCredit:
+			lineGross += line.AmountMinor
+		case domain.SettlementLineFeeDebit:
+			lineFee += line.AmountMinor
+		case domain.SettlementLineTaxDebit:
+			lineTax += line.AmountMinor
+		}
+	}
+	if lineGross != input.GrossMinor || lineFee != input.FeeMinor || lineTax != input.TaxMinor {
+		return repository.CreateSettlementBatchResult{}, fmt.Errorf("%w: header/lines gross=%d/%d fee=%d/%d tax=%d/%d", ErrBatchLineMismatch, input.GrossMinor, lineGross, input.FeeMinor, lineFee, input.TaxMinor, lineTax)
+	}
+
 	computedNet, err := checkedSub(input.GrossMinor, input.FeeMinor)
 	if err != nil {
 		return repository.CreateSettlementBatchResult{}, err

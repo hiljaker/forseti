@@ -186,6 +186,70 @@ func TestApplyFeeCreatesWithholdingTax(t *testing.T) {
 	}
 }
 
+func TestBetaFeeAtPayoutProducesNetSettlement(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Beta Fee Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	tenant, _ := repository.NewTenant(org.ID)
+	account := newProviderAccount(t, repo, tenant)
+	feeScheduleFixture(t, repo, tenant, account, domain.FeeTimingAtPayout)
+	transaction := feeTransaction(t, repo, tenant, account)
+	occurredAt := time.Now().UTC()
+	service := settlement.NewService(repo)
+
+	if err := service.ApplyFeeAtSettlement(ctx, tenant, account.ID, transaction.ID, 1_000_000, "IDR", occurredAt); err != nil {
+		t.Fatalf("ApplyFeeAtSettlement() error = %v", err)
+	}
+	if _, err := repo.CreateFinancialEntryIfAbsent(ctx, repository.CreateFinancialEntryParams{
+		Tenant:                tenant,
+		ProviderAccountID:     account.ID,
+		ProviderTransactionID: &transaction.ID,
+		EntryType:             domain.FinancialEntryPaymentCredit,
+		Direction:             domain.FinancialDirectionIn,
+		AmountMinor:           1_000_000,
+		Currency:              "IDR",
+		OccurredAt:            occurredAt,
+		EffectiveDate:         occurredAt,
+		Source:                domain.FinancialEntrySourceProvider,
+		Status:                domain.FinancialEntryStatusActive,
+		SourceKey:             "test:beta-gross:" + transaction.ID.String(),
+	}); err != nil {
+		t.Fatalf("CreateFinancialEntry(gross) error = %v", err)
+	}
+	payout, err := repo.CreateFinancialEntry(ctx, repository.CreateFinancialEntryParams{
+		Tenant:            tenant,
+		ProviderAccountID: account.ID,
+		EntryType:         domain.FinancialEntryPayoutDebit,
+		Direction:         domain.FinancialDirectionOut,
+		AmountMinor:       1_000_000,
+		Currency:          "IDR",
+		OccurredAt:        occurredAt,
+		EffectiveDate:     occurredAt,
+		Source:            domain.FinancialEntrySourceManual,
+		Status:            domain.FinancialEntryStatusActive,
+		SourceKey:         "test:beta-payout:" + uuid.NewString(),
+	})
+	if err != nil {
+		t.Fatalf("CreateFinancialEntry(payout) error = %v", err)
+	}
+	if err := service.ApplyFeeAtPayout(ctx, tenant, payout, 1_000_000); err != nil {
+		t.Fatalf("ApplyFeeAtPayout() error = %v", err)
+	}
+	net, err := service.Net(ctx, tenant, "IDR", occurredAt, occurredAt)
+	if err != nil {
+		t.Fatalf("Net() error = %v", err)
+	}
+	if net.Net != 972_250 {
+		t.Errorf("net = %d, want 972250; breakdown=%+v", net.Net, net)
+	}
+	if net.Fees != 25_000 || net.Taxes != 2_750 {
+		t.Errorf("fee/tax = %+v", net)
+	}
+}
+
 func TestApplyFeeAtSettlementSkipsPayoutTiming(t *testing.T) {
 	repo := newTestRepository(t)
 	ctx := context.Background()

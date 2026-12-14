@@ -54,6 +54,7 @@ func TestCalculateNetRefundChargebackRounding(t *testing.T) {
 		entry(org, "IDR", domain.FinancialEntryRoundingAdjustment, domain.FinancialDirectionIn, 500),
 		entry(org, "IDR", domain.FinancialEntryRoundingAdjustment, domain.FinancialDirectionOut, 250),
 		entry(org, "IDR", domain.FinancialEntryReserveHold, domain.FinancialDirectionOut, 50_000),
+		entry(org, "IDR", domain.FinancialEntryPayoutDebit, domain.FinancialDirectionOut, 500_000),
 	}
 	result, err := CalculateNet(entries)
 	if err != nil {
