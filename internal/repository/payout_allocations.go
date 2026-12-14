@@ -131,14 +131,7 @@ func (r *Repository) allocatePayoutTx(ctx context.Context, queries *sqlcgen.Quer
 		if batchRow.Status == string(domain.SettlementBatchStatusReversed) {
 			return domain.PayoutAllocation{}, domain.Payout{}, nil, fmt.Errorf("%w: settlement batch is reversed", ErrInvalidReference)
 		}
-		targetTotal, err := queries.SumActivePayoutAllocationsForBatch(ctx, sqlcgen.SumActivePayoutAllocationsForBatchParams{
-			OrganizationID:    params.Tenant.OrganizationID(),
-			SettlementBatchID: nullableUUID(params.SettlementBatchID),
-		})
-		if err != nil {
-			return domain.PayoutAllocation{}, domain.Payout{}, nil, mapError(err)
-		}
-		if batchRow.NetMinor <= 0 || targetTotal+params.AmountMinor > batchRow.NetMinor {
+		if batchRow.NetMinor <= 0 {
 			return domain.PayoutAllocation{}, domain.Payout{}, nil, ErrOverAllocation
 		}
 	}

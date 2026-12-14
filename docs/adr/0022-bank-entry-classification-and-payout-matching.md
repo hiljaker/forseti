@@ -32,6 +32,9 @@ karena tabel `payouts` belum ada.
   `financial_entry_id` agar satu match tidak dihitung dua kali.
 - Invariant: total match aktif tidak boleh melebihi bank entry maupun payout.
 - `effective_date` tetap memakai `value_date`, fallback `booking_date`.
+- Sanity check saldo berjalan otomatis setelah import jika statement menyediakan
+  `balance_minor` berurutan. Mismatch membuat exception
+  `bank_balance_mismatch`; data statement tidak diubah.
 
 ## Consequences
 

@@ -25,6 +25,9 @@ type fakeBankService struct {
 	lastList      bank.ListInput
 	lastSummary   bank.NetBankCredit
 	lastAccountID uuid.UUID
+	lastClassify  bank.ClassifyInput
+	lastAudit     repository.AuditInfo
+	lastEntryID   uuid.UUID
 }
 
 func (f *fakeBankService) List(_ context.Context, _ repository.Tenant, input bank.ListInput) ([]domain.BankEntry, error) {
@@ -38,6 +41,12 @@ func (f *fakeBankService) NetBankCredit(_ context.Context, _ repository.Tenant, 
 	f.lastAccountID = bankAccountID
 	f.lastSummary = bank.NetBankCredit{From: from, To: to}
 	return f.summary, f.err
+}
+func (f *fakeBankService) Classify(_ context.Context, _ repository.Tenant, audit repository.AuditInfo, id uuid.UUID, input bank.ClassifyInput) (domain.BankEntry, error) {
+	f.lastAudit = audit
+	f.lastEntryID = id
+	f.lastClassify = input
+	return f.entry, f.err
 }
 
 func TestListBankEntriesEndpoint(t *testing.T) {
@@ -129,5 +138,49 @@ func TestBankEntriesInvalidFilter(t *testing.T) {
 	router.ServeHTTP(response, request)
 	if response.Code != http.StatusBadRequest {
 		t.Errorf("status = %d, want 400", response.Code)
+	}
+}
+
+func TestClassifyBankEntryEndpoint(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	entryID := uuid.New()
+	payoutID := uuid.New()
+	service := &fakeBankService{entry: domain.BankEntry{
+		ID:            entryID,
+		EntryType:     domain.BankEntryTypeReturnDebit,
+		Direction:     domain.BankDirectionOut,
+		AmountMinor:   100_000,
+		Currency:      "IDR",
+		EffectiveDate: time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC),
+		Status:        "active",
+		CreatedAt:     time.Now().UTC(),
+	}}
+	router := NewRouter(RouterConfig{
+		Auth: &fakeAuthService{principal: principalWithRoles(domain.RoleAnalyst)},
+		Bank: service,
+	})
+	request := authenticatedRequest(http.MethodPatch, "/v1/bank-entries/"+entryID.String(), `{
+		"entry_type": "bank_return_debit",
+		"payout_id": "`+payoutID.String()+`",
+		"reason": "bank returned payout"
+	}`)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", response.Code, response.Body.String())
+	}
+	if service.lastEntryID != entryID || service.lastClassify.EntryType != "bank_return_debit" {
+		t.Errorf("classify input = %+v id=%s", service.lastClassify, service.lastEntryID)
+	}
+	if service.lastAudit.ActorType != domain.AuditActorUser {
+		t.Errorf("audit actor = %q", service.lastAudit.ActorType)
+	}
+
+	service.err = repository.ErrInvalidReference
+	request = authenticatedRequest(http.MethodPatch, "/v1/bank-entries/"+entryID.String(), `{"entry_type":"bank_return_debit"}`)
+	response = httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusConflict {
+		t.Errorf("invalid classification status = %d, want 409", response.Code)
 	}
 }

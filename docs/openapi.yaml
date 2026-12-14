@@ -969,6 +969,35 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [Bank entries]
+      operationId: classifyBankEntry
+      summary: Klasifikasikan bank entry
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BankEntryClassifyRequest"
+      responses:
+        "200":
+          description: Bank entry terklasifikasi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankEntry"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /v1/bank-accounts/{id}/bank-summary:
     get:
@@ -2731,6 +2760,21 @@ components:
         next_cursor:
           type: string
           nullable: true
+
+    BankEntryClassifyRequest:
+      type: object
+      required: [entry_type]
+      properties:
+        entry_type:
+          type: string
+          enum: [bank_credit, bank_fee_debit, bank_adjustment_debit, bank_adjustment_credit, bank_return_debit]
+        payout_id:
+          type: string
+          format: uuid
+          description: Wajib saat entry_type menjadi bank_return_debit.
+        reason:
+          type: string
+          maxLength: 500
 
     BankSummary:
       type: object

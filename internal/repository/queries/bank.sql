@@ -66,3 +66,47 @@ WHERE organization_id = $1
   AND effective_date >= $3
   AND effective_date <= $4
 GROUP BY entry_type, direction;
+
+-- name: UpdateBankEntryType :one
+UPDATE bank_entries
+SET entry_type = $3
+WHERE id = $1 AND organization_id = $2 AND status = 'active'
+RETURNING *;
+
+-- name: GetPayoutReturnByBankEntry :one
+SELECT * FROM payout_returns
+WHERE organization_id = $1 AND bank_entry_id = $2;
+
+-- name: ListBankStatementEntriesWithBalance :many
+SELECT * FROM bank_statement_entries
+WHERE organization_id = $1
+  AND bank_statement_id = $2
+  AND balance_minor IS NOT NULL
+ORDER BY row_number;
+
+-- name: GetOpenBankStatementException :one
+SELECT * FROM exception_cases
+WHERE organization_id = $1
+  AND type = 'bank_balance_mismatch'
+  AND entity_type = 'bank_statement'
+  AND entity_id = $2
+  AND currency = $3
+  AND status IN ('open', 'assigned', 'in_review', 'pending_approval', 'reopened')
+ORDER BY opened_at DESC
+LIMIT 1;
+
+-- name: UpdateBankStatementException :one
+UPDATE exception_cases
+SET amount_minor = $3,
+    evidence = $4
+WHERE id = $1 AND organization_id = $2
+RETURNING *;
+
+-- name: ResolveBankStatementException :one
+UPDATE exception_cases
+SET status = 'resolved',
+    resolved_at = now(),
+    resolution_type = $3,
+    resolution_note = $4
+WHERE id = $1 AND organization_id = $2
+RETURNING *;

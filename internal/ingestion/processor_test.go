@@ -77,6 +77,10 @@ func (s *fakeProcessorStore) UpdateBankStatementStatus(_ context.Context, _ repo
 	return s.bankStatement, nil
 }
 
+func (s *fakeProcessorStore) CheckBankStatementBalances(_ context.Context, _ repository.Tenant, _ uuid.UUID) (*domain.ExceptionCase, error) {
+	return nil, nil
+}
+
 func (s *fakeProcessorStore) CreateBankStatementEntryIfAbsent(_ context.Context, params repository.CreateBankStatementEntryParams) (domain.BankStatementEntry, bool, error) {
 	if entry, ok := s.bankStatementEntry[params.RowNumber]; ok {
 		return entry, false, nil

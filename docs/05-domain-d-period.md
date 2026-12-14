@@ -175,6 +175,10 @@ Aturan:
 - Bank statement yang tumpang tindih harus dicegah/ditandai.
 - Saldo akhir statement bisa dipakai untuk sanity check.
 
+Catatan implementasi Sprint 9: sanity check membandingkan `balance_minor`
+berurutan dengan signed amount. Mismatch membuat exception
+`bank_balance_mismatch` sekali per statement + currency, tanpa mengubah data.
+
 ## D.9 Acceptance scenarios
 
 |  No | Skenario                                | Hasil                                 |

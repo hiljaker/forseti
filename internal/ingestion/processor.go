@@ -36,6 +36,7 @@ type ProcessorStore interface {
 	GetBankStatementByImport(ctx context.Context, tenant repository.Tenant, importBatchID uuid.UUID) (domain.BankStatement, error)
 	CreateBankStatementIfAbsent(ctx context.Context, params repository.CreateBankStatementParams) (domain.BankStatement, bool, error)
 	UpdateBankStatementStatus(ctx context.Context, tenant repository.Tenant, id uuid.UUID, status domain.ImportStatus) (domain.BankStatement, error)
+	CheckBankStatementBalances(ctx context.Context, tenant repository.Tenant, bankStatementID uuid.UUID) (*domain.ExceptionCase, error)
 	CreateBankStatementEntryIfAbsent(ctx context.Context, params repository.CreateBankStatementEntryParams) (domain.BankStatementEntry, bool, error)
 	CreateBankEntryIfAbsent(ctx context.Context, params repository.CreateBankEntryParams) (domain.BankEntry, bool, error)
 }
@@ -386,6 +387,9 @@ func (p *Processor) processBankStatement(ctx context.Context, tenant repository.
 	status := domain.ImportStatusCompleted
 	if invalidRows > 0 {
 		status = domain.ImportStatusCompletedWithErrors
+	}
+	if _, err := p.store.CheckBankStatementBalances(ctx, tenant, statement.ID); err != nil {
+		return err
 	}
 	if _, err := p.store.UpdateBankStatementStatus(ctx, tenant, statement.ID, status); err != nil {
 		return err

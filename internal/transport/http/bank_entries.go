@@ -21,6 +21,13 @@ type BankService interface {
 	List(ctx context.Context, tenant repository.Tenant, input bank.ListInput) ([]domain.BankEntry, error)
 	Get(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.BankEntry, error)
 	NetBankCredit(ctx context.Context, tenant repository.Tenant, bankAccountID uuid.UUID, from, to time.Time) (bank.NetBankCredit, error)
+	Classify(ctx context.Context, tenant repository.Tenant, audit repository.AuditInfo, id uuid.UUID, input bank.ClassifyInput) (domain.BankEntry, error)
+}
+
+type bankEntryClassifyRequest struct {
+	EntryType string `json:"entry_type"`
+	PayoutID  string `json:"payout_id"`
+	Reason    string `json:"reason"`
 }
 
 type bankEntryResponse struct {
@@ -128,6 +135,39 @@ func handleGetBankEntry(service BankService, logger *slog.Logger) gin.HandlerFun
 	}
 }
 
+func handleClassifyBankEntry(service BankService, logger *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenant, audit, ok := importRequestContext(c)
+		if !ok {
+			return
+		}
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			AbortNotFound(c)
+			return
+		}
+		var request bankEntryClassifyRequest
+		if err := c.ShouldBindJSON(&request); err != nil {
+			AbortValidation(c, []FieldError{{Field: "body", Message: "must be valid JSON"}})
+			return
+		}
+		item, err := service.Classify(c.Request.Context(), tenant, repository.AuditInfo{
+			ActorType: audit.ActorType,
+			ActorID:   audit.ActorID,
+			RequestID: audit.RequestID,
+		}, id, bank.ClassifyInput{
+			EntryType: request.EntryType,
+			PayoutID:  request.PayoutID,
+			Reason:    request.Reason,
+		})
+		if err != nil {
+			handleBankError(c, logger, "classify bank entry failed", err)
+			return
+		}
+		c.JSON(stdhttp.StatusOK, bankEntryResponseFrom(item))
+	}
+}
+
 func handleBankNetCredit(service BankService, logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tenant, ok := requestTenant(c)
@@ -190,6 +230,8 @@ func handleBankError(c *gin.Context, logger *slog.Logger, action string, err err
 		AbortValidation(c, []FieldError{{Field: validation.Field, Message: validation.Message}})
 	case errors.Is(err, repository.ErrNotFound):
 		AbortNotFound(c)
+	case errors.Is(err, repository.ErrInvalidReference), errors.Is(err, repository.ErrOverAllocation):
+		AbortStateConflict(c, "bank entry classification is invalid for the current state")
 	default:
 		if logger != nil {
 			logger.Error(action, "error", err, "request_id", RequestID(c))

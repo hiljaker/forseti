@@ -34,6 +34,9 @@ func (f *fakeStore) GetBankEntry(_ context.Context, _ repository.Tenant, _ uuid.
 func (f *fakeStore) SumBankEntriesByType(_ context.Context, _ repository.Tenant, _ uuid.UUID, _, _ time.Time) ([]repository.BankEntryTotal, error) {
 	return f.totals, f.err
 }
+func (f *fakeStore) ClassifyBankEntry(_ context.Context, _ repository.ClassifyBankEntryParams) (domain.BankEntry, error) {
+	return f.entry, f.err
+}
 
 func testTenant(t *testing.T) repository.Tenant {
 	t.Helper()

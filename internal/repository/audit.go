@@ -36,6 +36,7 @@ const (
 	auditEntityPayoutAllocation   = "payout_allocation"
 	auditEntityPayoutReturn       = "payout_return"
 	auditEntityPayoutCarryForward = "payout_carry_forward"
+	auditEntityBankEntry          = "bank_entry"
 
 	auditActionOrganizationCreate        = "organization.create"
 	auditActionOrganizationUpdate        = "organization.update"
@@ -76,6 +77,7 @@ const (
 	auditActionPayoutAllocationCreate    = "payout_allocation.create"
 	auditActionPayoutReturnCreate        = "payout_return.create"
 	auditActionPayoutCarryForwardCreate  = "payout_carry_forward.create"
+	auditActionBankEntryClassify         = "bank_entry.classify"
 	auditActionExceptionResolve          = "exception.resolve"
 )
 

@@ -164,6 +164,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 		if cfg.Bank != nil {
 			protect(protected, http.MethodGet, "/bank-entries", authz.PermissionFinancialRead, handleListBankEntries(cfg.Bank, logger), logger)
 			protect(protected, http.MethodGet, "/bank-entries/:id", authz.PermissionFinancialRead, handleGetBankEntry(cfg.Bank, logger), logger)
+			protect(protected, http.MethodPatch, "/bank-entries/:id", authz.PermissionFinancialWrite, handleClassifyBankEntry(cfg.Bank, logger), logger)
 			protect(protected, http.MethodGet, "/bank-accounts/:id/bank-summary", authz.PermissionFinancialRead, handleBankNetCredit(cfg.Bank, logger), logger)
 		}
 

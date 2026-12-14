@@ -658,7 +658,9 @@ Check: minimal salah satu `value_date`/`booking_date` tidak null; `effective_dat
 
 Catatan: `bank_entries` adalah ledger bank-side, terpisah dari `financial_entries` provider. Ini tempat `bank_credit`, `bank_fee_debit`, `bank_return_debit`, dan `bank_adjustment_*`. `net_bank_credit = bank_credit - bank_fee_debit - bank_return_debit + bank_adjustment_credit - bank_adjustment_debit`.
 
-Catatan import bank: setiap baris statement valid membuat satu `bank_statement_entries` dan satu `bank_entries`. `statement_entry_id` unik. Arah `in` memetakan ke `bank_credit`; arah `out` awalnya `bank_adjustment_debit` netral sampai klasifikasi fee/return di sprint rekonsiliasi bank. Provenance eksplisit disimpan di `raw_source_id`, `import_batch_id`, dan `raw_row_id`; kolom nullable untuk entry manual. Lihat [ADR-0014](adr/0014-bank-statement-import.md).
+Catatan import bank: setiap baris statement valid membuat satu `bank_statement_entries` dan satu `bank_entries`. `statement_entry_id` unik. Arah `in` memetakan ke `bank_credit`; arah `out` awalnya `bank_adjustment_debit` netral sampai klasifikasi manual fee/return. Provenance eksplisit disimpan di `raw_source_id`, `import_batch_id`, dan `raw_row_id`; kolom nullable untuk entry manual. Lihat [ADR-0014](adr/0014-bank-statement-import.md).
+
+Catatan implementasi Sprint 9: klasifikasi `bank_fee_debit`/`bank_return_debit` memakai endpoint manual dan audit. Entry yang sudah matched tidak dapat direklasifikasi. Sanity check saldo berurutan membuat exception `bank_balance_mismatch` pada `exception_cases` tanpa mengubah statement entry.
 
 ### bank_matches
 
