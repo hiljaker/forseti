@@ -203,6 +203,20 @@ func TestRunServiceProcessesDeterministicMatch(t *testing.T) {
 	if tx.ReconciliationStatus != domain.ReconciliationStatusMatched {
 		t.Errorf("transaction reconciliation = %q, want matched", tx.ReconciliationStatus)
 	}
+	allocations, err := repo.ListAllocationsByExpectedPayment(ctx, tenant, expected.ID)
+	if err != nil {
+		t.Fatalf("ListAllocationsByExpectedPayment() error = %v", err)
+	}
+	if len(allocations) != 1 {
+		t.Fatalf("allocations = %d, want 1", len(allocations))
+	}
+	credit, err := repo.GetFinancialEntryBySourceKey(ctx, tenant, "allocation:"+allocations[0].ID.String()+":payment_credit")
+	if err != nil {
+		t.Fatalf("auto match has no payment credit: %v", err)
+	}
+	if credit.AmountMinor != 1_000_000 {
+		t.Errorf("credit amount = %d, want 1000000", credit.AmountMinor)
+	}
 	if rule.ID == uuid.Nil {
 		t.Error("rule id is nil")
 	}

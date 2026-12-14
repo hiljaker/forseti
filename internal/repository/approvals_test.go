@@ -71,6 +71,9 @@ func TestManualMatchAboveThresholdPendingUntilApproved(t *testing.T) {
 	if result.Allocation.Status != domain.AllocationStatusPendingApproval {
 		t.Fatalf("allocation status = %q, want pending_approval", result.Allocation.Status)
 	}
+	if _, err := repo.GetFinancialEntryBySourceKey(ctx, tenant, "allocation:"+result.Allocation.ID.String()+":payment_credit"); !errors.Is(err, repository.ErrNotFound) {
+		t.Fatalf("pending allocation created financial entry: %v", err)
+	}
 	payment, err := repo.GetExpectedPayment(ctx, tenant, expected.ID)
 	if err != nil {
 		t.Fatalf("GetExpectedPayment() error = %v", err)
@@ -102,6 +105,13 @@ func TestManualMatchAboveThresholdPendingUntilApproved(t *testing.T) {
 	}
 	if payment.Status != domain.ExpectedPaymentStatusPaid || payment.AmountAllocatedMinor != 1_000_000 {
 		t.Errorf("approved allocation not applied: %+v", payment)
+	}
+	credit, err := repo.GetFinancialEntryBySourceKey(ctx, tenant, "allocation:"+result.Allocation.ID.String()+":payment_credit")
+	if err != nil {
+		t.Fatalf("approved allocation has no payment credit: %v", err)
+	}
+	if credit.EntryType != domain.FinancialEntryPaymentCredit || credit.AmountMinor != 1_000_000 {
+		t.Errorf("credit = %+v", credit)
 	}
 	tx, err = repo.GetProviderTransaction(ctx, tenant, transaction.ID)
 	if err != nil {
@@ -146,6 +156,9 @@ func TestManualMatchBelowThresholdActive(t *testing.T) {
 	if payment.Status != domain.ExpectedPaymentStatusPaid {
 		t.Errorf("status = %q, want paid", payment.Status)
 	}
+	if _, err := repo.GetFinancialEntryBySourceKey(ctx, tenant, "allocation:"+result.Allocation.ID.String()+":payment_credit"); err != nil {
+		t.Fatalf("active manual allocation has no payment credit: %v", err)
+	}
 }
 
 func TestManualMatchRejectHasNoEffect(t *testing.T) {
@@ -175,6 +188,9 @@ func TestManualMatchRejectHasNoEffect(t *testing.T) {
 	}
 	if payment.AmountAllocatedMinor != 0 || payment.Status != domain.ExpectedPaymentStatusOpen {
 		t.Errorf("rejected allocation changed expected payment: %+v", payment)
+	}
+	if _, err := repo.GetFinancialEntryBySourceKey(ctx, tenant, "allocation:"+result.Allocation.ID.String()+":payment_credit"); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("rejected allocation created financial entry: %v", err)
 	}
 }
 

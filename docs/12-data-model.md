@@ -425,6 +425,8 @@ Catatan implementasi Sprint 6:
 - `match_groups.run_id` wajib. Setiap cluster expected payment membuat satu group, termasuk match tunggal.
 - `allocations.match_group_id` sekarang memiliki FK composite `(organization_id, match_group_id)`.
 - `run_rule_versions` menyimpan rule dan versi yang dipakai run; hash set disimpan di `reconciliation_runs.rule_set_hash`.
+- `financial_entries.source_key` wajib dan unik per organisasi. Allocation aktif otomatis membuat `payment_credit` dengan source key `allocation:<id>:payment_credit`; entry fee/tax/refund/chargeback/adjustment/rounding dicatat oleh service. `effective_date` memakai GMT+7.
+- Index unik `modifications (organization_id, id)` ditambahkan agar financial entry bisa mereferensikan modification dengan FK composite.
 
 Catatan implementasi Sprint 3:
 

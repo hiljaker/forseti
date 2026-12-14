@@ -591,6 +591,11 @@ func (r *Repository) CreateMatchGroupWithAllocations(ctx context.Context, params
 			}
 			transactions = append(transactions, providerTransactionFromRow(txRow))
 		}
+		for index, allocation := range created {
+			if err := r.createPaymentCredit(ctx, queries, params.Tenant, allocation, expected, transactions[index]); err != nil {
+				return err
+			}
+		}
 
 		afterGroup, err := json.Marshal(matchGroupAuditPayload(group))
 		if err != nil {

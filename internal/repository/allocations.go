@@ -172,6 +172,9 @@ func (r *Repository) CreateAllocationWithConstraints(ctx context.Context, params
 				return mapError(err)
 			}
 			transaction = providerTransactionFromRow(transactionRow)
+			if err := r.createPaymentCredit(ctx, queries, params.Tenant, allocation, expected, transaction); err != nil {
+				return err
+			}
 		}
 
 		if status == domain.AllocationStatusPendingApproval {

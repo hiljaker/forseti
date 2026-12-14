@@ -216,7 +216,7 @@ func (r *Repository) applyAllocationEffect(ctx context.Context, queries *sqlcgen
 	}); err != nil {
 		return mapError(err)
 	}
-	return nil
+	return r.createPaymentCredit(ctx, queries, tenant, allocation, expected, transaction)
 }
 
 func approvalFromRow(row sqlcgen.Approval) domain.Approval {

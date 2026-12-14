@@ -200,6 +200,25 @@ type FeeSchedule struct {
 	CreatedAt         pgtype.Timestamptz
 }
 
+type FinancialEntry struct {
+	ID                    uuid.UUID
+	OrganizationID        uuid.UUID
+	ProviderAccountID     uuid.UUID
+	ProviderTransactionID pgtype.UUID
+	ModificationID        pgtype.UUID
+	EntryType             string
+	Direction             string
+	AmountMinor           int64
+	Currency              string
+	OccurredAt            pgtype.Timestamptz
+	EffectiveDate         pgtype.Date
+	Source                string
+	Provenance            []byte
+	Status                string
+	SourceKey             string
+	CreatedAt             pgtype.Timestamptz
+}
+
 type IdempotencyKey struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
