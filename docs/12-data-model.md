@@ -195,6 +195,11 @@ Unique: `(provider_account_id, version)`. Rentang `effective_from`/`effective_to
 
 Partial unique: satu policy `active` per `provider_account_id`. Versi baru menonaktifkan versi lama. `effective_from` versi baru harus hari ini (GMT+7) karena tidak ada `effective_to`.
 
+Catatan implementasi Sprint 8: lookup policy untuk hold memakai versi dengan
+`effective_from` terbaru yang `<= effective_date` event, bukan hanya baris yang
+saat ini `active`. Dengan begitu transaksi lama tetap memakai policy yang
+berlaku saat itu dan policy baru tidak retroaktif.
+
 ### expected_windows
 
 | Kolom               | Tipe | Catatan         |
@@ -446,20 +451,35 @@ Catatan implementasi Sprint 3:
 
 ### reserve_movements
 
-| Kolom               | Tipe    | Catatan                             |
-| ------------------- | ------- | ----------------------------------- |
-| id                  | UUID    | PK                                  |
-| organization_id     | UUID    | FK                                  |
-| provider_account_id | UUID    | FK                                  |
-| reserve_policy_id   | UUID    | FK                                  |
-| movement_type       | TEXT    | hold/release/application/adjustment |
-| amount_minor        | BIGINT  |                                     |
-| currency            | CHAR(3) |                                     |
-| effective_date      | DATE    |                                     |
-| release_eligible_at | DATE    | nullable                            |
-| status              | TEXT    | pending/settled/reversed            |
-| payout_id           | UUID    | nullable                            |
-| financial_entry_id  | UUID    | nullable                            |
+| Kolom                     | Tipe        | Catatan                                  |
+| ------------------------- | ----------- | ---------------------------------------- |
+| id                        | UUID        | PK                                       |
+| organization_id           | UUID        | FK                                       |
+| provider_account_id       | UUID        | FK composite ke provider account         |
+| reserve_policy_id         | UUID        | FK composite ke reserve policy           |
+| movement_type             | TEXT        | hold/release/application/adjustment      |
+| direction                 | TEXT        | in/out, arus kas sisi saldo tersedia     |
+| amount_minor              | BIGINT      | selalu positif                           |
+| currency                  | CHAR(3)     |                                          |
+| effective_date            | DATE        |                                          |
+| release_eligible_at       | DATE        | wajib untuk hold, null untuk tipe lain   |
+| status                    | TEXT        | pending/settled/reversed                 |
+| payout_id                 | UUID        | nullable sampai payout record Sprint 9   |
+| financial_entry_id        | UUID        | entry reserve yang dibuat atomik         |
+| source_financial_entry_id | UUID        | chargeback/refund sumber application     |
+| source_movement_id        | UUID        | hold yang dipakai release/application    |
+| source_key                | TEXT        | idempotency key per organisasi           |
+| actor_type                | TEXT        | user/system                              |
+| actor_id                  | UUID        | nullable untuk system                    |
+| evidence                  | JSONB       | konteks tambahan                         |
+| created_at                | TIMESTAMPTZ |                                          |
+
+Unique: `(organization_id, id)`, `(organization_id, source_key)`.
+Unique parsial: satu release per hold; satu application allocation per
+`source_financial_entry_id` + hold (termasuk satu baris unallocated).
+Hold wajib punya `release_eligible_at`; release/application/adjustment tidak.
+`source_movement_id` tidak boleh menunjuk dirinya sendiri. Saldo reserve
+dihitung dari movement non-reversed dengan `effective_date <= as_of`.
 
 ### settlement_batches
 
@@ -874,7 +894,8 @@ Catatan implementasi Sprint 4:
 - `allocations (expected_payment_id, provider_transaction_id)` unique
 - `financial_entries (organization_id, effective_date)`
 - `financial_entries (provider_transaction_id)`
-- `reserve_movements (provider_account_id, status, release_eligible_at)`
+- `reserve_movements (organization_id, provider_account_id, currency, effective_date)`
+- `reserve_movements (organization_id, movement_type, status, release_eligible_at)`
 - `payouts (organization_id, status, paid_at)`
 - `bank_statement_entries (bank_statement_id, row_number)` unique
 - `bank_entries (statement_entry_id)` unique

@@ -1,0 +1,266 @@
+package repository_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/hiljaker/forseti/internal/domain"
+	"github.com/hiljaker/forseti/internal/repository"
+)
+
+type reserveFixture struct {
+	repo    *repository.Repository
+	tenant  repository.Tenant
+	account domain.ProviderAccount
+	policy  domain.ReservePolicy
+}
+
+func newReserveFixture(t *testing.T, repo *repository.Repository) reserveFixture {
+	t.Helper()
+	ctx := context.Background()
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Reserve Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	tenant, _ := repository.NewTenant(org.ID)
+	account := newProviderAccount(t, repo, tenant)
+	policy, err := repo.CreateReservePolicy(ctx, repository.CreateReservePolicyParams{
+		Tenant:               tenant,
+		ProviderAccountID:    account.ID,
+		Basis:                domain.ReserveBasisGross,
+		Rate:                 domain.Rate("0.0500"),
+		ReleaseDelayDays:     90,
+		ReleaseFrequency:     domain.ReleaseFrequencyMonthly,
+		MinimumBalanceMinor:  0,
+		AllowedNegativeMinor: 0,
+		EffectiveFrom:        time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		Audit:                testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateReservePolicy() error = %v", err)
+	}
+	return reserveFixture{repo: repo, tenant: tenant, account: account, policy: policy}
+}
+
+func reserveHold(t *testing.T, fixture reserveFixture, amount int64, sourceKey string) domain.ReserveMovement {
+	t.Helper()
+	eligible := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	movement, err := fixture.repo.CreateReserveMovement(context.Background(), repository.ReserveMovementParams{
+		Tenant:            fixture.tenant,
+		ProviderAccountID: fixture.account.ID,
+		ReservePolicyID:   fixture.policy.ID,
+		MovementType:      domain.ReserveMovementHold,
+		Direction:         domain.FinancialDirectionOut,
+		AmountMinor:       amount,
+		Currency:          "IDR",
+		EffectiveDate:     time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC),
+		ReleaseEligibleAt: &eligible,
+		SourceKey:         sourceKey,
+		ActorType:         domain.AuditActorSystem,
+		Audit:             testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateReserveMovement() error = %v", err)
+	}
+	return movement
+}
+
+func TestReserveMovementAndBalance(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newReserveFixture(t, repo)
+	ctx := context.Background()
+	asOf := time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)
+
+	hold := reserveHold(t, fixture, 50_000, "reserve:hold:test:"+uuid.NewString())
+	if hold.FinancialEntryID == uuid.Nil || hold.Status != domain.ReserveMovementStatusSettled {
+		t.Fatalf("hold = %+v", hold)
+	}
+
+	balance, err := repo.GetReserveBalance(ctx, fixture.tenant, fixture.account.ID, "IDR", asOf)
+	if err != nil {
+		t.Fatalf("GetReserveBalance() error = %v", err)
+	}
+	if balance.BalanceMinor != 50_000 || balance.HoldsMinor != 50_000 || balance.CarryForwardMinor != 0 {
+		t.Errorf("balance = %+v", balance)
+	}
+
+	adjustmentOut, err := repo.CreateReserveMovement(ctx, repository.ReserveMovementParams{
+		Tenant:            fixture.tenant,
+		ProviderAccountID: fixture.account.ID,
+		ReservePolicyID:   fixture.policy.ID,
+		MovementType:      domain.ReserveMovementAdjustment,
+		Direction:         domain.FinancialDirectionOut,
+		AmountMinor:       10_000,
+		Currency:          "IDR",
+		EffectiveDate:     time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC),
+		SourceKey:         "reserve:adjustment:out:" + uuid.NewString(),
+		ActorType:         domain.AuditActorUser,
+		ActorID:           testAuditInfo().ActorID,
+		Audit:             testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateReserveMovement(adjustment out) error = %v", err)
+	}
+	if adjustmentOut.Direction != domain.FinancialDirectionOut {
+		t.Errorf("adjustment direction = %q", adjustmentOut.Direction)
+	}
+	if _, err := repo.CreateReserveMovement(ctx, repository.ReserveMovementParams{
+		Tenant:            fixture.tenant,
+		ProviderAccountID: fixture.account.ID,
+		ReservePolicyID:   fixture.policy.ID,
+		MovementType:      domain.ReserveMovementAdjustment,
+		Direction:         domain.FinancialDirectionIn,
+		AmountMinor:       3_000,
+		Currency:          "IDR",
+		EffectiveDate:     time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC),
+		SourceKey:         "reserve:adjustment:in:" + uuid.NewString(),
+		ActorType:         domain.AuditActorUser,
+		ActorID:           testAuditInfo().ActorID,
+		Audit:             testAuditInfo(),
+	}); err != nil {
+		t.Fatalf("CreateReserveMovement(adjustment in) error = %v", err)
+	}
+
+	balance, err = repo.GetReserveBalance(ctx, fixture.tenant, fixture.account.ID, "IDR", asOf)
+	if err != nil {
+		t.Fatalf("GetReserveBalance() error = %v", err)
+	}
+	if balance.BalanceMinor != 57_000 || balance.AdjustmentsMinor != 7_000 {
+		t.Errorf("balance = %+v", balance)
+	}
+}
+
+func TestReserveMovementIdempotentBySourceKey(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newReserveFixture(t, repo)
+	key := "reserve:hold:test:" + uuid.NewString()
+
+	first := reserveHold(t, fixture, 50_000, key)
+	second := reserveHold(t, fixture, 50_000, key)
+	if first.ID != second.ID {
+		t.Errorf("movement id = %s then %s, want same", first.ID, second.ID)
+	}
+	balance, err := repo.GetReserveBalance(context.Background(), fixture.tenant, fixture.account.ID, "IDR", time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("GetReserveBalance() error = %v", err)
+	}
+	if balance.BalanceMinor != 50_000 {
+		t.Errorf("balance = %d, want 50000", balance.BalanceMinor)
+	}
+}
+
+func TestReservePolicyAtDateKeepsHistory(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newReserveFixture(t, repo)
+	ctx := context.Background()
+	second, err := repo.CreateReservePolicy(ctx, repository.CreateReservePolicyParams{
+		Tenant:               fixture.tenant,
+		ProviderAccountID:    fixture.account.ID,
+		Basis:                domain.ReserveBasisNet,
+		Rate:                 domain.Rate("0.0300"),
+		ReleaseDelayDays:     60,
+		ReleaseFrequency:     domain.ReleaseFrequencyWeekly,
+		MinimumBalanceMinor:  10_000,
+		AllowedNegativeMinor: 5_000,
+		EffectiveFrom:        time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC),
+		Audit:                testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateReservePolicy(second) error = %v", err)
+	}
+
+	historical, err := repo.GetReservePolicyAtDate(ctx, fixture.tenant, fixture.account.ID, time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("GetReservePolicyAtDate(historical) error = %v", err)
+	}
+	if historical.ID != fixture.policy.ID || historical.Version != 1 {
+		t.Errorf("historical policy = %+v, want version 1", historical)
+	}
+
+	current, err := repo.GetReservePolicyAtDate(ctx, fixture.tenant, fixture.account.ID, time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("GetReservePolicyAtDate(current) error = %v", err)
+	}
+	if current.ID != second.ID || current.Version != 2 {
+		t.Errorf("current policy = %+v, want version 2", current)
+	}
+
+	if _, err := repo.GetReservePolicyAtDate(ctx, fixture.tenant, fixture.account.ID, time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC)); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("before policy error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestReserveCrossTenantRejected(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newReserveFixture(t, repo)
+	ctx := context.Background()
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Other Reserve", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization(other) error = %v", err)
+	}
+	otherTenant, _ := repository.NewTenant(org.ID)
+
+	if _, err := repo.GetReserveBalance(ctx, otherTenant, fixture.account.ID, "IDR", time.Now()); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("GetReserveBalance(cross-tenant) error = %v, want ErrNotFound", err)
+	}
+	if _, err := repo.GetReservePolicyAtDate(ctx, otherTenant, fixture.account.ID, time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("GetReservePolicyAtDate(cross-tenant) error = %v, want ErrNotFound", err)
+	}
+	if _, err := repo.CreateReserveMovement(ctx, repository.ReserveMovementParams{
+		Tenant:            otherTenant,
+		ProviderAccountID: fixture.account.ID,
+		ReservePolicyID:   fixture.policy.ID,
+		MovementType:      domain.ReserveMovementHold,
+		Direction:         domain.FinancialDirectionOut,
+		AmountMinor:       1_000,
+		Currency:          "IDR",
+		EffectiveDate:     time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		ReleaseEligibleAt: func() *time.Time {
+			value := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+			return &value
+		}(),
+		SourceKey: "reserve:hold:cross:" + uuid.NewString(),
+		ActorType: domain.AuditActorSystem,
+		Audit:     testAuditInfo(),
+	}); !errors.Is(err, repository.ErrInvalidReference) {
+		t.Errorf("CreateReserveMovement(cross-tenant) error = %v, want ErrInvalidReference", err)
+	}
+}
+
+func TestListReserveMovementsFilters(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newReserveFixture(t, repo)
+	ctx := context.Background()
+	reserveHold(t, fixture, 50_000, "reserve:hold:list:"+uuid.NewString())
+
+	movements, err := repo.ListReserveMovements(ctx, repository.ListReserveMovementsParams{
+		Tenant:            fixture.tenant,
+		ProviderAccountID: &fixture.account.ID,
+		MovementType: func() *domain.ReserveMovementType {
+			value := domain.ReserveMovementHold
+			return &value
+		}(),
+		Limit: 10,
+	})
+	if err != nil {
+		t.Fatalf("ListReserveMovements() error = %v", err)
+	}
+	if len(movements) != 1 {
+		t.Fatalf("movements = %d, want 1", len(movements))
+	}
+
+	balances, err := repo.ListReserveBalances(ctx, repository.ListReserveBalancesParams{
+		Tenant: fixture.tenant,
+		AsOf:   time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("ListReserveBalances() error = %v", err)
+	}
+	if len(balances) != 1 || balances[0].BalanceMinor != 50_000 {
+		t.Errorf("balances = %+v", balances)
+	}
+}
