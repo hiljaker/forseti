@@ -14,6 +14,7 @@ import (
 	"github.com/hiljaker/forseti/internal/platform/observability"
 	"github.com/hiljaker/forseti/internal/platform/queue"
 	"github.com/hiljaker/forseti/internal/repository"
+	"github.com/hiljaker/forseti/internal/reserve"
 )
 
 type WorkerOutbox interface {
@@ -43,22 +44,28 @@ type WorkerMatchingRunProcessor interface {
 	ProcessRun(ctx context.Context, tenant repository.Tenant, runID uuid.UUID) error
 }
 
+type WorkerReserveReleaser interface {
+	ReleaseDue(ctx context.Context, asOf time.Time, limit int) (reserve.ReleaseSummary, error)
+}
+
 type WorkerConsumer interface {
 	Consume(ctx context.Context, handler func(routingKey string, body []byte) error) error
 }
 
 type WorkerDependencies struct {
-	Logger         *slog.Logger
-	Outbox         WorkerOutbox
-	Publisher      queue.Publisher
-	Consumer       WorkerConsumer
-	Processor      WorkerProcessor
-	EventProcessor WorkerEventProcessor
-	ProviderSync   WorkerProviderSyncProcessor
-	MatchingRun    WorkerMatchingRunProcessor
-	Metrics        *observability.WorkerMetrics
-	MetricsAddr    string
-	PollInterval   time.Duration
+	Logger                 *slog.Logger
+	Outbox                 WorkerOutbox
+	Publisher              queue.Publisher
+	Consumer               WorkerConsumer
+	Processor              WorkerProcessor
+	EventProcessor         WorkerEventProcessor
+	ProviderSync           WorkerProviderSyncProcessor
+	MatchingRun            WorkerMatchingRunProcessor
+	ReserveReleaser        WorkerReserveReleaser
+	ReserveReleaseInterval time.Duration
+	Metrics                *observability.WorkerMetrics
+	MetricsAddr            string
+	PollInterval           time.Duration
 }
 
 // RunWorker menjalankan outbox publisher dan consumer import.
@@ -77,6 +84,9 @@ func RunWorker(ctx context.Context, deps WorkerDependencies) error {
 	startMetricsServer(ctx, logger, deps.Metrics, deps.MetricsAddr)
 	if deps.Outbox != nil && deps.Publisher != nil {
 		go runOutboxPublisher(ctx, logger, deps)
+	}
+	if deps.ReserveReleaser != nil {
+		go runReserveReleaser(ctx, logger, deps)
 	}
 	return deps.Consumer.Consume(ctx, func(routingKey string, body []byte) error {
 		switch routingKey {
@@ -123,6 +133,34 @@ func runOutboxPublisher(ctx context.Context, logger *slog.Logger, deps WorkerDep
 			if published > 0 {
 				logger.Info("outbox published", "count", published)
 			}
+		}
+	}
+}
+
+func runReserveReleaser(ctx context.Context, logger *slog.Logger, deps WorkerDependencies) {
+	interval := deps.ReserveReleaseInterval
+	if interval <= 0 {
+		interval = time.Hour
+	}
+	run := func() {
+		summary, err := deps.ReserveReleaser.ReleaseDue(ctx, time.Now().UTC(), 100)
+		if err != nil {
+			logger.Error("reserve release failed", "error", err, "eligible", summary.Eligible, "released", summary.Released, "failed", summary.Failed)
+			return
+		}
+		if summary.Released > 0 || summary.Failed > 0 {
+			logger.Info("reserve release completed", "eligible", summary.Eligible, "released", summary.Released, "skipped", summary.Skipped, "failed", summary.Failed)
+		}
+	}
+	run()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			run()
 		}
 	}
 }

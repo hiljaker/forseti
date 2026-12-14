@@ -31,6 +31,7 @@ type RouterConfig struct {
 	Runs                RunService
 	ManualMatch         ManualMatchService
 	Candidates          CandidateService
+	Reserve             ReserveService
 	SessionCookieSecure bool
 	loginRateLimiter    *rateLimiter
 }
@@ -141,6 +142,12 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			protect(protected, http.MethodGet, "/candidates/:id", authz.PermissionFinancialRead, handleGetCandidate(cfg.Candidates, logger), logger)
 			protect(protected, http.MethodPost, "/candidates/:id/accept", authz.PermissionFinancialWrite, handleAcceptCandidate(cfg.Candidates, logger), logger)
 			protect(protected, http.MethodPost, "/candidates/:id/reject", authz.PermissionFinancialWrite, handleRejectCandidate(cfg.Candidates, logger), logger)
+		}
+
+		if cfg.Reserve != nil {
+			protect(protected, http.MethodGet, "/reserve-balances", authz.PermissionFinancialRead, handleListReserveBalances(cfg.Reserve, logger), logger)
+			protect(protected, http.MethodGet, "/reserve-movements", authz.PermissionFinancialRead, handleListReserveMovements(cfg.Reserve, logger), logger)
+			protect(protected, http.MethodPost, "/reserve-reconciliations", authz.PermissionFinancialWrite, handleReconcileReserve(cfg.Reserve, logger), logger)
 		}
 
 		if cfg.Imports != nil {

@@ -129,6 +129,35 @@ func (s *Service) CreateBatch(ctx context.Context, tenant repository.Tenant, aud
 		}
 	}
 
+	var reserveHold *repository.SettlementReserveHold
+	policy, err := s.store.GetReservePolicyAtDate(ctx, tenant, input.ProviderAccountID, input.OccurredAt)
+	switch {
+	case errors.Is(err, repository.ErrNotFound):
+		// Tanpa reserve policy tidak ada hold.
+	case err != nil:
+		return repository.CreateSettlementBatchResult{}, err
+	default:
+		calculation, err := CalculateReserveHold(policy, input.GrossMinor, input.NetMinor)
+		if err != nil {
+			return repository.CreateSettlementBatchResult{}, err
+		}
+		if calculation.HoldMinor > 0 {
+			eligible, err := ReserveReleaseEligibleDate(input.OccurredAt, policy.ReleaseDelayDays)
+			if err != nil {
+				return repository.CreateSettlementBatchResult{}, err
+			}
+			reserveHold = &repository.SettlementReserveHold{
+				ReservePolicyID:   policy.ID,
+				PolicyVersion:     policy.Version,
+				Basis:             calculation.Basis,
+				BasisMinor:        calculation.BasisMinor,
+				Rate:              calculation.Rate,
+				AmountMinor:       calculation.HoldMinor,
+				ReleaseEligibleAt: eligible,
+			}
+		}
+	}
+
 	lines := make([]repository.SettlementLineInput, 0, len(input.Lines))
 	for _, line := range input.Lines {
 		lines = append(lines, repository.SettlementLineInput{
@@ -154,6 +183,7 @@ func (s *Service) CreateBatch(ctx context.Context, tenant repository.Tenant, aud
 		Lines:             lines,
 		Discrepancy:       discrepancy,
 		Rounding:          rounding,
+		ReserveHold:       reserveHold,
 		Audit:             audit,
 	})
 }

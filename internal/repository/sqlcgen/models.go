@@ -460,6 +460,29 @@ type ReconciliationRun struct {
 	BankAccountID      pgtype.UUID
 }
 
+type ReserveMovement struct {
+	ID                     uuid.UUID
+	OrganizationID         uuid.UUID
+	ProviderAccountID      uuid.UUID
+	ReservePolicyID        uuid.UUID
+	MovementType           string
+	Direction              string
+	AmountMinor            int64
+	Currency               string
+	EffectiveDate          pgtype.Date
+	ReleaseEligibleAt      pgtype.Date
+	Status                 string
+	PayoutID               pgtype.UUID
+	FinancialEntryID       uuid.UUID
+	SourceFinancialEntryID pgtype.UUID
+	SourceMovementID       pgtype.UUID
+	SourceKey              string
+	ActorType              string
+	ActorID                pgtype.UUID
+	Evidence               []byte
+	CreatedAt              pgtype.Timestamptz
+}
+
 type ReservePolicy struct {
 	ID                   uuid.UUID
 	OrganizationID       uuid.UUID
