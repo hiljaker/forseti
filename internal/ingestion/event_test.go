@@ -107,6 +107,26 @@ func (s *fakeEventStore) UpdateProviderEventProcessing(_ context.Context, params
 	return domain.ProviderEvent{}, repository.ErrNotFound
 }
 
+type fakeSettlementFeeApplier struct {
+	called            bool
+	providerAccountID uuid.UUID
+	transactionID     uuid.UUID
+	grossMinor        int64
+	currency          string
+	occurredAt        time.Time
+	err               error
+}
+
+func (f *fakeSettlementFeeApplier) ApplyFeeAtSettlement(_ context.Context, _ repository.Tenant, providerAccountID, providerTransactionID uuid.UUID, grossMinor int64, currency string, occurredAt time.Time) error {
+	f.called = true
+	f.providerAccountID = providerAccountID
+	f.transactionID = providerTransactionID
+	f.grossMinor = grossMinor
+	f.currency = currency
+	f.occurredAt = occurredAt
+	return f.err
+}
+
 func stringPtrOrNil(value string) *string {
 	if value == "" {
 		return nil
@@ -186,6 +206,36 @@ func TestProcessEventAppliesStatus(t *testing.T) {
 	}
 	if store.transaction.Version != 2 {
 		t.Errorf("version = %d, want 2", store.transaction.Version)
+	}
+}
+
+func TestProcessEventAppliesSettlementFee(t *testing.T) {
+	store := newFakeEventStore()
+	store.transaction = eventTransaction()
+	service := NewEventService(store)
+	fees := &fakeSettlementFeeApplier{}
+	service.SetSettlementFeeApplier(fees)
+	tenant, _ := repository.NewTenant(uuid.New())
+	occurredAt := time.Now().UTC()
+
+	if _, err := service.ProcessEvent(context.Background(), tenant, ProcessEventInput{
+		ProviderAccountID:     store.transaction.ProviderAccountID,
+		ProviderCode:          "beta",
+		EventType:             "payment.settled",
+		ProviderTransactionID: "py_1",
+		StatusRaw:             "SETTLED",
+		OccurredAt:            occurredAt,
+	}); err != nil {
+		t.Fatalf("ProcessEvent() error = %v", err)
+	}
+	if !fees.called {
+		t.Fatal("settlement fee applier was not called")
+	}
+	if fees.transactionID != store.transaction.ID || fees.providerAccountID != store.transaction.ProviderAccountID {
+		t.Errorf("fee applier IDs = %+v", fees)
+	}
+	if fees.grossMinor != store.transaction.AmountMinor || fees.currency != store.transaction.Currency {
+		t.Errorf("fee applier amount = %d %s", fees.grossMinor, fees.currency)
 	}
 }
 

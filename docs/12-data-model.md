@@ -165,6 +165,8 @@ Unique: `(organization_id, bank_name, account_number_masked)`.
 | vat_rate            | NUMERIC(7,4) | contoh 0.11         |
 | withholding_rate    | NUMERIC(7,4) | contoh 0.00 di base |
 | withholding_basis   | TEXT         | gross/fee           |
+| fee_timing          | TEXT         | at_settlement/at_payout |
+| fee_tolerance_minor | BIGINT       | toleransi fee discrepancy |
 | effective_from      | DATE         |                     |
 | effective_to        | DATE         | nullable            |
 | status              | TEXT         | active/inactive     |

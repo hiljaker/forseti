@@ -143,6 +143,8 @@ POST /v1/provider-accounts/pa_01H.../fee-schedules
   "vat_rate": 0.11,
   "withholding_rate": 0,
   "withholding_basis": "gross",
+  "fee_timing": "at_settlement",
+  "fee_tolerance_minor": 100,
   "effective_from": "2026-12-12"
 }
 ```
@@ -159,6 +161,8 @@ Response `201`:
   "vat_rate": 0.1100,
   "withholding_rate": 0.0000,
   "withholding_basis": "gross",
+  "fee_timing": "at_settlement",
+  "fee_tolerance_minor": 100,
   "effective_from": "2026-12-12",
   "effective_to": null,
   "status": "active",

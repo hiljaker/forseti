@@ -39,6 +39,14 @@ func (r *Repository) CreateFinancialEntry(ctx context.Context, params CreateFina
 	return r.createFinancialEntry(ctx, r.queries, id, params, false)
 }
 
+func (r *Repository) CreateFinancialEntryIfAbsent(ctx context.Context, params CreateFinancialEntryParams) (domain.FinancialEntry, error) {
+	id, err := newID()
+	if err != nil {
+		return domain.FinancialEntry{}, err
+	}
+	return r.createFinancialEntry(ctx, r.queries, id, params, true)
+}
+
 func (r *Repository) createFinancialEntry(ctx context.Context, queries *sqlcgen.Queries, id uuid.UUID, params CreateFinancialEntryParams, allowExisting bool) (domain.FinancialEntry, error) {
 	provenance := params.Provenance
 	if len(provenance) == 0 {

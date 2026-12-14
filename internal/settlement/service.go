@@ -15,8 +15,10 @@ import (
 
 type Store interface {
 	CreateFinancialEntry(ctx context.Context, params repository.CreateFinancialEntryParams) (domain.FinancialEntry, error)
+	CreateFinancialEntryIfAbsent(ctx context.Context, params repository.CreateFinancialEntryParams) (domain.FinancialEntry, error)
 	GetFinancialEntryBySourceKey(ctx context.Context, tenant repository.Tenant, sourceKey string) (domain.FinancialEntry, error)
 	ListFinancialEntriesByRange(ctx context.Context, tenant repository.Tenant, currency string, from, to time.Time) ([]domain.FinancialEntry, error)
+	GetActiveFeeScheduleAtDate(ctx context.Context, tenant repository.Tenant, providerAccountID uuid.UUID, date time.Time) (domain.FeeSchedule, error)
 }
 
 type Service struct {

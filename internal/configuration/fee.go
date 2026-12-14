@@ -12,13 +12,15 @@ import (
 )
 
 type CreateFeeScheduleInput struct {
-	Percentage       string
-	FixedFeeMinor    int64
-	VATRate          string
-	WithholdingRate  string
-	WithholdingBasis string
-	EffectiveFrom    string
-	EffectiveTo      string
+	Percentage        string
+	FixedFeeMinor     int64
+	VATRate           string
+	WithholdingRate   string
+	WithholdingBasis  string
+	FeeTiming         string
+	FeeToleranceMinor int64
+	EffectiveFrom     string
+	EffectiveTo       string
 }
 
 type UpdateFeeScheduleInput struct {
@@ -68,6 +70,17 @@ func (s *Service) CreateFeeSchedule(ctx context.Context, tenant repository.Tenan
 		fields = append(fields, FieldError{Field: "withholding_basis", Message: "must be gross or fee"})
 	}
 
+	feeTiming := domain.FeeTiming(strings.ToLower(strings.TrimSpace(input.FeeTiming)))
+	if feeTiming == "" {
+		feeTiming = domain.FeeTimingAtSettlement
+	}
+	if feeTiming != domain.FeeTimingAtSettlement && feeTiming != domain.FeeTimingAtPayout {
+		fields = append(fields, FieldError{Field: "fee_timing", Message: "must be at_settlement or at_payout"})
+	}
+	if input.FeeToleranceMinor < 0 {
+		fields = append(fields, FieldError{Field: "fee_tolerance_minor", Message: "must be greater than or equal to 0"})
+	}
+
 	effectiveFrom, fieldErr := validateEffectiveFrom(input.EffectiveFrom)
 	if fieldErr != nil {
 		fields = append(fields, *fieldErr)
@@ -93,6 +106,8 @@ func (s *Service) CreateFeeSchedule(ctx context.Context, tenant repository.Tenan
 		VATRate:           vatRate,
 		WithholdingRate:   withholdingRate,
 		WithholdingBasis:  basis,
+		FeeTiming:         feeTiming,
+		FeeToleranceMinor: input.FeeToleranceMinor,
 		EffectiveFrom:     effectiveFrom,
 		EffectiveTo:       effectiveTo,
 		Audit:             repositoryAudit(audit),

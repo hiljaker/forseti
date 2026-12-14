@@ -31,9 +31,14 @@ type ModificationRecorder interface {
 	RecordModification(ctx context.Context, tenant repository.Tenant, input payment.RecordModificationInput) (domain.Modification, error)
 }
 
+type SettlementFeeApplier interface {
+	ApplyFeeAtSettlement(ctx context.Context, tenant repository.Tenant, providerAccountID, providerTransactionID uuid.UUID, grossMinor int64, currency string, occurredAt time.Time) error
+}
+
 type EventService struct {
 	store         EventStore
 	modifications ModificationRecorder
+	fees          SettlementFeeApplier
 }
 
 func NewEventService(store EventStore, recorders ...ModificationRecorder) *EventService {
@@ -42,6 +47,10 @@ func NewEventService(store EventStore, recorders ...ModificationRecorder) *Event
 		service.modifications = recorders[0]
 	}
 	return service
+}
+
+func (s *EventService) SetSettlementFeeApplier(applier SettlementFeeApplier) {
+	s.fees = applier
 }
 
 type ProcessEventInput struct {
@@ -238,6 +247,15 @@ func (s *EventService) applyEvent(ctx context.Context, tenant repository.Tenant,
 		LastEventOccurredAt: input.OccurredAt.UTC(),
 	}); err != nil {
 		return ProcessEventResult{}, err
+	}
+	if next.Settlement == domain.SettlementStatusSettled && s.fees != nil {
+		feeAt := input.OccurredAt.UTC()
+		if settledAt != nil {
+			feeAt = settledAt.UTC()
+		}
+		if err := s.fees.ApplyFeeAtSettlement(ctx, tenant, transaction.ProviderAccountID, transaction.ID, transaction.AmountMinor, transaction.Currency, feeAt); err != nil {
+			return ProcessEventResult{}, err
+		}
 	}
 	if input.Modification != nil && s.modifications != nil {
 		if _, err := s.modifications.RecordModification(ctx, tenant, payment.RecordModificationInput{

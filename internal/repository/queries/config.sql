@@ -24,12 +24,23 @@ WHERE organization_id = sqlc.arg('organization_id')
 -- name: CreateFeeSchedule :one
 INSERT INTO fee_schedules (
     id, organization_id, provider_account_id, version, percentage, fixed_fee_minor,
-    vat_rate, withholding_rate, withholding_basis, effective_from, effective_to, status
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+    vat_rate, withholding_rate, withholding_basis, fee_timing, fee_tolerance_minor,
+    effective_from, effective_to, status
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING *;
 
 -- name: GetFeeSchedule :one
 SELECT * FROM fee_schedules WHERE id = $1 AND organization_id = $2;
+
+-- name: GetActiveFeeScheduleAtDate :one
+SELECT * FROM fee_schedules
+WHERE organization_id = $1
+  AND provider_account_id = $2
+  AND status = 'active'
+  AND effective_from <= sqlc.arg('effective_date')::date
+  AND (effective_to IS NULL OR effective_to >= sqlc.arg('effective_date')::date)
+ORDER BY version DESC
+LIMIT 1;
 
 -- name: ListFeeSchedulesByProvider :many
 SELECT * FROM fee_schedules

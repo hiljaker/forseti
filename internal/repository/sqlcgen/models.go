@@ -217,6 +217,8 @@ type FeeSchedule struct {
 	EffectiveTo       pgtype.Date
 	Status            string
 	CreatedAt         pgtype.Timestamptz
+	FeeTiming         string
+	FeeToleranceMinor int64
 }
 
 type FinancialEntry struct {

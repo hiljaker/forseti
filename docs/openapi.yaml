@@ -1727,7 +1727,7 @@ components:
 
     FeeSchedule:
       type: object
-      required: [id, provider_account_id, version, percentage, fixed_fee_minor, vat_rate, withholding_rate, withholding_basis, effective_from, status, created_at]
+      required: [id, provider_account_id, version, percentage, fixed_fee_minor, vat_rate, withholding_rate, withholding_basis, fee_timing, fee_tolerance_minor, effective_from, status, created_at]
       properties:
         id:
           type: string
@@ -1749,6 +1749,13 @@ components:
         withholding_basis:
           type: string
           enum: [gross, fee]
+        fee_timing:
+          type: string
+          enum: [at_settlement, at_payout]
+        fee_tolerance_minor:
+          type: integer
+          format: int64
+          minimum: 0
         effective_from:
           type: string
           format: date
@@ -1778,6 +1785,15 @@ components:
         withholding_basis:
           type: string
           enum: [gross, fee]
+        fee_timing:
+          type: string
+          enum: [at_settlement, at_payout]
+          default: at_settlement
+        fee_tolerance_minor:
+          type: integer
+          format: int64
+          minimum: 0
+          default: 0
         effective_from:
           type: string
           format: date

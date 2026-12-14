@@ -78,6 +78,13 @@ const (
 	WithholdingBasisFee   WithholdingBasis = "fee"
 )
 
+type FeeTiming string
+
+const (
+	FeeTimingAtSettlement FeeTiming = "at_settlement"
+	FeeTimingAtPayout     FeeTiming = "at_payout"
+)
+
 type FeeSchedule struct {
 	ID                uuid.UUID
 	OrganizationID    uuid.UUID
@@ -88,6 +95,8 @@ type FeeSchedule struct {
 	VATRate           Rate
 	WithholdingRate   Rate
 	WithholdingBasis  WithholdingBasis
+	FeeTiming         FeeTiming
+	FeeToleranceMinor int64
 	EffectiveFrom     time.Time
 	EffectiveTo       *time.Time
 	Status            ConfigStatus

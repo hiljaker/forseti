@@ -37,13 +37,15 @@ type ConfigurationService interface {
 }
 
 type feeScheduleCreateRequest struct {
-	Percentage       json.Number `json:"percentage"`
-	FixedFeeMinor    int64       `json:"fixed_fee_minor"`
-	VATRate          json.Number `json:"vat_rate"`
-	WithholdingRate  json.Number `json:"withholding_rate"`
-	WithholdingBasis string      `json:"withholding_basis"`
-	EffectiveFrom    string      `json:"effective_from"`
-	EffectiveTo      string      `json:"effective_to"`
+	Percentage        json.Number `json:"percentage"`
+	FixedFeeMinor     int64       `json:"fixed_fee_minor"`
+	VATRate           json.Number `json:"vat_rate"`
+	WithholdingRate   json.Number `json:"withholding_rate"`
+	WithholdingBasis  string      `json:"withholding_basis"`
+	FeeTiming         string      `json:"fee_timing"`
+	FeeToleranceMinor int64       `json:"fee_tolerance_minor"`
+	EffectiveFrom     string      `json:"effective_from"`
+	EffectiveTo       string      `json:"effective_to"`
 }
 
 type feeScheduleUpdateRequest struct {
@@ -66,6 +68,8 @@ type feeScheduleResponse struct {
 	VATRate           json.Number `json:"vat_rate"`
 	WithholdingRate   json.Number `json:"withholding_rate"`
 	WithholdingBasis  string      `json:"withholding_basis"`
+	FeeTiming         string      `json:"fee_timing"`
+	FeeToleranceMinor int64       `json:"fee_tolerance_minor"`
 	EffectiveFrom     string      `json:"effective_from"`
 	EffectiveTo       *string     `json:"effective_to"`
 	Status            string      `json:"status"`
@@ -153,13 +157,15 @@ func handleCreateFeeSchedule(service ConfigurationService, logger *slog.Logger) 
 		}
 
 		schedule, err := service.CreateFeeSchedule(c.Request.Context(), tenant, audit, providerAccountID, configuration.CreateFeeScheduleInput{
-			Percentage:       string(request.Percentage),
-			FixedFeeMinor:    request.FixedFeeMinor,
-			VATRate:          string(request.VATRate),
-			WithholdingRate:  string(request.WithholdingRate),
-			WithholdingBasis: request.WithholdingBasis,
-			EffectiveFrom:    request.EffectiveFrom,
-			EffectiveTo:      request.EffectiveTo,
+			Percentage:        string(request.Percentage),
+			FixedFeeMinor:     request.FixedFeeMinor,
+			VATRate:           string(request.VATRate),
+			WithholdingRate:   string(request.WithholdingRate),
+			WithholdingBasis:  request.WithholdingBasis,
+			FeeTiming:         request.FeeTiming,
+			FeeToleranceMinor: request.FeeToleranceMinor,
+			EffectiveFrom:     request.EffectiveFrom,
+			EffectiveTo:       request.EffectiveTo,
 		})
 		if err != nil {
 			handleConfigurationError(c, logger, "create fee schedule failed", err)
@@ -368,6 +374,8 @@ func feeScheduleResponseFrom(schedule domain.FeeSchedule) feeScheduleResponse {
 		VATRate:           json.Number(schedule.VATRate.String()),
 		WithholdingRate:   json.Number(schedule.WithholdingRate.String()),
 		WithholdingBasis:  string(schedule.WithholdingBasis),
+		FeeTiming:         string(schedule.FeeTiming),
+		FeeToleranceMinor: schedule.FeeToleranceMinor,
 		EffectiveFrom:     schedule.EffectiveFrom.Format("2006-01-02"),
 		EffectiveTo:       effectiveTo,
 		Status:            string(schedule.Status),
