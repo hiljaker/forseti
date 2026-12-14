@@ -23,6 +23,9 @@ type Store interface {
 	CreateReserveApplication(ctx context.Context, params repository.ReserveApplicationParams) (repository.ReserveApplicationResult, error)
 	ListReleasableReserveHolds(ctx context.Context, eligibleOn time.Time, limit int) ([]repository.ReleasableReserveHold, error)
 	ReleaseReserveHold(ctx context.Context, params repository.ReleaseReserveHoldParams) (domain.ReserveMovement, bool, error)
+	ListReserveBalances(ctx context.Context, params repository.ListReserveBalancesParams) ([]domain.ReserveBalance, error)
+	ListReserveMovements(ctx context.Context, params repository.ListReserveMovementsParams) ([]domain.ReserveMovement, error)
+	ReconcileReserveBalance(ctx context.Context, params repository.ReconcileReserveBalanceParams) (repository.ReserveReconciliation, error)
 }
 
 type Service struct {
@@ -115,6 +118,67 @@ func (s *Service) ApplyHold(ctx context.Context, tenant repository.Tenant, audit
 		ActorType:         domain.AuditActorSystem,
 		Evidence:          evidence,
 		Audit:             audit,
+	})
+}
+
+type ListBalancesInput struct {
+	ProviderAccountID *uuid.UUID
+	Currency          string
+	AsOf              time.Time
+}
+
+type ListMovementsInput struct {
+	ProviderAccountID *uuid.UUID
+	MovementType      *domain.ReserveMovementType
+	Status            *domain.ReserveMovementStatus
+	From              *time.Time
+	To                *time.Time
+	Limit             int
+}
+
+type ReconcileInput struct {
+	ProviderAccountID    uuid.UUID
+	Currency             string
+	ReportedBalanceMinor int64
+	AsOf                 time.Time
+}
+
+func (s *Service) ListBalances(ctx context.Context, tenant repository.Tenant, input ListBalancesInput) ([]domain.ReserveBalance, error) {
+	if input.AsOf.IsZero() {
+		return nil, fmt.Errorf("%w: as_of is required", settlement.ErrInvalidReserveInput)
+	}
+	return s.store.ListReserveBalances(ctx, repository.ListReserveBalancesParams{
+		Tenant:            tenant,
+		ProviderAccountID: input.ProviderAccountID,
+		Currency:          strings.ToUpper(strings.TrimSpace(input.Currency)),
+		AsOf:              input.AsOf,
+	})
+}
+
+func (s *Service) ListMovements(ctx context.Context, tenant repository.Tenant, input ListMovementsInput) ([]domain.ReserveMovement, error) {
+	return s.store.ListReserveMovements(ctx, repository.ListReserveMovementsParams{
+		Tenant:            tenant,
+		ProviderAccountID: input.ProviderAccountID,
+		MovementType:      input.MovementType,
+		Status:            input.Status,
+		From:              input.From,
+		To:                input.To,
+		Limit:             input.Limit,
+	})
+}
+
+func (s *Service) Reconcile(ctx context.Context, tenant repository.Tenant, audit repository.AuditInfo, input ReconcileInput) (repository.ReserveReconciliation, error) {
+	currency := strings.ToUpper(strings.TrimSpace(input.Currency))
+	if input.ProviderAccountID == uuid.Nil || len(currency) != 3 || input.AsOf.IsZero() {
+		return repository.ReserveReconciliation{}, fmt.Errorf("%w: invalid reconciliation input", settlement.ErrInvalidReserveInput)
+	}
+	return s.store.ReconcileReserveBalance(ctx, repository.ReconcileReserveBalanceParams{
+		Tenant:               tenant,
+		ProviderAccountID:    input.ProviderAccountID,
+		Currency:             currency,
+		ReportedBalanceMinor: input.ReportedBalanceMinor,
+		AsOf:                 input.AsOf,
+		Audit:                audit,
 	})
 }
 

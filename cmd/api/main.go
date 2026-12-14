@@ -27,6 +27,7 @@ import (
 	"github.com/hiljaker/forseti/internal/platform/observability"
 	"github.com/hiljaker/forseti/internal/platform/storage"
 	"github.com/hiljaker/forseti/internal/repository"
+	"github.com/hiljaker/forseti/internal/reserve"
 )
 
 const tracingShutdownTimeout = 5 * time.Second
@@ -112,6 +113,7 @@ func run() error {
 	eventService := ingestion.NewEventService(repo, paymentService)
 	webhookService := ingestion.NewWebhookService(repo, eventService, cfg.WebhookSecrets, cfg.WebhookMaxBytes)
 	providerSyncService := ingestion.NewProviderSyncService(repo)
+	reserveService := reserve.NewService(repo)
 
 	addr := cfg.HTTPAddr()
 	server := app.NewAPI(addr, app.APIDependencies{
@@ -132,6 +134,7 @@ func run() error {
 		Runs:                runService,
 		ManualMatch:         manualMatchService,
 		Candidates:          candidateService,
+		Reserve:             reserveService,
 		SessionCookieSecure: cfg.AppEnv == config.AppEnvProduction,
 	})
 

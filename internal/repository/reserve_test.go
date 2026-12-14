@@ -530,3 +530,74 @@ func TestListReserveMovementsFilters(t *testing.T) {
 		t.Errorf("balances = %+v", balances)
 	}
 }
+
+func TestReconcileReserveBalanceMismatchAndMatch(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newReserveFixture(t, repo)
+	ctx := context.Background()
+	reserveHold(t, fixture, 50_000, "reserve:hold:reconcile:"+uuid.NewString())
+	asOf := time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)
+
+	matched, err := repo.ReconcileReserveBalance(ctx, repository.ReconcileReserveBalanceParams{
+		Tenant:               fixture.tenant,
+		ProviderAccountID:    fixture.account.ID,
+		Currency:             "IDR",
+		ReportedBalanceMinor: 50_000,
+		AsOf:                 asOf,
+		Audit:                testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("ReconcileReserveBalance(match) error = %v", err)
+	}
+	if !matched.Matched || matched.Exception != nil || matched.VarianceMinor != 0 {
+		t.Errorf("matched = %+v", matched)
+	}
+
+	mismatch, err := repo.ReconcileReserveBalance(ctx, repository.ReconcileReserveBalanceParams{
+		Tenant:               fixture.tenant,
+		ProviderAccountID:    fixture.account.ID,
+		Currency:             "IDR",
+		ReportedBalanceMinor: 40_000,
+		AsOf:                 asOf,
+		Audit:                testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("ReconcileReserveBalance(mismatch) error = %v", err)
+	}
+	if mismatch.Matched || mismatch.VarianceMinor != 10_000 || mismatch.Exception == nil {
+		t.Errorf("mismatch = %+v", mismatch)
+	}
+	if mismatch.Exception.Type != "reserve_mismatch" || mismatch.Exception.AmountMinor == nil || *mismatch.Exception.AmountMinor != 10_000 {
+		t.Errorf("exception = %+v", mismatch.Exception)
+	}
+
+	again, err := repo.ReconcileReserveBalance(ctx, repository.ReconcileReserveBalanceParams{
+		Tenant:               fixture.tenant,
+		ProviderAccountID:    fixture.account.ID,
+		Currency:             "IDR",
+		ReportedBalanceMinor: 40_000,
+		AsOf:                 asOf,
+		Audit:                testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("ReconcileReserveBalance(retry) error = %v", err)
+	}
+	if again.Exception == nil || again.Exception.ID != mismatch.Exception.ID {
+		t.Errorf("retry exception = %+v, want same %s", again.Exception, mismatch.Exception.ID)
+	}
+
+	var exceptionCount int
+	if err := testPool.QueryRow(ctx, `SELECT count(*) FROM exception_cases WHERE organization_id = $1 AND type = 'reserve_mismatch'`, fixture.tenant.OrganizationID()).Scan(&exceptionCount); err != nil {
+		t.Fatalf("count exceptions: %v", err)
+	}
+	if exceptionCount != 1 {
+		t.Errorf("reserve_mismatch exceptions = %d, want 1", exceptionCount)
+	}
+	events, err := repo.ListAuditEventsByEntity(ctx, fixture.tenant, "provider_account", fixture.account.ID)
+	if err != nil {
+		t.Fatalf("ListAuditEventsByEntity() error = %v", err)
+	}
+	if len(events) < 2 {
+		t.Errorf("reconcile audit events = %d, want at least 2", len(events))
+	}
+}

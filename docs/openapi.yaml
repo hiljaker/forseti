@@ -776,6 +776,123 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /v1/reserve-balances:
+    get:
+      tags: [Reserve]
+      operationId: listReserveBalances
+      summary: Saldo reserve per provider account
+      parameters:
+        - name: provider_account_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: currency
+          in: query
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 3
+        - name: as_of
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Daftar saldo reserve
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReserveBalanceList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/reserve-movements:
+    get:
+      tags: [Reserve]
+      operationId: listReserveMovements
+      summary: Daftar movement reserve
+      parameters:
+        - name: provider_account_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: movement_type
+          in: query
+          schema:
+            type: string
+            enum: [hold, release, application, adjustment]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, settled, reversed]
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Daftar movement reserve
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReserveMovementList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/reserve-reconciliations:
+    post:
+      tags: [Reserve]
+      operationId: reconcileReserveBalance
+      summary: Bandingkan saldo reserve dengan laporan provider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReserveReconciliationRequest"
+      responses:
+        "200":
+          description: Hasil rekonsiliasi saldo reserve
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReserveReconciliation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /v1/expected-windows:
     get:
       tags: [Configuration]
@@ -1902,6 +2019,157 @@ components:
             $ref: "#/components/schemas/ReservePolicy"
         next_cursor:
           type: string
+          nullable: true
+
+    ReserveBalance:
+      type: object
+      required: [provider_account_id, currency, as_of, holds_minor, releases_minor, applications_minor, adjustments_minor, balance_minor, carry_forward_minor]
+      properties:
+        provider_account_id:
+          type: string
+          format: uuid
+        currency:
+          type: string
+        as_of:
+          type: string
+          format: date
+        holds_minor:
+          type: integer
+          format: int64
+        releases_minor:
+          type: integer
+          format: int64
+        applications_minor:
+          type: integer
+          format: int64
+        adjustments_minor:
+          type: integer
+          format: int64
+        balance_minor:
+          type: integer
+          format: int64
+        carry_forward_minor:
+          type: integer
+          format: int64
+    ReserveBalanceList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReserveBalance"
+        next_cursor:
+          type: string
+          nullable: true
+
+    ReserveMovement:
+      type: object
+      required: [id, provider_account_id, reserve_policy_id, movement_type, direction, amount_minor, currency, effective_date, status, financial_entry_id, source_key, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider_account_id:
+          type: string
+          format: uuid
+        reserve_policy_id:
+          type: string
+          format: uuid
+        movement_type:
+          type: string
+          enum: [hold, release, application, adjustment]
+        direction:
+          type: string
+          enum: [in, out]
+        amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        effective_date:
+          type: string
+          format: date
+        release_eligible_at:
+          type: string
+          format: date
+          nullable: true
+        status:
+          type: string
+          enum: [pending, settled, reversed]
+        payout_id:
+          type: string
+          format: uuid
+          nullable: true
+        financial_entry_id:
+          type: string
+          format: uuid
+        source_financial_entry_id:
+          type: string
+          format: uuid
+          nullable: true
+        source_movement_id:
+          type: string
+          format: uuid
+          nullable: true
+        source_key:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    ReserveMovementList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReserveMovement"
+        next_cursor:
+          type: string
+          nullable: true
+
+    ReserveReconciliationRequest:
+      type: object
+      required: [provider_account_id, currency, reported_balance_minor, as_of]
+      properties:
+        provider_account_id:
+          type: string
+          format: uuid
+        currency:
+          type: string
+        reported_balance_minor:
+          type: integer
+          format: int64
+        as_of:
+          type: string
+          format: date
+    ReserveReconciliation:
+      type: object
+      required: [provider_account_id, currency, as_of, internal_balance_minor, reported_balance_minor, variance_minor, matched]
+      properties:
+        provider_account_id:
+          type: string
+          format: uuid
+        currency:
+          type: string
+        as_of:
+          type: string
+          format: date
+        internal_balance_minor:
+          type: integer
+          format: int64
+        reported_balance_minor:
+          type: integer
+          format: int64
+        variance_minor:
+          type: integer
+          format: int64
+        matched:
+          type: boolean
+        exception_id:
+          type: string
+          format: uuid
           nullable: true
 
     ExpectedWindow:

@@ -523,6 +523,7 @@ List dan revoke tidak pernah mengembalikan `key` atau `key_hash`. Revoke idempot
 | GET    | `/v1/bank-statement-entries`  | all                |
 | GET    | `/v1/reserve-balances`        | all                |
 | GET    | `/v1/reserve-movements`       | all                |
+| POST   | `/v1/reserve-reconciliations` | analyst/supervisor |
 | GET    | `/v1/approvals`               | supervisor         |
 | GET    | `/v1/approvals/{id}`          | supervisor         |
 | GET    | `/v1/rules`                   | all                |
@@ -538,6 +539,35 @@ List dan revoke tidak pernah mengembalikan `key` atau `key_hash`. Revoke idempot
 | POST   | `/v1/provider-sync`           | analyst/supervisor |
 
 Catatan: endpoint ini adalah read/write model untuk dashboard dan admin. Resource worker-only tidak diekspos langsung. `/v1/approvals` bisa difilter `entity_type` (`exception`/`manual_match`/`period_reopen`) dan `status`.
+
+`GET /v1/reserve-balances` mengembalikan saldo kumulatif reserve per provider account dan currency sampai `as_of`. `GET /v1/reserve-movements` menampilkan ledger movement dengan traceability ke financial entry, source entry (chargeback/refund), dan hold yang dipakai release/application. `POST /v1/reserve-reconciliations` membandingkan saldo internal dengan saldo laporan provider; selisih membuat exception `reserve_mismatch`.
+
+```json
+POST /v1/reserve-reconciliations
+{
+  "provider_account_id": "pa_01H...",
+  "currency": "IDR",
+  "reported_balance_minor": 40000,
+  "as_of": "2026-01-31"
+}
+```
+
+Response `200`:
+
+```json
+{
+  "provider_account_id": "pa_01H...",
+  "currency": "IDR",
+  "as_of": "2026-01-31",
+  "internal_balance_minor": 50000,
+  "reported_balance_minor": 40000,
+  "variance_minor": 10000,
+  "matched": false,
+  "exception_id": "exc_01H..."
+}
+```
+
+Exception yang sudah open untuk provider account yang sama tidak dibuat ulang saat rekonsiliasi diulang.
 
 `POST /v1/provider-sync` menerima `provider_account_id`, menulis outbox `provider.sync.requested`, dan mengembalikan `202`. Worker menjalankan adapter sintetis deterministik; sync berulang idempotent karena memakai event ID deterministik. Tidak ada network call ke provider nyata.
 

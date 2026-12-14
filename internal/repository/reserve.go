@@ -84,6 +84,23 @@ type ReserveApplicationResult struct {
 	Exception     *domain.ExceptionCase
 }
 
+type ReconcileReserveBalanceParams struct {
+	Tenant               Tenant
+	ProviderAccountID    uuid.UUID
+	Currency             string
+	ReportedBalanceMinor int64
+	AsOf                 time.Time
+	Audit                AuditInfo
+}
+
+type ReserveReconciliation struct {
+	Balance              domain.ReserveBalance
+	ReportedBalanceMinor int64
+	VarianceMinor        int64
+	Matched              bool
+	Exception            *domain.ExceptionCase
+}
+
 func (r *Repository) GetReservePolicyAtDate(ctx context.Context, tenant Tenant, providerAccountID uuid.UUID, date time.Time) (domain.ReservePolicy, error) {
 	row, err := r.queries.ReservePolicyAtDate(ctx, sqlcgen.ReservePolicyAtDateParams{
 		OrganizationID:    tenant.OrganizationID(),
@@ -640,6 +657,138 @@ func (r *Repository) ReleaseReserveHold(ctx context.Context, params ReleaseReser
 		return domain.ReserveMovement{}, false, err
 	}
 	return result, released, nil
+}
+
+func (r *Repository) ReconcileReserveBalance(ctx context.Context, params ReconcileReserveBalanceParams) (ReserveReconciliation, error) {
+	currency := strings.ToUpper(strings.TrimSpace(params.Currency))
+	if params.ProviderAccountID == uuid.Nil || len(currency) != 3 || params.AsOf.IsZero() {
+		return ReserveReconciliation{}, fmt.Errorf("%w: invalid reserve reconciliation", ErrInvalidReference)
+	}
+	balance, err := r.GetReserveBalance(ctx, params.Tenant, params.ProviderAccountID, currency, params.AsOf)
+	if err != nil {
+		return ReserveReconciliation{}, err
+	}
+	variance, err := reserveSub(balance.BalanceMinor, params.ReportedBalanceMinor)
+	if err != nil {
+		return ReserveReconciliation{}, err
+	}
+	result := ReserveReconciliation{
+		Balance:              balance,
+		ReportedBalanceMinor: params.ReportedBalanceMinor,
+		VarianceMinor:        variance,
+		Matched:              variance == 0,
+	}
+	if result.Matched {
+		if err := r.createReserveReconcileAudit(ctx, r.queries, params, result, nil); err != nil {
+			return ReserveReconciliation{}, err
+		}
+		return result, nil
+	}
+
+	err = r.withTx(ctx, func(queries *sqlcgen.Queries) error {
+		existing, err := queries.GetOpenReserveException(ctx, sqlcgen.GetOpenReserveExceptionParams{
+			OrganizationID: params.Tenant.OrganizationID(),
+			Type:           "reserve_mismatch",
+			EntityType:     "provider_account",
+			EntityID:       params.ProviderAccountID,
+		})
+		if err == nil {
+			exception := exceptionCaseFromRow(existing)
+			result.Exception = &exception
+			return nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return mapError(err)
+		}
+		absolute := variance
+		if absolute < 0 {
+			absolute = -absolute
+		}
+		evidence, err := json.Marshal(map[string]any{
+			"as_of":                  params.AsOf,
+			"internal_balance_minor": balance.BalanceMinor,
+			"reported_balance_minor": params.ReportedBalanceMinor,
+			"variance_minor":         variance,
+		})
+		if err != nil {
+			return fmt.Errorf("marshal reserve mismatch evidence: %w", err)
+		}
+		id, err := newID()
+		if err != nil {
+			return err
+		}
+		row, err := queries.CreateExceptionCase(ctx, sqlcgen.CreateExceptionCaseParams{
+			ID:             id,
+			OrganizationID: params.Tenant.OrganizationID(),
+			Layer:          string(domain.ExceptionLayerSettlement),
+			Type:           "reserve_mismatch",
+			ReasonCode:     "RESERVE_MISMATCH",
+			Severity:       string(domain.ExceptionSeverityMedium),
+			Status:         string(domain.ExceptionStatusOpen),
+			EntityType:     "provider_account",
+			EntityID:       params.ProviderAccountID,
+			AmountMinor:    pgtype.Int8{Int64: absolute, Valid: true},
+			Currency:       currency,
+			Evidence:       evidence,
+			OpenedAt:       timestamptz(time.Now().UTC()),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		exception := exceptionCaseFromRow(row)
+		result.Exception = &exception
+		after, err := json.Marshal(exceptionAuditPayload(exception))
+		if err != nil {
+			return fmt.Errorf("marshal exception audit: %w", err)
+		}
+		if err := r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+			Tenant:     params.Tenant,
+			Audit:      params.Audit,
+			Action:     auditActionExceptionCreate,
+			EntityType: auditEntityException,
+			EntityID:   exception.ID,
+			After:      after,
+		}); err != nil {
+			return err
+		}
+		return r.createReserveReconcileAudit(ctx, queries, params, result, &exception)
+	})
+	if err != nil {
+		return ReserveReconciliation{}, err
+	}
+	return result, nil
+}
+
+func (r *Repository) createReserveReconcileAudit(ctx context.Context, queries *sqlcgen.Queries, params ReconcileReserveBalanceParams, result ReserveReconciliation, exception *domain.ExceptionCase) error {
+	after, err := json.Marshal(map[string]any{
+		"provider_account_id":    params.ProviderAccountID,
+		"currency":               strings.ToUpper(strings.TrimSpace(params.Currency)),
+		"as_of":                  params.AsOf,
+		"internal_balance_minor": result.Balance.BalanceMinor,
+		"reported_balance_minor": result.ReportedBalanceMinor,
+		"variance_minor":         result.VarianceMinor,
+		"matched":                result.Matched,
+		"exception_id":           exceptionID(exception),
+	})
+	if err != nil {
+		return fmt.Errorf("marshal reserve reconcile audit: %w", err)
+	}
+	return r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+		Tenant:     params.Tenant,
+		Audit:      params.Audit,
+		Action:     auditActionReserveReconcile,
+		EntityType: auditEntityProviderAccount,
+		EntityID:   params.ProviderAccountID,
+		After:      after,
+	})
+}
+
+func exceptionID(exception *domain.ExceptionCase) *uuid.UUID {
+	if exception == nil {
+		return nil
+	}
+	id := exception.ID
+	return &id
 }
 
 func (r *Repository) createReserveMovement(ctx context.Context, queries *sqlcgen.Queries, params ReserveMovementParams) (domain.ReserveMovement, error) {
