@@ -517,6 +517,36 @@ func (q *Queries) CreateProviderTransaction(ctx context.Context, arg CreateProvi
 	return i, err
 }
 
+const getAllocation = `-- name: GetAllocation :one
+SELECT id, organization_id, expected_payment_id, provider_transaction_id, match_group_id, amount_minor, rule_id, rule_version, evidence, actor_type, actor_id, status, created_at FROM allocations WHERE id = $1 AND organization_id = $2
+`
+
+type GetAllocationParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+}
+
+func (q *Queries) GetAllocation(ctx context.Context, arg GetAllocationParams) (Allocation, error) {
+	row := q.db.QueryRow(ctx, getAllocation, arg.ID, arg.OrganizationID)
+	var i Allocation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ExpectedPaymentID,
+		&i.ProviderTransactionID,
+		&i.MatchGroupID,
+		&i.AmountMinor,
+		&i.RuleID,
+		&i.RuleVersion,
+		&i.Evidence,
+		&i.ActorType,
+		&i.ActorID,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getExpectedPayment = `-- name: GetExpectedPayment :one
 SELECT id, organization_id, provider_account_id, merchant_order_ref, merchant_invoice_ref, merchant_expected_ref, expected_amount_minor, currency, status, reconciliation_status, amount_allocated_minor, amount_unallocated_minor, due_at, version, created_at FROM expected_payments WHERE id = $1 AND organization_id = $2
 `
@@ -1187,6 +1217,36 @@ func (q *Queries) ListProviderTransactionsByAccount(ctx context.Context, arg Lis
 	return items, nil
 }
 
+const lockAllocation = `-- name: LockAllocation :one
+SELECT id, organization_id, expected_payment_id, provider_transaction_id, match_group_id, amount_minor, rule_id, rule_version, evidence, actor_type, actor_id, status, created_at FROM allocations WHERE id = $1 AND organization_id = $2 FOR UPDATE
+`
+
+type LockAllocationParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+}
+
+func (q *Queries) LockAllocation(ctx context.Context, arg LockAllocationParams) (Allocation, error) {
+	row := q.db.QueryRow(ctx, lockAllocation, arg.ID, arg.OrganizationID)
+	var i Allocation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ExpectedPaymentID,
+		&i.ProviderTransactionID,
+		&i.MatchGroupID,
+		&i.AmountMinor,
+		&i.RuleID,
+		&i.RuleVersion,
+		&i.Evidence,
+		&i.ActorType,
+		&i.ActorID,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const lockProviderTransaction = `-- name: LockProviderTransaction :one
 SELECT id, organization_id, provider_account_id, payment_attempt_id, provider_transaction_id, type, amount_minor, currency, status_raw, authorization_status, capture_status, settlement_status, reconciliation_status, occurred_at, settled_at, parent_provider_transaction_id, raw_source_id, version, created_at, raw_row_id, last_event_occurred_at FROM provider_transactions
 WHERE id = $1 AND organization_id = $2
@@ -1223,6 +1283,79 @@ func (q *Queries) LockProviderTransaction(ctx context.Context, arg LockProviderT
 		&i.CreatedAt,
 		&i.RawRowID,
 		&i.LastEventOccurredAt,
+	)
+	return i, err
+}
+
+const sumActiveAllocationsForExpectedPayment = `-- name: SumActiveAllocationsForExpectedPayment :one
+SELECT COALESCE(SUM(amount_minor), 0)::bigint AS total
+FROM allocations
+WHERE organization_id = $1
+  AND expected_payment_id = $2
+  AND status = 'active'
+`
+
+type SumActiveAllocationsForExpectedPaymentParams struct {
+	OrganizationID    uuid.UUID
+	ExpectedPaymentID uuid.UUID
+}
+
+func (q *Queries) SumActiveAllocationsForExpectedPayment(ctx context.Context, arg SumActiveAllocationsForExpectedPaymentParams) (int64, error) {
+	row := q.db.QueryRow(ctx, sumActiveAllocationsForExpectedPayment, arg.OrganizationID, arg.ExpectedPaymentID)
+	var total int64
+	err := row.Scan(&total)
+	return total, err
+}
+
+const sumActiveAllocationsForTransaction = `-- name: SumActiveAllocationsForTransaction :one
+SELECT COALESCE(SUM(amount_minor), 0)::bigint AS total
+FROM allocations
+WHERE organization_id = $1
+  AND provider_transaction_id = $2
+  AND status = 'active'
+`
+
+type SumActiveAllocationsForTransactionParams struct {
+	OrganizationID        uuid.UUID
+	ProviderTransactionID uuid.UUID
+}
+
+func (q *Queries) SumActiveAllocationsForTransaction(ctx context.Context, arg SumActiveAllocationsForTransactionParams) (int64, error) {
+	row := q.db.QueryRow(ctx, sumActiveAllocationsForTransaction, arg.OrganizationID, arg.ProviderTransactionID)
+	var total int64
+	err := row.Scan(&total)
+	return total, err
+}
+
+const updateAllocationStatus = `-- name: UpdateAllocationStatus :one
+UPDATE allocations SET status = $3
+WHERE id = $1 AND organization_id = $2
+RETURNING id, organization_id, expected_payment_id, provider_transaction_id, match_group_id, amount_minor, rule_id, rule_version, evidence, actor_type, actor_id, status, created_at
+`
+
+type UpdateAllocationStatusParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Status         string
+}
+
+func (q *Queries) UpdateAllocationStatus(ctx context.Context, arg UpdateAllocationStatusParams) (Allocation, error) {
+	row := q.db.QueryRow(ctx, updateAllocationStatus, arg.ID, arg.OrganizationID, arg.Status)
+	var i Allocation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ExpectedPaymentID,
+		&i.ProviderTransactionID,
+		&i.MatchGroupID,
+		&i.AmountMinor,
+		&i.RuleID,
+		&i.RuleVersion,
+		&i.Evidence,
+		&i.ActorType,
+		&i.ActorID,
+		&i.Status,
+		&i.CreatedAt,
 	)
 	return i, err
 }

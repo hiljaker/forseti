@@ -24,6 +24,13 @@ func (e *OverpaymentError) Error() string {
 	return "repository: allocation exceeds expected payment amount"
 }
 
+type CreateAllocationApprovalParams struct {
+	RequestedByType domain.AuditActorType
+	RequestedBy     *uuid.UUID
+	Payload         json.RawMessage
+	Note            string
+}
+
 type CreateAllocationWithConstraintsParams struct {
 	Tenant                Tenant
 	ExpectedPaymentID     uuid.UUID
@@ -35,6 +42,7 @@ type CreateAllocationWithConstraintsParams struct {
 	ActorType             domain.ActorType
 	ActorID               *uuid.UUID
 	Status                domain.AllocationStatus
+	Approval              *CreateAllocationApprovalParams
 	Audit                 AuditInfo
 }
 
@@ -43,6 +51,7 @@ type CreateAllocationResult struct {
 	ExpectedPayment domain.ExpectedPayment
 	Transaction     domain.ProviderTransaction
 	Exception       *domain.ExceptionCase
+	Approval        *domain.Approval
 }
 
 func (r *Repository) CreateAllocationWithConstraints(ctx context.Context, params CreateAllocationWithConstraintsParams) (CreateAllocationResult, error) {
@@ -126,42 +135,92 @@ func (r *Repository) CreateAllocationWithConstraints(ctx context.Context, params
 		}
 		allocation := allocationFromRow(allocationRow)
 
-		newExpectedTotal := expectedTotal + params.AmountMinor
-		expectedStatus := domain.ExpectedPaymentStatusPartiallyPaid
-		if newExpectedTotal >= expected.ExpectedAmountMinor {
-			expectedStatus = domain.ExpectedPaymentStatusPaid
-		}
-		expectedReconciliation := domain.ReconciliationStatusPartiallyMatched
-		if newExpectedTotal >= expected.ExpectedAmountMinor {
-			expectedReconciliation = domain.ReconciliationStatusMatched
-		}
-		expectedRow, err = queries.UpdateExpectedPaymentAllocation(ctx, sqlcgen.UpdateExpectedPaymentAllocationParams{
-			ID:                     expected.ID,
-			OrganizationID:         params.Tenant.OrganizationID(),
-			AmountAllocatedMinor:   newExpectedTotal,
-			AmountUnallocatedMinor: expected.ExpectedAmountMinor - newExpectedTotal,
-			Status:                 string(expectedStatus),
-			ReconciliationStatus:   string(expectedReconciliation),
-		})
-		if err != nil {
-			return mapError(err)
-		}
-		expected = expectedPaymentFromRow(expectedRow)
+		if status == domain.AllocationStatusActive {
+			newExpectedTotal := expectedTotal + params.AmountMinor
+			expectedStatus := domain.ExpectedPaymentStatusPartiallyPaid
+			if newExpectedTotal >= expected.ExpectedAmountMinor {
+				expectedStatus = domain.ExpectedPaymentStatusPaid
+			}
+			expectedReconciliation := domain.ReconciliationStatusPartiallyMatched
+			if newExpectedTotal >= expected.ExpectedAmountMinor {
+				expectedReconciliation = domain.ReconciliationStatusMatched
+			}
+			expectedRow, err = queries.UpdateExpectedPaymentAllocation(ctx, sqlcgen.UpdateExpectedPaymentAllocationParams{
+				ID:                     expected.ID,
+				OrganizationID:         params.Tenant.OrganizationID(),
+				AmountAllocatedMinor:   newExpectedTotal,
+				AmountUnallocatedMinor: expected.ExpectedAmountMinor - newExpectedTotal,
+				Status:                 string(expectedStatus),
+				ReconciliationStatus:   string(expectedReconciliation),
+			})
+			if err != nil {
+				return mapError(err)
+			}
+			expected = expectedPaymentFromRow(expectedRow)
 
-		newTransactionTotal := transactionTotal + params.AmountMinor
-		transactionReconciliation := domain.ReconciliationStatusPartiallyMatched
-		if newTransactionTotal >= transaction.AmountMinor {
-			transactionReconciliation = domain.ReconciliationStatusMatched
+			newTransactionTotal := transactionTotal + params.AmountMinor
+			transactionReconciliation := domain.ReconciliationStatusPartiallyMatched
+			if newTransactionTotal >= transaction.AmountMinor {
+				transactionReconciliation = domain.ReconciliationStatusMatched
+			}
+			transactionRow, err = queries.UpdateProviderTransactionReconciliation(ctx, sqlcgen.UpdateProviderTransactionReconciliationParams{
+				ID:                   transaction.ID,
+				OrganizationID:       params.Tenant.OrganizationID(),
+				ReconciliationStatus: string(transactionReconciliation),
+			})
+			if err != nil {
+				return mapError(err)
+			}
+			transaction = providerTransactionFromRow(transactionRow)
 		}
-		transactionRow, err = queries.UpdateProviderTransactionReconciliation(ctx, sqlcgen.UpdateProviderTransactionReconciliationParams{
-			ID:                   transaction.ID,
-			OrganizationID:       params.Tenant.OrganizationID(),
-			ReconciliationStatus: string(transactionReconciliation),
-		})
-		if err != nil {
-			return mapError(err)
+
+		if status == domain.AllocationStatusPendingApproval {
+			if params.Approval == nil {
+				return fmt.Errorf("pending allocation requires approval payload")
+			}
+			approvalID, err := newID()
+			if err != nil {
+				return err
+			}
+			payload := params.Approval.Payload
+			if len(payload) == 0 {
+				payload = json.RawMessage(`{}`)
+			}
+			requestedByType := params.Approval.RequestedByType
+			if requestedByType == "" {
+				requestedByType = params.Audit.ActorType
+			}
+			approvalRow, err := queries.CreateApproval(ctx, sqlcgen.CreateApprovalParams{
+				ID:              approvalID,
+				OrganizationID:  params.Tenant.OrganizationID(),
+				EntityType:      string(domain.ApprovalEntityManualMatch),
+				EntityID:        allocation.ID,
+				RequestedByType: string(requestedByType),
+				RequestedBy:     nullableUUID(params.Approval.RequestedBy),
+				Payload:         payload,
+				Status:          string(domain.ApprovalStatusPending),
+				Note:            nullableText(params.Approval.Note),
+			})
+			if err != nil {
+				return mapError(err)
+			}
+			approval := approvalFromRow(approvalRow)
+			result.Approval = &approval
+			afterApproval, err := json.Marshal(approvalAuditPayload(approval))
+			if err != nil {
+				return fmt.Errorf("marshal approval audit: %w", err)
+			}
+			if err := r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+				Tenant:     params.Tenant,
+				Audit:      params.Audit,
+				Action:     auditActionApprovalCreate,
+				EntityType: auditEntityApproval,
+				EntityID:   approval.ID,
+				After:      afterApproval,
+			}); err != nil {
+				return err
+			}
 		}
-		transaction = providerTransactionFromRow(transactionRow)
 
 		after, err := json.Marshal(allocationAuditPayload(allocation))
 		if err != nil {

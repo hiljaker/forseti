@@ -365,7 +365,7 @@ POST /v1/matches/manual
 }
 ```
 
-Jika di atas threshold, response `202` memuat `approval_id`; approval record memakai `entity_type = manual_match`.
+Jika di atas threshold, response `202` memuat `approval_id`; approval record memakai `entity_type = manual_match`. Threshold dibaca dari `MANUAL_MATCH_APPROVAL_THRESHOLD_MINOR` (default `0`, artinya semua manual match positif membutuhkan approval). Allocation `pending_approval` tidak mengubah total/status expected payment maupun provider transaction sampai supervisor approve. Reject tidak memiliki efek finansial.
 
 Kandidat matching disimpan di `candidate_matches`. `accept` membuat manual match (dan approval jika di atas threshold); `reject` menutup kandidat.
 

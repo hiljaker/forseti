@@ -29,6 +29,7 @@ type RouterConfig struct {
 	Accounts            AccountService
 	Organizations       OrganizationService
 	Runs                RunService
+	ManualMatch         ManualMatchService
 	SessionCookieSecure bool
 	loginRateLimiter    *rateLimiter
 }
@@ -125,6 +126,13 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			protect(protected, http.MethodGet, "/reconciliation-runs", authz.PermissionFinancialRead, handleListRuns(cfg.Runs, logger), logger)
 			protect(protected, http.MethodGet, "/reconciliation-runs/:id", authz.PermissionFinancialRead, handleGetRun(cfg.Runs, logger), logger)
 			protect(protected, http.MethodGet, "/reconciliation-runs/:id/summary", authz.PermissionFinancialRead, handleRunSummary(cfg.Runs, logger), logger)
+		}
+
+		if cfg.ManualMatch != nil {
+			protect(protected, http.MethodPost, "/matches/manual", authz.PermissionFinancialWrite, handleCreateManualMatch(cfg.ManualMatch, logger), logger)
+			protect(protected, http.MethodGet, "/approvals/:id", authz.PermissionApprovalDecide, handleGetApproval(cfg.ManualMatch, logger), logger)
+			protect(protected, http.MethodPost, "/approvals/:id/approve", authz.PermissionApprovalDecide, handleApproveManualMatch(cfg.ManualMatch, logger), logger)
+			protect(protected, http.MethodPost, "/approvals/:id/reject", authz.PermissionApprovalDecide, handleRejectManualMatch(cfg.ManualMatch, logger), logger)
 		}
 
 		if cfg.Imports != nil {

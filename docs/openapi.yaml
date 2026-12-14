@@ -30,6 +30,8 @@ tags:
     description: Penerimaan webhook provider dengan signature.
   - name: Reconciliation runs
     description: Trigger dan pembacaan matching run per provider account.
+  - name: Manual match
+    description: Manual match dan approval supervisor.
 security:
   - sessionCookie: []
   - bearerAuth: []
@@ -1151,6 +1153,124 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /v1/matches/manual:
+    post:
+      tags: [Manual match]
+      operationId: createManualMatch
+      summary: Buat manual match
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManualMatchCreate"
+      responses:
+        "201":
+          description: Allocation manual langsung aktif
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManualMatchResult"
+        "202":
+          description: Allocation pending approval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManualMatchResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/approvals/{id}:
+    get:
+      tags: [Manual match]
+      operationId: getApproval
+      summary: Detail approval
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      responses:
+        "200":
+          description: Approval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Approval"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/approvals/{id}/approve:
+    post:
+      tags: [Manual match]
+      operationId: approveManualMatch
+      summary: Setujui manual match
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovalDecision"
+      responses:
+        "200":
+          description: Approval diputuskan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalDecisionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/approvals/{id}/reject:
+    post:
+      tags: [Manual match]
+      operationId: rejectManualMatch
+      summary: Tolak manual match
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovalDecision"
+      responses:
+        "200":
+          description: Approval diputuskan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalDecisionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
 components:
   securitySchemes:
     sessionCookie:
@@ -2188,3 +2308,105 @@ components:
         match_rate:
           type: number
           format: double
+
+    ManualMatchCreate:
+      type: object
+      required: [expected_payment_id, provider_transaction_id, amount_minor, reason]
+      properties:
+        expected_payment_id:
+          type: string
+          format: uuid
+        provider_transaction_id:
+          type: string
+          format: uuid
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 1
+        reason:
+          type: string
+          maxLength: 1000
+    ManualMatchResult:
+      type: object
+      required: [allocation_id, status]
+      properties:
+        allocation_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [active, pending_approval]
+        approval_id:
+          type: string
+          format: uuid
+          nullable: true
+    ApprovalDecision:
+      type: object
+      properties:
+        note:
+          type: string
+          maxLength: 1000
+    Approval:
+      type: object
+      required: [id, entity_type, entity_id, status, requested_by_type, payload]
+      properties:
+        id:
+          type: string
+          format: uuid
+        entity_type:
+          type: string
+          enum: [exception, manual_match, period_reopen]
+        entity_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending, approved, rejected]
+        requested_by_type:
+          type: string
+          enum: [system, user]
+        requested_by:
+          type: string
+          format: uuid
+          nullable: true
+        approved_by_type:
+          type: string
+          enum: [system, user]
+          nullable: true
+        approved_by:
+          type: string
+          format: uuid
+          nullable: true
+        payload:
+          type: object
+        note:
+          type: string
+        decided_at:
+          type: string
+          format: date-time
+          nullable: true
+    ApprovalDecisionResult:
+      type: object
+      required: [approval, allocation]
+      properties:
+        approval:
+          $ref: "#/components/schemas/Approval"
+        allocation:
+          type: object
+          required: [id, expected_payment_id, provider_transaction_id, amount_minor, status]
+          properties:
+            id:
+              type: string
+              format: uuid
+            expected_payment_id:
+              type: string
+              format: uuid
+            provider_transaction_id:
+              type: string
+              format: uuid
+            amount_minor:
+              type: integer
+              format: int64
+            status:
+              type: string
+              enum: [active, rejected]

@@ -105,6 +105,7 @@ func run() error {
 	repo := repository.New(pool)
 	paymentService := payment.NewService(repo)
 	runService := matching.NewRunService(repo)
+	manualMatchService := matching.NewManualService(repo, cfg.ManualMatchApprovalThresholdMinor)
 	authService := auth.NewService(repo, cfg.SessionTTL)
 	ingestionService := ingestion.NewService(repo, objectStore, cfg.ImportMaxBytes)
 	eventService := ingestion.NewEventService(repo, paymentService)
@@ -128,6 +129,7 @@ func run() error {
 		Accounts:            accounts.NewService(repo),
 		Organizations:       organization.NewService(repo),
 		Runs:                runService,
+		ManualMatch:         manualMatchService,
 		SessionCookieSecure: cfg.AppEnv == config.AppEnvProduction,
 	})
 

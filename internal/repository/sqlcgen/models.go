@@ -36,6 +36,22 @@ type ApiKey struct {
 	RevokedAt      pgtype.Timestamptz
 }
 
+type Approval struct {
+	ID              uuid.UUID
+	OrganizationID  uuid.UUID
+	EntityType      string
+	EntityID        uuid.UUID
+	RequestedByType string
+	RequestedBy     pgtype.UUID
+	ApprovedByType  pgtype.Text
+	ApprovedBy      pgtype.UUID
+	Payload         []byte
+	Status          string
+	Note            pgtype.Text
+	CreatedAt       pgtype.Timestamptz
+	DecidedAt       pgtype.Timestamptz
+}
+
 type AuditEvent struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
