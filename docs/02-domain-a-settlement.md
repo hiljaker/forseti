@@ -274,6 +274,9 @@ Catatan implementasi Sprint 8:
   payout dan saldo tersedia.
 - Aplikasi ke chargeback/refund memakai hold secara FIFO. Kelebihan aplikasi
   dicatat sebagai saldo negatif dan menjadi exception.
+- Saldo negatif selalu menjadi exception. Jika melewati `allowed_negative_minor`,
+  severity menjadi high; jika masih di dalam batas, medium. Carry-forward negatif
+  dibawa sebagai `carry_forward_minor` bertanda pada saldo, bukan entry baru.
 
 ### Kapan reserve dipakai?
 

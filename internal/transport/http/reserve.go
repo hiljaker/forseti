@@ -219,6 +219,11 @@ func handleReconcileReserve(service ReserveService, logger *slog.Logger) gin.Han
 			AbortValidation(c, []FieldError{{Field: "provider_account_id", Message: "must be a valid UUID"}})
 			return
 		}
+		currency := strings.ToUpper(strings.TrimSpace(request.Currency))
+		if len(currency) != 3 {
+			AbortValidation(c, []FieldError{{Field: "currency", Message: "must be a 3-letter currency"}})
+			return
+		}
 		if request.ReportedBalanceMinor == nil {
 			AbortValidation(c, []FieldError{{Field: "reported_balance_minor", Message: "is required"}})
 			return
@@ -234,7 +239,7 @@ func handleReconcileReserve(service ReserveService, logger *slog.Logger) gin.Han
 			RequestID: RequestID(c),
 		}, reserve.ReconcileInput{
 			ProviderAccountID:    providerAccountID,
-			Currency:             request.Currency,
+			Currency:             currency,
 			ReportedBalanceMinor: *request.ReportedBalanceMinor,
 			AsOf:                 asOf,
 		})

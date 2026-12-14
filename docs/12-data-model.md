@@ -480,6 +480,9 @@ Unique parsial: satu release per hold; satu application allocation per
 Hold wajib punya `release_eligible_at`; release/application/adjustment tidak.
 `source_movement_id` tidak boleh menunjuk dirinya sendiri. Saldo reserve
 dihitung dari movement non-reversed dengan `effective_date <= as_of`.
+Carry-forward negatif tidak membuat baris baru: nilainya adalah
+`min(balance_minor, 0)` pada saldo dan tidak boleh dicampur dengan
+`settlement_batches.carry_forward_minor`.
 
 ### settlement_batches
 

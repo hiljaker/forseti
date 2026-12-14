@@ -111,6 +111,7 @@ WHERE organization_id = $1
   AND type = $2
   AND entity_type = $3
   AND entity_id = $4
+  AND currency = $5
   AND status IN ('open', 'assigned', 'in_review', 'pending_approval', 'reopened')
 ORDER BY opened_at DESC
 LIMIT 1
@@ -121,6 +122,7 @@ type GetOpenReserveExceptionParams struct {
 	Type           string
 	EntityType     string
 	EntityID       uuid.UUID
+	Currency       string
 }
 
 func (q *Queries) GetOpenReserveException(ctx context.Context, arg GetOpenReserveExceptionParams) (ExceptionCase, error) {
@@ -129,6 +131,7 @@ func (q *Queries) GetOpenReserveException(ctx context.Context, arg GetOpenReserv
 		arg.Type,
 		arg.EntityType,
 		arg.EntityID,
+		arg.Currency,
 	)
 	var i ExceptionCase
 	err := row.Scan(
@@ -704,11 +707,21 @@ func (q *Queries) LockReserveMovement(ctx context.Context, arg LockReserveMoveme
 }
 
 const reservePolicyAtDate = `-- name: ReservePolicyAtDate :one
-SELECT id, organization_id, provider_account_id, version, basis, rate, release_delay_days, release_frequency, minimum_balance_minor, allowed_negative_minor, early_release_on_refund, effective_from, status, created_at FROM reserve_policies
-WHERE organization_id = $1
-  AND provider_account_id = $2
-  AND effective_from <= $3
-ORDER BY effective_from DESC, version DESC
+SELECT id, organization_id, provider_account_id, version, basis, rate, release_delay_days, release_frequency, minimum_balance_minor, allowed_negative_minor, early_release_on_refund, effective_from, status, created_at FROM reserve_policies rp
+WHERE rp.organization_id = $1
+  AND rp.provider_account_id = $2
+  AND rp.effective_from <= $3
+  AND (
+      rp.status = 'active'
+      OR EXISTS (
+          SELECT 1 FROM reserve_policies newer
+          WHERE newer.organization_id = rp.organization_id
+            AND newer.provider_account_id = rp.provider_account_id
+            AND newer.effective_from > $3
+            AND newer.status = 'active'
+      )
+  )
+ORDER BY rp.effective_from DESC, rp.version DESC
 LIMIT 1
 `
 

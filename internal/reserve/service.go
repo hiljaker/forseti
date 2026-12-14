@@ -269,6 +269,7 @@ func (s *Service) ReleaseDue(ctx context.Context, asOf time.Time, limit int) (Re
 			Tenant:      tenant,
 			MovementID:  hold.Movement.ID,
 			ReleaseDate: releaseDate,
+			BalanceAsOf: asOfDate,
 			Audit:       audit,
 		})
 		if err != nil {

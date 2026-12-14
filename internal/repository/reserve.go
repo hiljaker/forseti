@@ -65,6 +65,7 @@ type ReleaseReserveHoldParams struct {
 	Tenant      Tenant
 	MovementID  uuid.UUID
 	ReleaseDate time.Time
+	BalanceAsOf time.Time
 	Audit       AuditInfo
 }
 
@@ -289,7 +290,7 @@ func (r *Repository) CreateReserveApplication(ctx context.Context, params Reserv
 			result.Balance = balance
 			if balance.BalanceMinor < 0 {
 				result.NegativeMinor = -balance.BalanceMinor
-				exception, err := r.findReserveNegativeException(ctx, queries, params.Tenant, source.ProviderAccountID)
+				exception, err := r.findReserveNegativeException(ctx, queries, params.Tenant, source.ProviderAccountID, currency)
 				if err != nil {
 					return err
 				}
@@ -437,13 +438,14 @@ func (r *Repository) reserveBalanceAt(ctx context.Context, queries *sqlcgen.Quer
 	return reserveBalance(providerAccountID, currency, row.HoldsMinor, row.ReleasesMinor, row.ApplicationsMinor, row.AdjustmentsMinor)
 }
 
-func (r *Repository) findReserveNegativeException(ctx context.Context, queries *sqlcgen.Queries, tenant Tenant, providerAccountID uuid.UUID) (*domain.ExceptionCase, error) {
+func (r *Repository) findReserveNegativeException(ctx context.Context, queries *sqlcgen.Queries, tenant Tenant, providerAccountID uuid.UUID, currency string) (*domain.ExceptionCase, error) {
 	for _, exceptionType := range []string{"reserve_negative", "reserve_negative_exceeded"} {
 		row, err := queries.GetOpenReserveException(ctx, sqlcgen.GetOpenReserveExceptionParams{
 			OrganizationID: tenant.OrganizationID(),
 			Type:           exceptionType,
 			EntityType:     "provider_account",
 			EntityID:       providerAccountID,
+			Currency:       currency,
 		})
 		if err == nil {
 			exception := exceptionCaseFromRow(row)
@@ -457,7 +459,7 @@ func (r *Repository) findReserveNegativeException(ctx context.Context, queries *
 }
 
 func (r *Repository) createReserveNegativeException(ctx context.Context, queries *sqlcgen.Queries, tenant Tenant, providerAccountID uuid.UUID, currency string, balanceMinor, allowedNegativeMinor int64, sourceFinancialEntryID, policyID uuid.UUID, audit AuditInfo) (*domain.ExceptionCase, error) {
-	existing, err := r.findReserveNegativeException(ctx, queries, tenant, providerAccountID)
+	existing, err := r.findReserveNegativeException(ctx, queries, tenant, providerAccountID, currency)
 	if err != nil || existing != nil {
 		return existing, err
 	}
@@ -598,11 +600,15 @@ func (r *Repository) ReleaseReserveHold(ctx context.Context, params ReleaseReser
 		if remaining <= 0 {
 			return nil
 		}
+		balancedAt := params.BalanceAsOf
+		if balancedAt.IsZero() {
+			balancedAt = params.ReleaseDate
+		}
 		balanceRow, err := queries.GetReserveBalance(ctx, sqlcgen.GetReserveBalanceParams{
 			OrganizationID:    params.Tenant.OrganizationID(),
 			ProviderAccountID: hold.ProviderAccountID,
 			Currency:          hold.Currency,
-			EffectiveDate:     dateFromTime(params.ReleaseDate),
+			EffectiveDate:     dateFromTime(balancedAt),
 		})
 		if err != nil {
 			return mapError(err)
@@ -691,6 +697,7 @@ func (r *Repository) ReconcileReserveBalance(ctx context.Context, params Reconci
 			Type:           "reserve_mismatch",
 			EntityType:     "provider_account",
 			EntityID:       params.ProviderAccountID,
+			Currency:       currency,
 		})
 		if err == nil {
 			exception := exceptionCaseFromRow(existing)

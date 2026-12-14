@@ -1,9 +1,19 @@
 -- name: ReservePolicyAtDate :one
-SELECT * FROM reserve_policies
-WHERE organization_id = $1
-  AND provider_account_id = $2
-  AND effective_from <= $3
-ORDER BY effective_from DESC, version DESC
+SELECT * FROM reserve_policies rp
+WHERE rp.organization_id = $1
+  AND rp.provider_account_id = $2
+  AND rp.effective_from <= $3
+  AND (
+      rp.status = 'active'
+      OR EXISTS (
+          SELECT 1 FROM reserve_policies newer
+          WHERE newer.organization_id = rp.organization_id
+            AND newer.provider_account_id = rp.provider_account_id
+            AND newer.effective_from > $3
+            AND newer.status = 'active'
+      )
+  )
+ORDER BY rp.effective_from DESC, rp.version DESC
 LIMIT 1;
 
 -- name: AcquireReserveLock :exec
@@ -145,6 +155,7 @@ WHERE organization_id = $1
   AND type = $2
   AND entity_type = $3
   AND entity_id = $4
+  AND currency = $5
   AND status IN ('open', 'assigned', 'in_review', 'pending_approval', 'reopened')
 ORDER BY opened_at DESC
 LIMIT 1;

@@ -3,6 +3,7 @@ package repository_test
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -159,6 +160,19 @@ func TestReservePolicyAtDateKeepsHistory(t *testing.T) {
 	repo := newTestRepository(t)
 	fixture := newReserveFixture(t, repo)
 	ctx := context.Background()
+	inactive := domain.ConfigStatusInactive
+	if _, err := repo.UpdateReservePolicyStatus(ctx, repository.UpdateReservePolicyStatusParams{
+		Tenant: fixture.tenant,
+		ID:     fixture.policy.ID,
+		Status: inactive,
+		Audit:  testAuditInfo(),
+	}); err != nil {
+		t.Fatalf("UpdateReservePolicyStatus() error = %v", err)
+	}
+	if _, err := repo.GetReservePolicyAtDate(ctx, fixture.tenant, fixture.account.ID, time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("deactivated-only policy error = %v, want ErrNotFound", err)
+	}
+
 	second, err := repo.CreateReservePolicy(ctx, repository.CreateReservePolicyParams{
 		Tenant:               fixture.tenant,
 		ProviderAccountID:    fixture.account.ID,
@@ -599,5 +613,325 @@ func TestReconcileReserveBalanceMismatchAndMatch(t *testing.T) {
 	}
 	if len(events) < 2 {
 		t.Errorf("reconcile audit events = %d, want at least 2", len(events))
+	}
+}
+
+func reservePolicyVersion(t *testing.T, repo *repository.Repository, fixture reserveFixture, basis domain.ReserveBasis, rate domain.Rate, minimumBalance, allowedNegative int64) domain.ReservePolicy {
+	t.Helper()
+	policy, err := repo.CreateReservePolicy(context.Background(), repository.CreateReservePolicyParams{
+		Tenant:               fixture.tenant,
+		ProviderAccountID:    fixture.account.ID,
+		Basis:                basis,
+		Rate:                 rate,
+		ReleaseDelayDays:     90,
+		ReleaseFrequency:     domain.ReleaseFrequencyMonthly,
+		MinimumBalanceMinor:  minimumBalance,
+		AllowedNegativeMinor: allowedNegative,
+		EffectiveFrom:        time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		Audit:                testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateReservePolicy(version) error = %v", err)
+	}
+	return policy
+}
+
+func TestReserveApplicationExceedsHoldsCreatesNegative(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newReserveFixture(t, repo)
+	ctx := context.Background()
+	fixture.policy = reservePolicyVersion(t, repo, fixture, domain.ReserveBasisGross, domain.Rate("0.0500"), 0, 0)
+	hold := reserveHold(t, fixture, 50_000, "reserve:hold:negative:"+uuid.NewString())
+	chargeback := chargebackEntry(t, repo, fixture, 60_000, time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC))
+
+	result, err := reserve.NewService(repo).ApplyApplication(ctx, fixture.tenant, testAuditInfo(), reserve.ApplicationInput{
+		SourceFinancialEntryID: chargeback.ID,
+		AmountMinor:            60_000,
+		Currency:               "IDR",
+		OccurredAt:             time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("ApplyApplication() error = %v", err)
+	}
+	if result.Balance.BalanceMinor != -10_000 || result.NegativeMinor != 10_000 {
+		t.Errorf("balance = %+v, negative = %d", result.Balance, result.NegativeMinor)
+	}
+	if result.Balance.CarryForwardMinor != -10_000 {
+		t.Errorf("carry forward = %d, want -10000", result.Balance.CarryForwardMinor)
+	}
+	if result.Exception == nil || result.Exception.Type != "reserve_negative_exceeded" || result.Exception.Severity != domain.ExceptionSeverityHigh {
+		t.Errorf("exception = %+v", result.Exception)
+	}
+	if len(result.Movements) != 2 {
+		t.Fatalf("movements = %d, want 2 (allocated + unallocated)", len(result.Movements))
+	}
+	var linked, unlinked int64
+	for _, movement := range result.Movements {
+		if movement.SourceMovementID != nil {
+			if *movement.SourceMovementID != hold.ID {
+				t.Errorf("linked hold = %s, want %s", *movement.SourceMovementID, hold.ID)
+			}
+			linked += movement.AmountMinor
+		} else {
+			unlinked += movement.AmountMinor
+		}
+	}
+	if linked != 50_000 || unlinked != 10_000 {
+		t.Errorf("linked/unlinked = %d/%d, want 50000/10000", linked, unlinked)
+	}
+}
+
+func TestReserveApplicationWithinAllowedNegative(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newReserveFixture(t, repo)
+	ctx := context.Background()
+	fixture.policy = reservePolicyVersion(t, repo, fixture, domain.ReserveBasisGross, domain.Rate("0.0500"), 0, 20_000)
+	reserveHold(t, fixture, 50_000, "reserve:hold:allowed-negative:"+uuid.NewString())
+	chargeback := chargebackEntry(t, repo, fixture, 60_000, time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC))
+
+	result, err := reserve.NewService(repo).ApplyApplication(ctx, fixture.tenant, testAuditInfo(), reserve.ApplicationInput{
+		SourceFinancialEntryID: chargeback.ID,
+		AmountMinor:            60_000,
+		Currency:               "IDR",
+		OccurredAt:             time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("ApplyApplication() error = %v", err)
+	}
+	if result.Exception == nil || result.Exception.Type != "reserve_negative" || result.Exception.Severity != domain.ExceptionSeverityMedium {
+		t.Errorf("exception = %+v", result.Exception)
+	}
+}
+
+func TestReserveApplicationConcurrentKeepsAllocationWithinHold(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newReserveFixture(t, repo)
+	ctx := context.Background()
+	hold := reserveHold(t, fixture, 50_000, "reserve:hold:concurrent:"+uuid.NewString())
+	first := chargebackEntry(t, repo, fixture, 30_000, time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC))
+	second := chargebackEntry(t, repo, fixture, 30_000, time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC))
+	service := reserve.NewService(repo)
+
+	var wg sync.WaitGroup
+	errorsCh := make(chan error, 2)
+	for _, source := range []uuid.UUID{first.ID, second.ID} {
+		wg.Add(1)
+		go func(sourceID uuid.UUID) {
+			defer wg.Done()
+			_, err := service.ApplyApplication(ctx, fixture.tenant, testAuditInfo(), reserve.ApplicationInput{
+				SourceFinancialEntryID: sourceID,
+				AmountMinor:            30_000,
+				Currency:               "IDR",
+				OccurredAt:             time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC),
+			})
+			errorsCh <- err
+		}(source)
+	}
+	wg.Wait()
+	close(errorsCh)
+	for err := range errorsCh {
+		if err != nil {
+			t.Fatalf("ApplyApplication(concurrent) error = %v", err)
+		}
+	}
+
+	movements, err := repo.ListReserveMovements(ctx, repository.ListReserveMovementsParams{
+		Tenant:       fixture.tenant,
+		MovementType: func() *domain.ReserveMovementType { value := domain.ReserveMovementApplication; return &value }(),
+		Limit:        10,
+	})
+	if err != nil {
+		t.Fatalf("ListReserveMovements() error = %v", err)
+	}
+	var linked, unlinked int64
+	for _, movement := range movements {
+		if movement.SourceMovementID != nil {
+			if *movement.SourceMovementID != hold.ID {
+				t.Errorf("linked hold = %s, want %s", *movement.SourceMovementID, hold.ID)
+			}
+			linked += movement.AmountMinor
+		} else {
+			unlinked += movement.AmountMinor
+		}
+	}
+	if linked != 50_000 || unlinked != 10_000 {
+		t.Errorf("linked/unlinked = %d/%d, want 50000/10000", linked, unlinked)
+	}
+	balance, err := repo.GetReserveBalance(ctx, fixture.tenant, fixture.account.ID, "IDR", time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("GetReserveBalance() error = %v", err)
+	}
+	if balance.BalanceMinor != -10_000 || balance.ApplicationsMinor != 60_000 {
+		t.Errorf("balance = %+v", balance)
+	}
+}
+
+func TestReserveReleaseRespectsMinimumBalance(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newReserveFixture(t, repo)
+	ctx := context.Background()
+	fixture.policy = reservePolicyVersion(t, repo, fixture, domain.ReserveBasisGross, domain.Rate("0.0500"), 50_000, 0)
+	reserveHold(t, fixture, 50_000, "reserve:hold:minimum:"+uuid.NewString())
+
+	summary, err := reserve.NewService(repo).ReleaseDue(ctx, time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), 100)
+	if err != nil {
+		t.Fatalf("ReleaseDue() error = %v", err)
+	}
+	if summary.Released != 0 || summary.Skipped != 1 {
+		t.Errorf("summary = %+v, want skip due to minimum balance", summary)
+	}
+	balance, err := repo.GetReserveBalance(ctx, fixture.tenant, fixture.account.ID, "IDR", time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("GetReserveBalance() error = %v", err)
+	}
+	if balance.BalanceMinor != 50_000 || balance.ReleasesMinor != 0 {
+		t.Errorf("balance = %+v", balance)
+	}
+}
+
+func TestReserveReleaseUsesCurrentBalanceNotBoundaryDate(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newReserveFixture(t, repo)
+	ctx := context.Background()
+	fixture.policy = reservePolicyVersion(t, repo, fixture, domain.ReserveBasisGross, domain.Rate("0.0500"), 50_000, 0)
+	eligible := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	older := reserveHold(t, fixture, 50_000, "reserve:hold:balance-old:"+uuid.NewString())
+	newer, err := repo.CreateReserveMovement(ctx, repository.ReserveMovementParams{
+		Tenant:            fixture.tenant,
+		ProviderAccountID: fixture.account.ID,
+		ReservePolicyID:   fixture.policy.ID,
+		MovementType:      domain.ReserveMovementHold,
+		Direction:         domain.FinancialDirectionOut,
+		AmountMinor:       50_000,
+		Currency:          "IDR",
+		EffectiveDate:     time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		ReleaseEligibleAt: &eligible,
+		SourceKey:         "reserve:hold:balance-new:" + uuid.NewString(),
+		ActorType:         domain.AuditActorSystem,
+		Audit:             testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateReserveMovement(newer hold) error = %v", err)
+	}
+	chargeback := chargebackEntry(t, repo, fixture, 60_000, time.Date(2026, 4, 15, 0, 0, 0, 0, time.UTC))
+	if _, err := reserve.NewService(repo).ApplyApplication(ctx, fixture.tenant, testAuditInfo(), reserve.ApplicationInput{
+		SourceFinancialEntryID: chargeback.ID,
+		AmountMinor:            60_000,
+		Currency:               "IDR",
+		OccurredAt:             time.Date(2026, 4, 15, 0, 0, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatalf("ApplyApplication() error = %v", err)
+	}
+	summary, err := reserve.NewService(repo).ReleaseDue(ctx, time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), 100)
+	if err != nil {
+		t.Fatalf("ReleaseDue() error = %v", err)
+	}
+	if summary.Released != 0 {
+		t.Errorf("summary = %+v, want no release because current balance is 40000", summary)
+	}
+	balance, err := repo.GetReserveBalance(ctx, fixture.tenant, fixture.account.ID, "IDR", time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("GetReserveBalance() error = %v", err)
+	}
+	if balance.BalanceMinor != 40_000 || balance.ReleasesMinor != 0 {
+		t.Errorf("balance = %+v, want 40000 without release", balance)
+	}
+	if older.ID == newer.ID {
+		t.Fatal("hold fixture invalid")
+	}
+}
+
+func TestReserveCarryForwardRollsIntoNextPeriod(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newReserveFixture(t, repo)
+	ctx := context.Background()
+	fixture.policy = reservePolicyVersion(t, repo, fixture, domain.ReserveBasisGross, domain.Rate("0.0500"), 0, 0)
+	reserveHold(t, fixture, 50_000, "reserve:hold:carry:"+uuid.NewString())
+	chargeback := chargebackEntry(t, repo, fixture, 60_000, time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC))
+	if _, err := reserve.NewService(repo).ApplyApplication(ctx, fixture.tenant, testAuditInfo(), reserve.ApplicationInput{
+		SourceFinancialEntryID: chargeback.ID,
+		AmountMinor:            60_000,
+		Currency:               "IDR",
+		OccurredAt:             time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatalf("ApplyApplication() error = %v", err)
+	}
+	january, err := repo.GetReserveBalance(ctx, fixture.tenant, fixture.account.ID, "IDR", time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("GetReserveBalance(January) error = %v", err)
+	}
+	if january.BalanceMinor != -10_000 || january.CarryForwardMinor != -10_000 {
+		t.Errorf("January balance = %+v", january)
+	}
+
+	eligible := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := repo.CreateReserveMovement(ctx, repository.ReserveMovementParams{
+		Tenant:            fixture.tenant,
+		ProviderAccountID: fixture.account.ID,
+		ReservePolicyID:   fixture.policy.ID,
+		MovementType:      domain.ReserveMovementHold,
+		Direction:         domain.FinancialDirectionOut,
+		AmountMinor:       50_000,
+		Currency:          "IDR",
+		EffectiveDate:     time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC),
+		ReleaseEligibleAt: &eligible,
+		SourceKey:         "reserve:hold:carry-next:" + uuid.NewString(),
+		ActorType:         domain.AuditActorSystem,
+		Audit:             testAuditInfo(),
+	}); err != nil {
+		t.Fatalf("CreateReserveMovement(next period) error = %v", err)
+	}
+	february, err := repo.GetReserveBalance(ctx, fixture.tenant, fixture.account.ID, "IDR", time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("GetReserveBalance(February) error = %v", err)
+	}
+	if february.BalanceMinor != 40_000 || february.CarryForwardMinor != 0 {
+		t.Errorf("February balance = %+v, want negative carried into new hold", february)
+	}
+	movements, err := repo.ListReserveMovements(ctx, repository.ListReserveMovementsParams{Tenant: fixture.tenant, Limit: 20})
+	if err != nil {
+		t.Fatalf("ListReserveMovements() error = %v", err)
+	}
+	for _, movement := range movements {
+		if movement.MovementType == domain.ReserveMovementAdjustment {
+			t.Errorf("carry-forward must not create adjustment movement: %+v", movement)
+		}
+	}
+}
+func TestReserveReleaseAfterApplicationAvoidsDoubleCount(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newReserveFixture(t, repo)
+	ctx := context.Background()
+	reserveHold(t, fixture, 50_000, "reserve:hold:release-application:"+uuid.NewString())
+	chargeback := chargebackEntry(t, repo, fixture, 20_000, time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC))
+	service := reserve.NewService(repo)
+	if _, err := service.ApplyApplication(ctx, fixture.tenant, testAuditInfo(), reserve.ApplicationInput{
+		SourceFinancialEntryID: chargeback.ID,
+		AmountMinor:            20_000,
+		Currency:               "IDR",
+		OccurredAt:             time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatalf("ApplyApplication() error = %v", err)
+	}
+	summary, err := service.ReleaseDue(ctx, time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), 100)
+	if err != nil {
+		t.Fatalf("ReleaseDue() error = %v", err)
+	}
+	if summary.Released != 1 {
+		t.Errorf("summary = %+v", summary)
+	}
+	balance, err := repo.GetReserveBalance(ctx, fixture.tenant, fixture.account.ID, "IDR", time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("GetReserveBalance() error = %v", err)
+	}
+	if balance.BalanceMinor != 0 || balance.ReleasesMinor != 30_000 || balance.ApplicationsMinor != 20_000 {
+		t.Errorf("balance = %+v, want application 20000 + release 30000", balance)
+	}
+	var carryEntryCount int
+	if err := testPool.QueryRow(ctx, `SELECT count(*) FROM financial_entries WHERE organization_id = $1 AND entry_type = 'reserve_adjustment'`, fixture.tenant.OrganizationID()).Scan(&carryEntryCount); err != nil {
+		t.Fatalf("count adjustment entries: %v", err)
+	}
+	if carryEntryCount != 0 {
+		t.Errorf("reserve adjustments = %d, want 0 (carry-forward is not an entry)", carryEntryCount)
 	}
 }
