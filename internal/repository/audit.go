@@ -33,6 +33,7 @@ const (
 	auditEntityBankMatch         = "bank_match"
 	auditEntityReserveMovement   = "reserve_movement"
 	auditEntityPayout            = "payout"
+	auditEntityPayoutAllocation  = "payout_allocation"
 
 	auditActionOrganizationCreate        = "organization.create"
 	auditActionOrganizationUpdate        = "organization.update"
@@ -70,6 +71,8 @@ const (
 	auditActionReserveReconcile          = "reserve.reconcile"
 	auditActionPayoutCreate              = "payout.create"
 	auditActionPayoutStatusUpdate        = "payout.status_update"
+	auditActionPayoutAllocationCreate    = "payout_allocation.create"
+	auditActionExceptionResolve          = "exception.resolve"
 )
 
 // AuditInfo adalah aktor yang menulis audit event.

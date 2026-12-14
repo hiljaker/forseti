@@ -998,13 +998,44 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Payout"
+                $ref: "#/components/schemas/PayoutDetail"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /v1/payouts/{id}/allocate:
+    post:
+      tags: [Payouts]
+      operationId: allocatePayout
+      summary: Alokasikan payout ke transaksi atau batch
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayoutAllocationRequest"
+      responses:
+        "200":
+          description: Payout dan alokasi terbaru
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayoutDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /v1/payouts/{id}/status:
     patch:
@@ -2384,6 +2415,73 @@ components:
         next_cursor:
           type: string
           nullable: true
+
+    PayoutAllocationRequest:
+      type: object
+      required: [target_type, target_id, amount_minor]
+      properties:
+        target_type:
+          type: string
+          enum: [provider_transaction, settlement_batch]
+        target_id:
+          type: string
+          format: uuid
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 1
+        reason:
+          type: string
+          maxLength: 500
+
+    PayoutAllocation:
+      type: object
+      required: [id, payout_id, amount_minor, status, actor_type, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        payout_id:
+          type: string
+          format: uuid
+        provider_transaction_id:
+          type: string
+          format: uuid
+          nullable: true
+        settlement_batch_id:
+          type: string
+          format: uuid
+          nullable: true
+        amount_minor:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum: [active, reversed]
+        actor_type:
+          type: string
+          enum: [user, system]
+        actor_id:
+          type: string
+          format: uuid
+          nullable: true
+        evidence:
+          type: object
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+
+    PayoutDetail:
+      allOf:
+        - $ref: "#/components/schemas/Payout"
+        - type: object
+          required: [allocations]
+          properties:
+            allocations:
+              type: array
+              items:
+                $ref: "#/components/schemas/PayoutAllocation"
 
     ReserveReconciliationRequest:
       type: object

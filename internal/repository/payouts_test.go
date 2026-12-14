@@ -52,11 +52,18 @@ func TestCreatePayoutAlphaLinksReserveAndLedger(t *testing.T) {
 	if payout.AmountMinor != 922_250 {
 		t.Errorf("amount = %d, want 922250", payout.AmountMinor)
 	}
-	if payout.Status != domain.PayoutStatusExpected || payout.AllocationStatus != domain.PayoutAllocationUnallocated {
+	if payout.Status != domain.PayoutStatusExpected || payout.AllocationStatus != domain.PayoutAllocationAllocated {
 		t.Errorf("payout status/allocation = %s/%s", payout.Status, payout.AllocationStatus)
 	}
-	if payout.UnallocatedAmountMinor != payout.AmountMinor || payout.AllocatedAmountMinor != 0 {
+	if payout.UnallocatedAmountMinor != 0 || payout.AllocatedAmountMinor != payout.AmountMinor {
 		t.Errorf("allocation = %d/%d", payout.AllocatedAmountMinor, payout.UnallocatedAmountMinor)
+	}
+	allocations, err := repo.ListPayoutAllocations(ctx, fixture.tenant, payout.ID)
+	if err != nil {
+		t.Fatalf("ListPayoutAllocations() error = %v", err)
+	}
+	if len(allocations) != 1 || allocations[0].SettlementBatchID == nil || *allocations[0].SettlementBatchID != *payout.SettlementBatchID {
+		t.Errorf("allocations = %+v, want one batch allocation", allocations)
 	}
 	if payout.SettlementBatchID == nil {
 		t.Fatal("settlement_batch_id is nil")

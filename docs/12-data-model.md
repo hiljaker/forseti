@@ -550,6 +550,14 @@ memiliki satu bank account tujuan dan satu financial entry payout.
 
 ### payout_allocations
 
+Catatan implementasi Sprint 9: alokasi aktif tidak boleh melebihi nominal
+payout. Target wajib tepat satu dari `provider_transaction_id` atau
+`settlement_batch_id`, harus satu provider account dan currency dengan payout.
+Payout Alpha dialokasikan penuh ke batch secara otomatis. Payout Beta yang belum
+penuh memiliki exception `unallocated_payout` sampai alokasi selesai.
+
+### payout_allocations
+
 | Kolom                   | Tipe        | Catatan         |
 | ----------------------- | ----------- | --------------- |
 | id                      | UUID        | PK              |

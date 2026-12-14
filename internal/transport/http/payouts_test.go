@@ -20,6 +20,8 @@ type fakePayoutService struct {
 	createResult payout.CreatePayoutResult
 	payout       domain.Payout
 	payouts      []domain.Payout
+	allocations  []domain.PayoutAllocation
+	allocateRes  repository.AllocatePayoutResult
 	err          error
 
 	lastCreate   payout.CreatePayoutInput
@@ -28,6 +30,8 @@ type fakePayoutService struct {
 	lastList     payout.ListPayoutsInput
 	lastStatus   payout.UpdateStatusInput
 	lastStatusID uuid.UUID
+	lastAllocate payout.AllocateInput
+	lastAllocID  uuid.UUID
 }
 
 func (f *fakePayoutService) CreatePayout(_ context.Context, _ repository.Tenant, audit payout.AuditInfo, idempotencyKey string, input payout.CreatePayoutInput) (payout.CreatePayoutResult, error) {
@@ -41,6 +45,10 @@ func (f *fakePayoutService) GetPayout(_ context.Context, _ repository.Tenant, _ 
 	return f.payout, f.err
 }
 
+func (f *fakePayoutService) GetPayoutDetail(_ context.Context, _ repository.Tenant, _ uuid.UUID) (domain.Payout, []domain.PayoutAllocation, error) {
+	return f.payout, f.allocations, f.err
+}
+
 func (f *fakePayoutService) ListPayouts(_ context.Context, _ repository.Tenant, input payout.ListPayoutsInput) ([]domain.Payout, error) {
 	f.lastList = input
 	return f.payouts, f.err
@@ -51,6 +59,13 @@ func (f *fakePayoutService) UpdateStatus(_ context.Context, _ repository.Tenant,
 	f.lastStatusID = id
 	f.lastStatus = input
 	return f.payout, f.err
+}
+
+func (f *fakePayoutService) Allocate(_ context.Context, _ repository.Tenant, audit payout.AuditInfo, id uuid.UUID, input payout.AllocateInput) (repository.AllocatePayoutResult, error) {
+	f.lastAudit = audit
+	f.lastAllocID = id
+	f.lastAllocate = input
+	return f.allocateRes, f.err
 }
 
 func TestCreatePayoutEndpoint(t *testing.T) {
@@ -211,5 +226,48 @@ func TestUpdatePayoutStatusEndpoint(t *testing.T) {
 	router.ServeHTTP(response, request)
 	if response.Code != http.StatusConflict {
 		t.Errorf("status = %d, want 409", response.Code)
+	}
+}
+
+func TestAllocatePayoutEndpoint(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	payoutID := uuid.New()
+	transactionID := uuid.New()
+	service := &fakePayoutService{
+		payout: domain.Payout{ID: payoutID, Status: domain.PayoutStatusExpected},
+		allocations: []domain.PayoutAllocation{{
+			ID:                    uuid.New(),
+			PayoutID:              payoutID,
+			ProviderTransactionID: &transactionID,
+			AmountMinor:           40_000,
+			Status:                domain.PayoutAllocationStateActive,
+			ActorType:             domain.ActorTypeUser,
+			CreatedAt:             time.Now().UTC(),
+		}},
+	}
+	router := NewRouter(RouterConfig{
+		Auth:   &fakeAuthService{principal: principalWithRoles(domain.RoleAnalyst)},
+		Payout: service,
+	})
+	request := authenticatedRequest(http.MethodPost, "/v1/payouts/"+payoutID.String()+"/allocate", `{
+		"target_type": "provider_transaction",
+		"target_id": "`+transactionID.String()+`",
+		"amount_minor": 40000,
+		"reason": "manual allocation"
+	}`)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", response.Code, response.Body.String())
+	}
+	if service.lastAllocID != payoutID || service.lastAllocate.AmountMinor != 40_000 {
+		t.Errorf("allocate input = %+v id=%s", service.lastAllocate, service.lastAllocID)
+	}
+	var body payout.DetailResponse
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(body.Allocations) != 1 || body.Allocations[0].AmountMinor != 40_000 {
+		t.Errorf("allocations = %+v", body.Allocations)
 	}
 }

@@ -563,6 +563,8 @@ POST /v1/payouts
 
 Payout Beta memakai bentuk yang sama tanpa `settlement_batch_id` dan wajib membawa `amount_minor`. Formula yang menghasilkan nominal tidak positif ditolak `422`; nilai tersebut dicatat sebagai carry-forward, bukan payout negatif.
 
+Payout Alpha otomatis dialokasikan penuh ke batch-nya. Payout Beta dimulai `unallocated` dan membuka exception `unallocated_payout`. `POST /v1/payouts/{id}/allocate` menerima `target_type` (`provider_transaction` atau `settlement_batch`), `target_id`, `amount_minor`, dan `reason`. Alokasi parsial diperbolehkan selama total alokasi aktif tidak melebihi nominal payout dan nominal target. Saat alokasi penuh, exception suspense ditutup. `GET /v1/payouts/{id}` mengembalikan payout beserta daftar alokasinya.
+
 ```json
 POST /v1/reserve-reconciliations
 {

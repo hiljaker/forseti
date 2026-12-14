@@ -36,6 +36,8 @@ type Store interface {
 	GetPayout(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.Payout, error)
 	ListPayouts(ctx context.Context, params repository.ListPayoutsParams) ([]domain.Payout, error)
 	UpdatePayoutStatus(ctx context.Context, params repository.UpdatePayoutStatusParams) (domain.Payout, error)
+	AllocatePayout(ctx context.Context, params repository.AllocatePayoutParams) (repository.AllocatePayoutResult, error)
+	ListPayoutAllocations(ctx context.Context, tenant repository.Tenant, payoutID uuid.UUID) ([]domain.PayoutAllocation, error)
 }
 
 type Service struct {
@@ -96,6 +98,13 @@ type UpdateStatusInput struct {
 	Status string
 	PaidAt string
 	Reason string
+}
+
+type AllocateInput struct {
+	TargetType  string
+	TargetID    string
+	AmountMinor int64
+	Reason      string
 }
 
 func (s *Service) CreatePayout(ctx context.Context, tenant repository.Tenant, audit AuditInfo, idempotencyKey string, input CreatePayoutInput) (CreatePayoutResult, error) {
@@ -242,6 +251,63 @@ func (s *Service) GetPayout(ctx context.Context, tenant repository.Tenant, id uu
 	return s.store.GetPayout(ctx, tenant, id)
 }
 
+func (s *Service) GetPayoutDetail(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.Payout, []domain.PayoutAllocation, error) {
+	payout, err := s.store.GetPayout(ctx, tenant, id)
+	if err != nil {
+		return domain.Payout{}, nil, err
+	}
+	allocations, err := s.store.ListPayoutAllocations(ctx, tenant, id)
+	if err != nil {
+		return domain.Payout{}, nil, err
+	}
+	return payout, allocations, nil
+}
+
+func (s *Service) Allocate(ctx context.Context, tenant repository.Tenant, audit AuditInfo, id uuid.UUID, input AllocateInput) (repository.AllocatePayoutResult, error) {
+	fields := make([]FieldError, 0, 4)
+	targetID, err := uuid.Parse(strings.TrimSpace(input.TargetID))
+	if err != nil {
+		fields = append(fields, FieldError{Field: "target_id", Message: "must be a valid UUID"})
+	}
+	targetType := domain.PayoutAllocationTargetType(strings.TrimSpace(input.TargetType))
+	if targetType != domain.PayoutAllocationTargetTransaction && targetType != domain.PayoutAllocationTargetBatch {
+		fields = append(fields, FieldError{Field: "target_type", Message: "must be provider_transaction or settlement_batch"})
+	}
+	if input.AmountMinor <= 0 {
+		fields = append(fields, FieldError{Field: "amount_minor", Message: "must be greater than 0"})
+	}
+	reason := strings.TrimSpace(input.Reason)
+	if len(reason) > 500 {
+		fields = append(fields, FieldError{Field: "reason", Message: "must be at most 500 characters"})
+	}
+	if len(fields) > 0 {
+		return repository.AllocatePayoutResult{}, &ValidationError{Fields: fields}
+	}
+	evidence, err := json.Marshal(map[string]string{"reason": reason})
+	if err != nil {
+		return repository.AllocatePayoutResult{}, fmt.Errorf("marshal payout allocation evidence: %w", err)
+	}
+	params := repository.AllocatePayoutParams{
+		Tenant:      tenant,
+		PayoutID:    id,
+		AmountMinor: input.AmountMinor,
+		Evidence:    evidence,
+		ActorType:   audit.ActorType,
+		ActorID:     audit.ActorID,
+		Audit: repository.AuditInfo{
+			ActorType: audit.ActorType,
+			ActorID:   audit.ActorID,
+			RequestID: audit.RequestID,
+		},
+	}
+	if targetType == domain.PayoutAllocationTargetTransaction {
+		params.ProviderTransactionID = &targetID
+	} else {
+		params.SettlementBatchID = &targetID
+	}
+	return s.store.AllocatePayout(ctx, params)
+}
+
 func (s *Service) ListPayouts(ctx context.Context, tenant repository.Tenant, input ListPayoutsInput) ([]domain.Payout, error) {
 	params := repository.ListPayoutsParams{
 		Tenant:            tenant,
@@ -362,6 +428,47 @@ func ResponseFrom(payout domain.Payout) Response {
 		UnallocatedAmountMinor: payout.UnallocatedAmountMinor,
 		CreatedAt:              payout.CreatedAt,
 	}
+}
+
+type AllocationResponse struct {
+	ID                    uuid.UUID       `json:"id"`
+	PayoutID              uuid.UUID       `json:"payout_id"`
+	ProviderTransactionID *uuid.UUID      `json:"provider_transaction_id,omitempty"`
+	SettlementBatchID     *uuid.UUID      `json:"settlement_batch_id,omitempty"`
+	AmountMinor           int64           `json:"amount_minor"`
+	Status                string          `json:"status"`
+	ActorType             string          `json:"actor_type"`
+	ActorID               *uuid.UUID      `json:"actor_id,omitempty"`
+	Evidence              json.RawMessage `json:"evidence,omitempty"`
+	CreatedAt             time.Time       `json:"created_at"`
+}
+
+type DetailResponse struct {
+	Response
+	Allocations []AllocationResponse `json:"allocations"`
+}
+
+func DetailFrom(payout domain.Payout, allocations []domain.PayoutAllocation) DetailResponse {
+	items := make([]AllocationResponse, 0, len(allocations))
+	for _, allocation := range allocations {
+		var evidence json.RawMessage
+		if len(allocation.Evidence) > 0 {
+			evidence = allocation.Evidence
+		}
+		items = append(items, AllocationResponse{
+			ID:                    allocation.ID,
+			PayoutID:              allocation.PayoutID,
+			ProviderTransactionID: allocation.ProviderTransactionID,
+			SettlementBatchID:     allocation.SettlementBatchID,
+			AmountMinor:           allocation.AmountMinor,
+			Status:                string(allocation.Status),
+			ActorType:             string(allocation.ActorType),
+			ActorID:               allocation.ActorID,
+			Evidence:              evidence,
+			CreatedAt:             allocation.CreatedAt,
+		})
+	}
+	return DetailResponse{Response: ResponseFrom(payout), Allocations: items}
 }
 
 func payoutRequestHash(input CreatePayoutInput, providerAccountID, bankAccountID uuid.UUID, settlementBatchID *uuid.UUID, payoutRef string, amount int64, currency string, occurredAt time.Time, source string) (string, error) {

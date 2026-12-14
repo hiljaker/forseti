@@ -329,6 +329,34 @@ func (r *Repository) createPayout(ctx context.Context, queries *sqlcgen.Queries,
 		}); err != nil {
 			return domain.Payout{}, mapError(err)
 		}
+		evidence, err := json.Marshal(map[string]any{
+			"automatic":           true,
+			"settlement_batch_id": *params.SettlementBatchID,
+			"payout_id":           payout.ID,
+		})
+		if err != nil {
+			return domain.Payout{}, fmt.Errorf("marshal automatic payout allocation evidence: %w", err)
+		}
+		if _, err := r.insertPayoutAllocation(ctx, queries, AllocatePayoutParams{
+			Tenant:            params.Tenant,
+			PayoutID:          payout.ID,
+			SettlementBatchID: params.SettlementBatchID,
+			AmountMinor:       payout.AmountMinor,
+			Evidence:          evidence,
+			ActorType:         params.Audit.ActorType,
+			ActorID:           params.Audit.ActorID,
+			Audit:             params.Audit,
+		}); err != nil {
+			return domain.Payout{}, err
+		}
+		payout, err = r.refreshPayoutAllocationTotals(ctx, queries, params.Tenant, payout)
+		if err != nil {
+			return domain.Payout{}, err
+		}
+	} else {
+		if _, err := r.syncPayoutSuspense(ctx, queries, params.Tenant, payout, params.Audit); err != nil {
+			return domain.Payout{}, err
+		}
 	}
 
 	after, err := json.Marshal(payoutAuditPayload(payout))

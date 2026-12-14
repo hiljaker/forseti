@@ -395,6 +395,24 @@ type Payout struct {
 	CreatedAt              pgtype.Timestamptz
 }
 
+type PayoutAllocation struct {
+	ID                    uuid.UUID
+	OrganizationID        uuid.UUID
+	PayoutID              uuid.UUID
+	ProviderTransactionID pgtype.UUID
+	SettlementBatchID     pgtype.UUID
+	AmountMinor           int64
+	RunID                 pgtype.UUID
+	MatchGroupID          pgtype.UUID
+	RuleID                pgtype.UUID
+	RuleVersion           pgtype.Int4
+	Evidence              []byte
+	ActorType             string
+	ActorID               pgtype.UUID
+	Status                string
+	CreatedAt             pgtype.Timestamptz
+}
+
 type ProviderAccount struct {
 	ID                 uuid.UUID
 	OrganizationID     uuid.UUID

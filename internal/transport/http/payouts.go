@@ -20,8 +20,10 @@ import (
 type PayoutService interface {
 	CreatePayout(ctx context.Context, tenant repository.Tenant, audit payout.AuditInfo, idempotencyKey string, input payout.CreatePayoutInput) (payout.CreatePayoutResult, error)
 	GetPayout(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.Payout, error)
+	GetPayoutDetail(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.Payout, []domain.PayoutAllocation, error)
 	ListPayouts(ctx context.Context, tenant repository.Tenant, input payout.ListPayoutsInput) ([]domain.Payout, error)
 	UpdateStatus(ctx context.Context, tenant repository.Tenant, audit payout.AuditInfo, id uuid.UUID, input payout.UpdateStatusInput) (domain.Payout, error)
+	Allocate(ctx context.Context, tenant repository.Tenant, audit payout.AuditInfo, id uuid.UUID, input payout.AllocateInput) (repository.AllocatePayoutResult, error)
 }
 
 type payoutCreateRequest struct {
@@ -40,6 +42,13 @@ type payoutStatusRequest struct {
 	Status string `json:"status"`
 	PaidAt string `json:"paid_at"`
 	Reason string `json:"reason"`
+}
+
+type payoutAllocateRequest struct {
+	TargetType  string `json:"target_type"`
+	TargetID    string `json:"target_id"`
+	AmountMinor int64  `json:"amount_minor"`
+	Reason      string `json:"reason"`
 }
 
 func handleCreatePayout(service PayoutService, logger *slog.Logger) gin.HandlerFunc {
@@ -149,12 +158,46 @@ func handleGetPayout(service PayoutService, logger *slog.Logger) gin.HandlerFunc
 			AbortNotFound(c)
 			return
 		}
-		item, err := service.GetPayout(c.Request.Context(), tenant, id)
+		item, allocations, err := service.GetPayoutDetail(c.Request.Context(), tenant, id)
 		if err != nil {
 			handlePayoutError(c, logger, "get payout failed", err)
 			return
 		}
-		c.JSON(stdhttp.StatusOK, payout.ResponseFrom(item))
+		c.JSON(stdhttp.StatusOK, payout.DetailFrom(item, allocations))
+	}
+}
+
+func handleAllocatePayout(service PayoutService, logger *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenant, audit, ok := payoutRequestContext(c)
+		if !ok {
+			return
+		}
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			AbortNotFound(c)
+			return
+		}
+		var request payoutAllocateRequest
+		if err := c.ShouldBindJSON(&request); err != nil {
+			AbortValidation(c, []FieldError{{Field: "body", Message: "must be valid JSON"}})
+			return
+		}
+		if _, err := service.Allocate(c.Request.Context(), tenant, audit, id, payout.AllocateInput{
+			TargetType:  request.TargetType,
+			TargetID:    request.TargetID,
+			AmountMinor: request.AmountMinor,
+			Reason:      request.Reason,
+		}); err != nil {
+			handlePayoutError(c, logger, "allocate payout failed", err)
+			return
+		}
+		payoutItem, allocations, err := service.GetPayoutDetail(c.Request.Context(), tenant, id)
+		if err != nil {
+			handlePayoutError(c, logger, "get payout detail failed", err)
+			return
+		}
+		c.JSON(stdhttp.StatusOK, payout.DetailFrom(payoutItem, allocations))
 	}
 }
 

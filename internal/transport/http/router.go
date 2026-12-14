@@ -155,6 +155,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			protect(protected, http.MethodPost, "/payouts", authz.PermissionFinancialWrite, handleCreatePayout(cfg.Payout, logger), logger)
 			protect(protected, http.MethodGet, "/payouts", authz.PermissionFinancialRead, handleListPayouts(cfg.Payout, logger), logger)
 			protect(protected, http.MethodGet, "/payouts/:id", authz.PermissionFinancialRead, handleGetPayout(cfg.Payout, logger), logger)
+			protect(protected, http.MethodPost, "/payouts/:id/allocate", authz.PermissionFinancialWrite, handleAllocatePayout(cfg.Payout, logger), logger)
 			protect(protected, http.MethodPatch, "/payouts/:id/status", authz.PermissionFinancialWrite, handleUpdatePayoutStatus(cfg.Payout, logger), logger)
 		}
 
