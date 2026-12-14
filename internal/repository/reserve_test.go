@@ -382,6 +382,121 @@ func TestApplyHoldWithoutPolicy(t *testing.T) {
 	}
 }
 
+func chargebackEntry(t *testing.T, repo *repository.Repository, fixture reserveFixture, amount int64, occurredAt time.Time) domain.FinancialEntry {
+	t.Helper()
+	entry, err := repo.CreateFinancialEntry(context.Background(), repository.CreateFinancialEntryParams{
+		Tenant:            fixture.tenant,
+		ProviderAccountID: fixture.account.ID,
+		EntryType:         domain.FinancialEntryChargebackDebit,
+		Direction:         domain.FinancialDirectionOut,
+		AmountMinor:       amount,
+		Currency:          "IDR",
+		OccurredAt:        occurredAt,
+		EffectiveDate:     occurredAt,
+		Source:            domain.FinancialEntrySourceManual,
+		Status:            domain.FinancialEntryStatusActive,
+		SourceKey:         "test:chargeback:" + uuid.NewString(),
+	})
+	if err != nil {
+		t.Fatalf("CreateFinancialEntry(chargeback) error = %v", err)
+	}
+	return entry
+}
+
+func TestReserveApplicationCoversChargeback(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newReserveFixture(t, repo)
+	ctx := context.Background()
+	hold := reserveHold(t, fixture, 50_000, "reserve:hold:application:"+uuid.NewString())
+	chargeback := chargebackEntry(t, repo, fixture, 20_000, time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC))
+
+	result, err := reserve.NewService(repo).ApplyApplication(ctx, fixture.tenant, testAuditInfo(), reserve.ApplicationInput{
+		SourceFinancialEntryID: chargeback.ID,
+		AmountMinor:            20_000,
+		Currency:               "IDR",
+		OccurredAt:             time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("ApplyApplication() error = %v", err)
+	}
+	if len(result.Movements) != 1 {
+		t.Fatalf("movements = %d, want 1", len(result.Movements))
+	}
+	if result.Movements[0].SourceMovementID == nil || *result.Movements[0].SourceMovementID != hold.ID {
+		t.Errorf("application source movement = %+v, want hold %s", result.Movements[0].SourceMovementID, hold.ID)
+	}
+	if result.Balance.BalanceMinor != 30_000 || result.NegativeMinor != 0 || result.Exception != nil {
+		t.Errorf("balance = %+v, negative = %d, exception = %+v", result.Balance, result.NegativeMinor, result.Exception)
+	}
+	withoutChargeback, err := settlement.CalculatePayout(settlement.PayoutInput{NetMinor: 972_250, HoldsMinor: 50_000})
+	if err != nil {
+		t.Fatalf("CalculatePayout() error = %v", err)
+	}
+	withChargeback, err := settlement.CalculatePayout(settlement.PayoutInput{NetMinor: 952_250, HoldsMinor: 50_000, ApplicationsMinor: 20_000})
+	if err != nil {
+		t.Fatalf("CalculatePayout(chargeback) error = %v", err)
+	}
+	if withoutChargeback != withChargeback {
+		t.Errorf("payout effect not zero: %d vs %d", withoutChargeback, withChargeback)
+	}
+	events, err := repo.ListAuditEventsByEntity(ctx, fixture.tenant, "reserve_movement", result.Movements[0].ID)
+	if err != nil {
+		t.Fatalf("ListAuditEventsByEntity() error = %v", err)
+	}
+	if len(events) != 1 {
+		t.Errorf("application audit events = %d, want 1", len(events))
+	}
+}
+
+func TestReserveApplicationIdempotent(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newReserveFixture(t, repo)
+	ctx := context.Background()
+	reserveHold(t, fixture, 50_000, "reserve:hold:application-idem:"+uuid.NewString())
+	chargeback := chargebackEntry(t, repo, fixture, 20_000, time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC))
+	service := reserve.NewService(repo)
+	input := reserve.ApplicationInput{
+		SourceFinancialEntryID: chargeback.ID,
+		AmountMinor:            20_000,
+		Currency:               "IDR",
+		OccurredAt:             time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC),
+	}
+	first, err := service.ApplyApplication(ctx, fixture.tenant, testAuditInfo(), input)
+	if err != nil {
+		t.Fatalf("ApplyApplication() error = %v", err)
+	}
+	second, err := service.ApplyApplication(ctx, fixture.tenant, testAuditInfo(), input)
+	if err != nil {
+		t.Fatalf("ApplyApplication(second) error = %v", err)
+	}
+	if len(first.Movements) != len(second.Movements) || first.Movements[0].ID != second.Movements[0].ID {
+		t.Errorf("second application created duplicate movements: %+v vs %+v", first.Movements, second.Movements)
+	}
+	balance, err := repo.GetReserveBalance(ctx, fixture.tenant, fixture.account.ID, "IDR", time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("GetReserveBalance() error = %v", err)
+	}
+	if balance.ApplicationsMinor != 20_000 {
+		t.Errorf("applications = %d, want 20000", balance.ApplicationsMinor)
+	}
+}
+
+func TestReserveApplicationRejectsNonChargebackSource(t *testing.T) {
+	repo := newTestRepository(t)
+	fixture := newReserveFixture(t, repo)
+	ctx := context.Background()
+	reserveHold(t, fixture, 50_000, "reserve:hold:application-reject:"+uuid.NewString())
+	payment := batchEntry(t, repo, batchFixture{tenant: fixture.tenant, account: fixture.account, occurredAt: time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC)}, domain.FinancialEntryPaymentCredit, domain.FinancialDirectionIn, 100_000)
+	_, err := reserve.NewService(repo).ApplyApplication(ctx, fixture.tenant, testAuditInfo(), reserve.ApplicationInput{
+		SourceFinancialEntryID: payment.ID,
+		AmountMinor:            10_000,
+		Currency:               "IDR",
+		OccurredAt:             time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC),
+	})
+	if !errors.Is(err, repository.ErrInvalidReference) {
+		t.Errorf("ApplyApplication(payment source) error = %v, want ErrInvalidReference", err)
+	}
+}
 func TestListReserveMovementsFilters(t *testing.T) {
 	repo := newTestRepository(t)
 	fixture := newReserveFixture(t, repo)

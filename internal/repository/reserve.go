@@ -68,6 +68,22 @@ type ReleaseReserveHoldParams struct {
 	Audit       AuditInfo
 }
 
+type ReserveApplicationParams struct {
+	Tenant                 Tenant
+	SourceFinancialEntryID uuid.UUID
+	AmountMinor            int64
+	Currency               string
+	OccurredAt             time.Time
+	Audit                  AuditInfo
+}
+
+type ReserveApplicationResult struct {
+	Movements     []domain.ReserveMovement
+	Balance       domain.ReserveBalance
+	NegativeMinor int64
+	Exception     *domain.ExceptionCase
+}
+
 func (r *Repository) GetReservePolicyAtDate(ctx context.Context, tenant Tenant, providerAccountID uuid.UUID, date time.Time) (domain.ReservePolicy, error) {
 	row, err := r.queries.ReservePolicyAtDate(ctx, sqlcgen.ReservePolicyAtDateParams{
 		OrganizationID:    tenant.OrganizationID(),
@@ -208,6 +224,283 @@ func (r *Repository) ListReserveBalances(ctx context.Context, params ListReserve
 		balances = append(balances, balance)
 	}
 	return balances, nil
+}
+
+func (r *Repository) CreateReserveApplication(ctx context.Context, params ReserveApplicationParams) (ReserveApplicationResult, error) {
+	currency := strings.ToUpper(strings.TrimSpace(params.Currency))
+	if params.SourceFinancialEntryID == uuid.Nil || params.AmountMinor <= 0 || len(currency) != 3 || params.OccurredAt.IsZero() {
+		return ReserveApplicationResult{}, fmt.Errorf("%w: invalid reserve application", ErrInvalidReference)
+	}
+	var result ReserveApplicationResult
+	err := r.withTx(ctx, func(queries *sqlcgen.Queries) error {
+		sourceRow, err := queries.GetFinancialEntry(ctx, sqlcgen.GetFinancialEntryParams{
+			ID:             params.SourceFinancialEntryID,
+			OrganizationID: params.Tenant.OrganizationID(),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		source := financialEntryFromRow(sourceRow)
+		if source.EntryType != domain.FinancialEntryChargebackDebit && source.EntryType != domain.FinancialEntryRefundDebit {
+			return fmt.Errorf("%w: reserve application source must be chargeback or refund", ErrInvalidReference)
+		}
+		if source.Status != domain.FinancialEntryStatusActive || source.Direction != domain.FinancialDirectionOut {
+			return fmt.Errorf("%w: reserve application source must be active debit", ErrInvalidReference)
+		}
+		if source.Currency != currency || params.AmountMinor > source.AmountMinor {
+			return fmt.Errorf("%w: reserve application amount or currency mismatch", ErrInvalidReference)
+		}
+		if err := acquireReserveLock(ctx, queries, params.Tenant, source.ProviderAccountID, currency); err != nil {
+			return err
+		}
+
+		existing, err := queries.ListReserveApplicationMovements(ctx, sqlcgen.ListReserveApplicationMovementsParams{
+			OrganizationID:         params.Tenant.OrganizationID(),
+			SourceFinancialEntryID: nullableUUID(&params.SourceFinancialEntryID),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		if len(existing) > 0 {
+			for _, row := range existing {
+				result.Movements = append(result.Movements, reserveMovementFromRow(row))
+			}
+			balance, err := r.reserveBalanceAt(ctx, queries, params.Tenant, source.ProviderAccountID, currency, params.OccurredAt)
+			if err != nil {
+				return err
+			}
+			result.Balance = balance
+			if balance.BalanceMinor < 0 {
+				result.NegativeMinor = -balance.BalanceMinor
+				exception, err := r.findReserveNegativeException(ctx, queries, params.Tenant, source.ProviderAccountID)
+				if err != nil {
+					return err
+				}
+				result.Exception = exception
+			}
+			return nil
+		}
+
+		policyRow, err := queries.ReservePolicyAtDate(ctx, sqlcgen.ReservePolicyAtDateParams{
+			OrganizationID:    params.Tenant.OrganizationID(),
+			ProviderAccountID: source.ProviderAccountID,
+			EffectiveFrom:     dateFromTime(params.OccurredAt),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		policy, err := reservePolicyFromRow(policyRow)
+		if err != nil {
+			return err
+		}
+
+		remaining := params.AmountMinor
+		holds, err := queries.ListReserveHoldsForUpdate(ctx, sqlcgen.ListReserveHoldsForUpdateParams{
+			OrganizationID:    params.Tenant.OrganizationID(),
+			ProviderAccountID: source.ProviderAccountID,
+			Currency:          currency,
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		for _, hold := range holds {
+			if remaining <= 0 {
+				break
+			}
+			available, err := reserveSub(hold.AmountMinor, hold.UsedMinor)
+			if err != nil {
+				return err
+			}
+			if available <= 0 {
+				continue
+			}
+			take := remaining
+			if available < take {
+				take = available
+			}
+			holdID := hold.ID
+			evidence, err := json.Marshal(map[string]any{
+				"source_financial_entry_id": params.SourceFinancialEntryID,
+				"source_entry_type":         string(source.EntryType),
+				"hold_id":                   holdID,
+				"allocated_minor":           take,
+				"requested_minor":           params.AmountMinor,
+				"reserve_policy_id":         policy.ID,
+				"reserve_policy_version":    policy.Version,
+			})
+			if err != nil {
+				return fmt.Errorf("marshal reserve application evidence: %w", err)
+			}
+			movement, err := r.createReserveMovement(ctx, queries, ReserveMovementParams{
+				Tenant:                 params.Tenant,
+				ProviderAccountID:      source.ProviderAccountID,
+				ReservePolicyID:        hold.ReservePolicyID,
+				MovementType:           domain.ReserveMovementApplication,
+				Direction:              domain.FinancialDirectionIn,
+				AmountMinor:            take,
+				Currency:               currency,
+				EffectiveDate:          params.OccurredAt,
+				SourceFinancialEntryID: &params.SourceFinancialEntryID,
+				SourceMovementID:       &holdID,
+				SourceKey:              "reserve:application:" + params.SourceFinancialEntryID.String() + ":" + holdID.String(),
+				ActorType:              domain.AuditActorSystem,
+				Evidence:               evidence,
+				Audit:                  params.Audit,
+			})
+			if err != nil {
+				return err
+			}
+			result.Movements = append(result.Movements, movement)
+			remaining -= take
+		}
+		if remaining > 0 {
+			evidence, err := json.Marshal(map[string]any{
+				"source_financial_entry_id": params.SourceFinancialEntryID,
+				"source_entry_type":         string(source.EntryType),
+				"unallocated_minor":         remaining,
+				"requested_minor":           params.AmountMinor,
+				"reserve_policy_id":         policy.ID,
+				"reserve_policy_version":    policy.Version,
+			})
+			if err != nil {
+				return fmt.Errorf("marshal reserve application evidence: %w", err)
+			}
+			movement, err := r.createReserveMovement(ctx, queries, ReserveMovementParams{
+				Tenant:                 params.Tenant,
+				ProviderAccountID:      source.ProviderAccountID,
+				ReservePolicyID:        policy.ID,
+				MovementType:           domain.ReserveMovementApplication,
+				Direction:              domain.FinancialDirectionIn,
+				AmountMinor:            remaining,
+				Currency:               currency,
+				EffectiveDate:          params.OccurredAt,
+				SourceFinancialEntryID: &params.SourceFinancialEntryID,
+				SourceKey:              "reserve:application:" + params.SourceFinancialEntryID.String() + ":unallocated",
+				ActorType:              domain.AuditActorSystem,
+				Evidence:               evidence,
+				Audit:                  params.Audit,
+			})
+			if err != nil {
+				return err
+			}
+			result.Movements = append(result.Movements, movement)
+		}
+
+		balance, err := r.reserveBalanceAt(ctx, queries, params.Tenant, source.ProviderAccountID, currency, params.OccurredAt)
+		if err != nil {
+			return err
+		}
+		result.Balance = balance
+		if balance.BalanceMinor < 0 {
+			result.NegativeMinor = -balance.BalanceMinor
+			exception, err := r.createReserveNegativeException(ctx, queries, params.Tenant, source.ProviderAccountID, currency, balance.BalanceMinor, policy.AllowedNegativeMinor, params.SourceFinancialEntryID, policy.ID, params.Audit)
+			if err != nil {
+				return err
+			}
+			result.Exception = exception
+		}
+		return nil
+	})
+	if err != nil {
+		return ReserveApplicationResult{}, err
+	}
+	return result, nil
+}
+
+func (r *Repository) reserveBalanceAt(ctx context.Context, queries *sqlcgen.Queries, tenant Tenant, providerAccountID uuid.UUID, currency string, asOf time.Time) (domain.ReserveBalance, error) {
+	row, err := queries.GetReserveBalance(ctx, sqlcgen.GetReserveBalanceParams{
+		OrganizationID:    tenant.OrganizationID(),
+		ProviderAccountID: providerAccountID,
+		Currency:          currency,
+		EffectiveDate:     dateFromTime(asOf),
+	})
+	if err != nil {
+		return domain.ReserveBalance{}, mapError(err)
+	}
+	return reserveBalance(providerAccountID, currency, row.HoldsMinor, row.ReleasesMinor, row.ApplicationsMinor, row.AdjustmentsMinor)
+}
+
+func (r *Repository) findReserveNegativeException(ctx context.Context, queries *sqlcgen.Queries, tenant Tenant, providerAccountID uuid.UUID) (*domain.ExceptionCase, error) {
+	for _, exceptionType := range []string{"reserve_negative", "reserve_negative_exceeded"} {
+		row, err := queries.GetOpenReserveException(ctx, sqlcgen.GetOpenReserveExceptionParams{
+			OrganizationID: tenant.OrganizationID(),
+			Type:           exceptionType,
+			EntityType:     "provider_account",
+			EntityID:       providerAccountID,
+		})
+		if err == nil {
+			exception := exceptionCaseFromRow(row)
+			return &exception, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, mapError(err)
+		}
+	}
+	return nil, nil
+}
+
+func (r *Repository) createReserveNegativeException(ctx context.Context, queries *sqlcgen.Queries, tenant Tenant, providerAccountID uuid.UUID, currency string, balanceMinor, allowedNegativeMinor int64, sourceFinancialEntryID, policyID uuid.UUID, audit AuditInfo) (*domain.ExceptionCase, error) {
+	existing, err := r.findReserveNegativeException(ctx, queries, tenant, providerAccountID)
+	if err != nil || existing != nil {
+		return existing, err
+	}
+	negative := -balanceMinor
+	exceptionType := "reserve_negative"
+	reasonCode := "RESERVE_NEGATIVE"
+	severity := domain.ExceptionSeverityMedium
+	if negative > allowedNegativeMinor {
+		exceptionType = "reserve_negative_exceeded"
+		reasonCode = "RESERVE_NEGATIVE_EXCEEDED"
+		severity = domain.ExceptionSeverityHigh
+	}
+	evidence, err := json.Marshal(map[string]any{
+		"balance_minor":             balanceMinor,
+		"negative_minor":            negative,
+		"allowed_negative_minor":    allowedNegativeMinor,
+		"reserve_policy_id":         policyID,
+		"source_financial_entry_id": sourceFinancialEntryID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("marshal reserve negative evidence: %w", err)
+	}
+	id, err := newID()
+	if err != nil {
+		return nil, err
+	}
+	row, err := queries.CreateExceptionCase(ctx, sqlcgen.CreateExceptionCaseParams{
+		ID:             id,
+		OrganizationID: tenant.OrganizationID(),
+		Layer:          string(domain.ExceptionLayerSettlement),
+		Type:           exceptionType,
+		ReasonCode:     reasonCode,
+		Severity:       string(severity),
+		Status:         string(domain.ExceptionStatusOpen),
+		EntityType:     "provider_account",
+		EntityID:       providerAccountID,
+		AmountMinor:    pgtype.Int8{Int64: negative, Valid: true},
+		Currency:       currency,
+		Evidence:       evidence,
+		OpenedAt:       timestamptz(time.Now().UTC()),
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	exception := exceptionCaseFromRow(row)
+	after, err := json.Marshal(exceptionAuditPayload(exception))
+	if err != nil {
+		return nil, fmt.Errorf("marshal exception audit: %w", err)
+	}
+	if err := r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+		Tenant:     tenant,
+		Audit:      audit,
+		Action:     auditActionExceptionCreate,
+		EntityType: auditEntityException,
+		EntityID:   exception.ID,
+		After:      after,
+	}); err != nil {
+		return nil, err
+	}
+	return &exception, nil
 }
 
 func (r *Repository) ListReleasableReserveHolds(ctx context.Context, eligibleOn time.Time, limit int) ([]ReleasableReserveHold, error) {

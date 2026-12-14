@@ -20,6 +20,7 @@ var ErrNoReservePolicy = errors.New("reserve: no policy effective for date")
 type Store interface {
 	GetReservePolicyAtDate(ctx context.Context, tenant repository.Tenant, providerAccountID uuid.UUID, date time.Time) (domain.ReservePolicy, error)
 	CreateReserveMovement(ctx context.Context, params repository.ReserveMovementParams) (domain.ReserveMovement, error)
+	CreateReserveApplication(ctx context.Context, params repository.ReserveApplicationParams) (repository.ReserveApplicationResult, error)
 	ListReleasableReserveHolds(ctx context.Context, eligibleOn time.Time, limit int) ([]repository.ReleasableReserveHold, error)
 	ReleaseReserveHold(ctx context.Context, params repository.ReleaseReserveHoldParams) (domain.ReserveMovement, bool, error)
 }
@@ -115,6 +116,47 @@ func (s *Service) ApplyHold(ctx context.Context, tenant repository.Tenant, audit
 		Evidence:          evidence,
 		Audit:             audit,
 	})
+}
+
+type ApplicationInput struct {
+	SourceFinancialEntryID uuid.UUID
+	AmountMinor            int64
+	Currency               string
+	OccurredAt             time.Time
+}
+
+// ApplyApplication menutup chargeback/refund dari reserve. Alokasi ke hold
+// dilakukan FIFO oleh repository; kelebihan menjadi saldo negatif + exception.
+func (s *Service) ApplyApplication(ctx context.Context, tenant repository.Tenant, audit repository.AuditInfo, input ApplicationInput) (repository.ReserveApplicationResult, error) {
+	currency := strings.ToUpper(strings.TrimSpace(input.Currency))
+	fields := make([]string, 0, 4)
+	if input.SourceFinancialEntryID == uuid.Nil {
+		fields = append(fields, "source_financial_entry_id")
+	}
+	if input.AmountMinor <= 0 {
+		fields = append(fields, "amount_minor")
+	}
+	if len(currency) != 3 {
+		fields = append(fields, "currency")
+	}
+	if input.OccurredAt.IsZero() {
+		fields = append(fields, "occurred_at")
+	}
+	if len(fields) > 0 {
+		return repository.ReserveApplicationResult{}, fmt.Errorf("%w: invalid application: %s", settlement.ErrInvalidReserveInput, strings.Join(fields, ", "))
+	}
+	result, err := s.store.CreateReserveApplication(ctx, repository.ReserveApplicationParams{
+		Tenant:                 tenant,
+		SourceFinancialEntryID: input.SourceFinancialEntryID,
+		AmountMinor:            input.AmountMinor,
+		Currency:               currency,
+		OccurredAt:             input.OccurredAt,
+		Audit:                  audit,
+	})
+	if err != nil {
+		return repository.ReserveApplicationResult{}, err
+	}
+	return result, nil
 }
 
 type ReleaseSummary struct {
