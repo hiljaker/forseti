@@ -1,8 +1,8 @@
 -- name: CreateReconciliationRun :one
 INSERT INTO reconciliation_runs (
-    id, organization_id, provider_account_id, period_id, layer,
+    id, organization_id, provider_account_id, bank_account_id, period_id, layer,
     range_from, range_to, status, rule_set_hash, expected_total_minor, triggered_by
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 RETURNING *;
 
 -- name: CreateRunRuleVersion :exec

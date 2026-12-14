@@ -30,6 +30,7 @@ const (
 	auditEntityApproval          = "approval"
 	auditEntityCandidate         = "candidate_match"
 	auditEntitySettlementBatch   = "settlement_batch"
+	auditEntityBankMatch         = "bank_match"
 
 	auditActionOrganizationCreate        = "organization.create"
 	auditActionOrganizationUpdate        = "organization.update"
@@ -62,6 +63,7 @@ const (
 	auditActionCandidateAccept           = "candidate.accept"
 	auditActionCandidateReject           = "candidate.reject"
 	auditActionSettlementBatchCreate     = "settlement_batch.create"
+	auditActionBankMatchCreate           = "bank_match.create"
 )
 
 // AuditInfo adalah aktor yang menulis audit event.

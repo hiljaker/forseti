@@ -95,6 +95,24 @@ type BankEntry struct {
 	CreatedAt        pgtype.Timestamptz
 }
 
+type BankMatch struct {
+	ID               uuid.UUID
+	OrganizationID   uuid.UUID
+	BankEntryID      uuid.UUID
+	FinancialEntryID pgtype.UUID
+	PayoutID         pgtype.UUID
+	AmountMinor      int64
+	RunID            pgtype.UUID
+	MatchGroupID     pgtype.UUID
+	RuleID           pgtype.UUID
+	RuleVersion      pgtype.Int4
+	ActorType        string
+	ActorID          pgtype.UUID
+	Status           string
+	Evidence         []byte
+	CreatedAt        pgtype.Timestamptz
+}
+
 type BankStatement struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
@@ -439,6 +457,7 @@ type ReconciliationRun struct {
 	FinishedAt         pgtype.Timestamptz
 	TriggeredBy        pgtype.UUID
 	CreatedAt          pgtype.Timestamptz
+	BankAccountID      pgtype.UUID
 }
 
 type ReservePolicy struct {

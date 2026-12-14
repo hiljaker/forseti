@@ -26,6 +26,7 @@ type RunService interface {
 
 type reconciliationRunCreateRequest struct {
 	ProviderAccountID string `json:"provider_account_id"`
+	BankAccountID     string `json:"bank_account_id"`
 	PeriodID          string `json:"period_id"`
 	Layer             string `json:"layer"`
 	From              string `json:"from"`
@@ -35,6 +36,7 @@ type reconciliationRunCreateRequest struct {
 type reconciliationRunResponse struct {
 	ID                 uuid.UUID  `json:"id"`
 	ProviderAccountID  uuid.UUID  `json:"provider_account_id"`
+	BankAccountID      *uuid.UUID `json:"bank_account_id,omitempty"`
 	PeriodID           *uuid.UUID `json:"period_id,omitempty"`
 	Layer              string     `json:"layer"`
 	RangeFrom          string     `json:"range_from"`
@@ -57,6 +59,7 @@ type runSummaryResponse struct {
 	MatchedExpectedCount int       `json:"matched_expected_count"`
 	MatchedGroupCount    int       `json:"matched_group_count"`
 	CandidateCount       int       `json:"candidate_count"`
+	BankMatchCount       int       `json:"bank_match_count"`
 	ExceptionCount       int       `json:"exception_count"`
 	MatchRate            float64   `json:"match_rate"`
 }
@@ -76,6 +79,15 @@ func handleCreateRun(service RunService, logger *slog.Logger) gin.HandlerFunc {
 		if err != nil {
 			AbortValidation(c, []FieldError{{Field: "provider_account_id", Message: "must be a valid UUID"}})
 			return
+		}
+		var bankAccountID *uuid.UUID
+		if value := strings.TrimSpace(request.BankAccountID); value != "" {
+			parsed, err := uuid.Parse(value)
+			if err != nil {
+				AbortValidation(c, []FieldError{{Field: "bank_account_id", Message: "must be a valid UUID"}})
+				return
+			}
+			bankAccountID = &parsed
 		}
 		var periodID *uuid.UUID
 		if value := strings.TrimSpace(request.PeriodID); value != "" {
@@ -99,6 +111,7 @@ func handleCreateRun(service RunService, logger *slog.Logger) gin.HandlerFunc {
 
 		run, err := service.CreateRun(c.Request.Context(), tenant, audit, matching.CreateRunInput{
 			ProviderAccountID: providerAccountID,
+			BankAccountID:     bankAccountID,
 			PeriodID:          periodID,
 			Layer:             domain.RuleLayer(strings.ToLower(strings.TrimSpace(request.Layer))),
 			From:              from,
@@ -193,6 +206,7 @@ func handleRunSummary(service RunService, logger *slog.Logger) gin.HandlerFunc {
 			MatchedExpectedCount: summary.MatchedExpectedCount,
 			MatchedGroupCount:    summary.MatchedGroupCount,
 			CandidateCount:       summary.CandidateCount,
+			BankMatchCount:       summary.BankMatchCount,
 			ExceptionCount:       summary.ExceptionCount,
 			MatchRate:            summary.MatchRate,
 		})
@@ -250,6 +264,7 @@ func runResponseFrom(run domain.ReconciliationRun) reconciliationRunResponse {
 	response := reconciliationRunResponse{
 		ID:                 run.ID,
 		ProviderAccountID:  run.ProviderAccountID,
+		BankAccountID:      run.BankAccountID,
 		PeriodID:           run.PeriodID,
 		Layer:              string(run.Layer),
 		RangeFrom:          run.RangeFrom.Format("2006-01-02"),

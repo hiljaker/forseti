@@ -33,6 +33,7 @@ type ReconciliationRun struct {
 	ID                 uuid.UUID
 	OrganizationID     uuid.UUID
 	ProviderAccountID  uuid.UUID
+	BankAccountID      *uuid.UUID
 	PeriodID           *uuid.UUID
 	Layer              RuleLayer
 	RangeFrom          time.Time
@@ -76,6 +77,7 @@ type RunSummary struct {
 	MatchedExpectedCount int
 	MatchedGroupCount    int
 	CandidateCount       int
+	BankMatchCount       int
 	ExceptionCount       int
 	MatchRate            float64
 }

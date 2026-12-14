@@ -19,6 +19,7 @@ import (
 type CreateReconciliationRunParams struct {
 	Tenant            Tenant
 	ProviderAccountID uuid.UUID
+	BankAccountID     *uuid.UUID
 	PeriodID          *uuid.UUID
 	Layer             domain.RuleLayer
 	RangeFrom         time.Time
@@ -37,20 +38,25 @@ func (r *Repository) CreateReconciliationRun(ctx context.Context, params CreateR
 
 	var run domain.ReconciliationRun
 	err = r.withTx(ctx, func(queries *sqlcgen.Queries) error {
-		expectedTotal, err := queries.SumExpectedPaymentsForRunRange(ctx, sqlcgen.SumExpectedPaymentsForRunRangeParams{
-			OrganizationID:    params.Tenant.OrganizationID(),
-			ProviderAccountID: params.ProviderAccountID,
-			DueAt:             timestamptz(params.RangeFrom),
-			DueAt_2:           timestamptz(params.RangeTo.AddDate(0, 0, 1)),
-		})
-		if err != nil {
-			return mapError(err)
+		expectedTotal := int64(0)
+		if params.Layer == domain.RuleLayerPayment {
+			total, err := queries.SumExpectedPaymentsForRunRange(ctx, sqlcgen.SumExpectedPaymentsForRunRangeParams{
+				OrganizationID:    params.Tenant.OrganizationID(),
+				ProviderAccountID: params.ProviderAccountID,
+				DueAt:             timestamptz(params.RangeFrom),
+				DueAt_2:           timestamptz(params.RangeTo.AddDate(0, 0, 1)),
+			})
+			if err != nil {
+				return mapError(err)
+			}
+			expectedTotal = total
 		}
 
 		row, err := queries.CreateReconciliationRun(ctx, sqlcgen.CreateReconciliationRunParams{
 			ID:                 runID,
 			OrganizationID:     params.Tenant.OrganizationID(),
 			ProviderAccountID:  params.ProviderAccountID,
+			BankAccountID:      nullableUUID(params.BankAccountID),
 			PeriodID:           nullableUUID(params.PeriodID),
 			Layer:              string(params.Layer),
 			RangeFrom:          dateFromTime(params.RangeFrom),
@@ -388,6 +394,13 @@ func (r *Repository) GetRunSummary(ctx context.Context, tenant Tenant, runID uui
 	if err != nil {
 		return domain.RunSummary{}, mapError(err)
 	}
+	bankMatchCount, err := r.queries.CountBankMatchesForRun(ctx, sqlcgen.CountBankMatchesForRunParams{
+		OrganizationID: tenant.OrganizationID(),
+		RunID:          pgtype.UUID{Bytes: runID, Valid: true},
+	})
+	if err != nil {
+		return domain.RunSummary{}, mapError(err)
+	}
 	exceptionCount, err := r.queries.CountRunExceptions(ctx, sqlcgen.CountRunExceptionsParams{
 		OrganizationID: tenant.OrganizationID(),
 		RunID:          pgtype.UUID{Bytes: runID, Valid: true},
@@ -404,6 +417,7 @@ func (r *Repository) GetRunSummary(ctx context.Context, tenant Tenant, runID uui
 		MatchedExpectedCount: allocation.MatchedExpectedCount,
 		MatchedGroupCount:    groupCount,
 		CandidateCount:       candidateCount,
+		BankMatchCount:       bankMatchCount,
 		ExceptionCount:       exceptionCount,
 	}
 	if run.ExpectedTotalMinor > 0 {
@@ -670,6 +684,7 @@ func reconciliationRunFromRow(row sqlcgen.ReconciliationRun) domain.Reconciliati
 		ID:                 row.ID,
 		OrganizationID:     row.OrganizationID,
 		ProviderAccountID:  row.ProviderAccountID,
+		BankAccountID:      uuidPtr(row.BankAccountID),
 		PeriodID:           uuidPtr(row.PeriodID),
 		Layer:              domain.RuleLayer(row.Layer),
 		RangeFrom:          row.RangeFrom.Time.UTC(),

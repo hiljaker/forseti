@@ -625,6 +625,13 @@ Catatan import bank: setiap baris statement valid membuat satu `bank_statement_e
 
 Unique: `(bank_entry_id, payout_id)`.
 
+Catatan implementasi Sprint 7: `bank_matches.financial_entry_id` menunjuk ke
+`financial_entries` tipe `payout_debit` karena tabel `payouts` baru dibuat di
+T9.1. `payout_id` tetap nullable dan wajib diisi saat payout record tersedia.
+Hanya satu target (`financial_entry_id` atau `payout_id`) yang boleh terisi.
+Unique pair berlaku per target. `reconciliation_runs.bank_account_id` wajib
+untuk layer bank.
+
 ## 8. Tabel exception, period, audit
 
 Catatan implementasi Sprint 4:

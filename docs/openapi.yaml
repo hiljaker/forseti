@@ -2331,13 +2331,17 @@ components:
         provider_account_id:
           type: string
           format: uuid
+        bank_account_id:
+          type: string
+          format: uuid
+          nullable: true
         period_id:
           type: string
           format: uuid
           nullable: true
         layer:
           type: string
-          enum: [payment]
+          enum: [payment, bank]
           default: payment
         from:
           type: string
@@ -2365,6 +2369,10 @@ components:
         provider_account_id:
           type: string
           format: uuid
+        bank_account_id:
+          type: string
+          format: uuid
+          nullable: true
         period_id:
           type: string
           format: uuid
@@ -2415,7 +2423,7 @@ components:
           nullable: true
     ReconciliationRunSummary:
       type: object
-      required: [run_id, expected_total_minor, allocated_minor, allocation_count, matched_expected_count, matched_group_count, candidate_count, exception_count, match_rate]
+      required: [run_id, expected_total_minor, allocated_minor, allocation_count, matched_expected_count, matched_group_count, candidate_count, bank_match_count, exception_count, match_rate]
       properties:
         run_id:
           type: string
@@ -2433,6 +2441,8 @@ components:
         matched_group_count:
           type: integer
         candidate_count:
+          type: integer
+        bank_match_count:
           type: integer
         exception_count:
           type: integer
