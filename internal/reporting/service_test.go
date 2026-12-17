@@ -1,8 +1,11 @@
 package reporting
 
 import (
+	"bytes"
 	"context"
+	"encoding/csv"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,10 +31,12 @@ type fakeStore struct {
 	latestRun         *domain.ReconciliationRun
 	varianceRows      []repository.SettlementVarianceRow
 	bankRows          []repository.BankAccountStatusRow
+	exportExceptions  []domain.ExceptionCase
 	err               error
 
-	lastParams repository.ReportFilterParams
-	lastCalls  int
+	lastParams       repository.ReportFilterParams
+	lastExportParams repository.ReportExportFilterParams
+	lastCalls        int
 }
 
 func (f *fakeStore) GetPeriod(context.Context, repository.Tenant, uuid.UUID) (domain.Period, error) {
@@ -82,6 +87,12 @@ func (f *fakeStore) ListBankAccountStatusRows(_ context.Context, params reposito
 	f.lastParams = params
 	f.lastCalls++
 	return f.bankRows, f.err
+}
+func (f *fakeStore) ListExceptionsForReportExport(_ context.Context, params repository.ReportExportFilterParams) ([]domain.ExceptionCase, error) {
+	f.lastParams = params.ReportFilterParams
+	f.lastExportParams = params
+	f.lastCalls++
+	return f.exportExceptions, f.err
 }
 
 func testTenant(t *testing.T) repository.Tenant {
@@ -171,6 +182,84 @@ func TestSummaryReport(t *testing.T) {
 	}
 	if store.lastParams.Layer == nil || *store.lastParams.Layer != domain.RuleLayerPayment {
 		t.Errorf("layer param = %v", store.lastParams.Layer)
+	}
+}
+
+func TestExportExceptionsCSV(t *testing.T) {
+	periodID := uuid.New()
+	now := time.Now().UTC()
+	amount := int64(500_000)
+	exception := domain.ExceptionCase{
+		ID: uuid.New(), Layer: domain.ExceptionLayerPayment, Type: "missing_provider_record",
+		ReasonCode: "MISSING_PROVIDER_RECORD", Severity: domain.ExceptionSeverityHigh,
+		Status: domain.ExceptionStatusOpen, EntityType: "expected_payment", EntityID: uuid.New(),
+		AmountMinor: &amount, Currency: "IDR", OpenedAt: now.Add(-30 * time.Hour),
+	}
+	store := &fakeStore{
+		period:           domain.Period{ID: periodID, StartDate: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)},
+		exportExceptions: []domain.ExceptionCase{exception},
+	}
+	service := NewService(store)
+	result, err := service.Export(context.Background(), testTenant(t), ExportInput{
+		Type: "exceptions", Format: "csv", PeriodID: &periodID, Status: "open", Severity: "high",
+	})
+	if err != nil {
+		t.Fatalf("Export() error = %v", err)
+	}
+	if result.ContentType != "text/csv; charset=utf-8" || !strings.HasPrefix(result.Filename, "exceptions-") || !strings.HasSuffix(result.Filename, ".csv") {
+		t.Errorf("result metadata = %+v", result)
+	}
+	records, err := csv.NewReader(bytes.NewReader(result.Body)).ReadAll()
+	if err != nil {
+		t.Fatalf("invalid CSV: %v", err)
+	}
+	if len(records) != 2 {
+		t.Fatalf("csv rows = %d, want 2: %q", len(records), result.Body)
+	}
+	header := strings.Join(records[0], ",")
+	if strings.Contains(header, "evidence") || !strings.Contains(header, "aging_bucket") {
+		t.Errorf("header = %s", header)
+	}
+	row := records[1]
+	if row[0] != exception.ID.String() || row[4] != "high" || row[6] != "expected_payment" || row[8] != "500000" || row[19] != "1-3d" {
+		t.Errorf("row = %v", row)
+	}
+	if store.lastExportParams.Status == nil || *store.lastExportParams.Status != domain.ExceptionStatusOpen ||
+		store.lastExportParams.Severity == nil || *store.lastExportParams.Severity != domain.ExceptionSeverityHigh {
+		t.Errorf("export filters = %+v", store.lastExportParams)
+	}
+
+	var validation *ValidationError
+	_, err = service.Export(context.Background(), testTenant(t), ExportInput{Type: "unknown", Format: "pdf", Status: "bad", Severity: "bad"})
+	if !errors.As(err, &validation) || len(validation.Fields) != 4 {
+		t.Fatalf("Export(invalid) error = %v, want 4 validation fields", err)
+	}
+}
+
+func TestExportOtherReportTypesCSV(t *testing.T) {
+	store := &fakeStore{
+		settlementSummary: repository.SettlementReportSummary{},
+		bankRows: []repository.BankAccountStatusRow{{
+			BankAccountID: uuid.New(), BankName: "Bank", Currency: "IDR",
+			BankCreditMinor: 1_000_000, MatchedMinor: 400_000,
+		}},
+	}
+	service := NewService(store)
+	bankResult, err := service.Export(context.Background(), testTenant(t), ExportInput{Type: "bank-status", Format: "csv"})
+	if err != nil {
+		t.Fatalf("Export(bank-status) error = %v", err)
+	}
+	records, err := csv.NewReader(bytes.NewReader(bankResult.Body)).ReadAll()
+	if err != nil || len(records) != 2 || records[1][8] != "1000000" || records[1][10] != "600000" {
+		t.Errorf("bank CSV records = %v err=%v", records, err)
+	}
+	agingResult, err := service.Export(context.Background(), testTenant(t), ExportInput{Type: "exception-aging", Format: "csv"})
+	if err != nil {
+		t.Fatalf("Export(exception-aging) error = %v", err)
+	}
+	records, err = csv.NewReader(bytes.NewReader(agingResult.Body)).ReadAll()
+	if err != nil || len(records) < 5 || records[0][0] != "group" {
+		t.Errorf("aging CSV records = %v err=%v", records, err)
 	}
 }
 

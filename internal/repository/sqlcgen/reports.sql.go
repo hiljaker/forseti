@@ -124,6 +124,99 @@ func (q *Queries) ListBankAccountStatusRows(ctx context.Context, arg ListBankAcc
 	return items, nil
 }
 
+const listExceptionsForReportExport = `-- name: ListExceptionsForReportExport :many
+SELECT ec.id, ec.organization_id, ec.layer, ec.type, ec.reason_code, ec.severity, ec.status, ec.entity_type, ec.entity_id, ec.amount_minor, ec.currency, ec.assignee_id, ec.run_id, ec.opened_at, ec.due_at, ec.resolved_at, ec.closed_at, ec.resolution_type, ec.resolution_note, ec.evidence, ec.resolution_reason_code, ec.resolution_evidence
+FROM exception_cases ec
+LEFT JOIN reconciliation_runs r
+  ON r.organization_id = ec.organization_id
+ AND r.id = ec.run_id
+LEFT JOIN expected_payments ep
+  ON ec.entity_type = 'expected_payment'
+ AND ep.organization_id = ec.organization_id
+ AND ep.id = ec.entity_id
+WHERE ec.organization_id = $1
+  AND ($2::text IS NULL OR ec.layer = $2::text)
+  AND ($3::text IS NULL OR ec.status = $3::text)
+  AND ($4::text IS NULL OR ec.severity = $4::text)
+  AND ($5::uuid IS NULL OR ec.assignee_id = $5::uuid)
+  AND (
+      $6::uuid IS NULL
+      OR COALESCE(r.provider_account_id, ep.provider_account_id) = $6::uuid
+  )
+  AND (
+      $7::uuid IS NULL
+      OR (r.period_id IS NOT NULL AND r.period_id = $7::uuid)
+      OR (r.period_id IS NULL AND ec.opened_at >= $8::timestamptz AND ec.opened_at < $9::timestamptz)
+  )
+ORDER BY ec.opened_at DESC, ec.id DESC
+LIMIT 10000
+`
+
+type ListExceptionsForReportExportParams struct {
+	OrganizationID    uuid.UUID
+	Layer             pgtype.Text
+	Status            pgtype.Text
+	Severity          pgtype.Text
+	AssigneeID        pgtype.UUID
+	ProviderAccountID pgtype.UUID
+	PeriodID          pgtype.UUID
+	FromTime          pgtype.Timestamptz
+	ToTime            pgtype.Timestamptz
+}
+
+func (q *Queries) ListExceptionsForReportExport(ctx context.Context, arg ListExceptionsForReportExportParams) ([]ExceptionCase, error) {
+	rows, err := q.db.Query(ctx, listExceptionsForReportExport,
+		arg.OrganizationID,
+		arg.Layer,
+		arg.Status,
+		arg.Severity,
+		arg.AssigneeID,
+		arg.ProviderAccountID,
+		arg.PeriodID,
+		arg.FromTime,
+		arg.ToTime,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ExceptionCase{}
+	for rows.Next() {
+		var i ExceptionCase
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.Layer,
+			&i.Type,
+			&i.ReasonCode,
+			&i.Severity,
+			&i.Status,
+			&i.EntityType,
+			&i.EntityID,
+			&i.AmountMinor,
+			&i.Currency,
+			&i.AssigneeID,
+			&i.RunID,
+			&i.OpenedAt,
+			&i.DueAt,
+			&i.ResolvedAt,
+			&i.ClosedAt,
+			&i.ResolutionType,
+			&i.ResolutionNote,
+			&i.Evidence,
+			&i.ResolutionReasonCode,
+			&i.ResolutionEvidence,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOpenExceptionsForReport = `-- name: ListOpenExceptionsForReport :many
 SELECT ec.id, ec.layer, ec.severity, ec.status, ec.opened_at, ec.due_at, ec.assignee_id
 FROM exception_cases ec

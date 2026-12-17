@@ -16,14 +16,17 @@ import (
 )
 
 type fakeReportService struct {
-	summary    reporting.SummaryReport
-	aging      reporting.ExceptionAgingReport
-	variance   reporting.SettlementVarianceReport
-	bank       reporting.BankStatusReport
-	err        error
-	lastFilter reporting.Filter
-	lastTenant repository.Tenant
-	called     bool
+	summary      reporting.SummaryReport
+	aging        reporting.ExceptionAgingReport
+	variance     reporting.SettlementVarianceReport
+	bank         reporting.BankStatusReport
+	export       reporting.ExportResult
+	err          error
+	lastFilter   reporting.Filter
+	lastExport   reporting.ExportInput
+	lastTenant   repository.Tenant
+	called       bool
+	exportCalled bool
 }
 
 func (f *fakeReportService) Summary(_ context.Context, tenant repository.Tenant, filter reporting.Filter) (reporting.SummaryReport, error) {
@@ -49,6 +52,12 @@ func (f *fakeReportService) BankStatus(_ context.Context, tenant repository.Tena
 	f.lastFilter = filter
 	f.called = true
 	return f.bank, f.err
+}
+func (f *fakeReportService) Export(_ context.Context, tenant repository.Tenant, input reporting.ExportInput) (reporting.ExportResult, error) {
+	f.lastTenant = tenant
+	f.lastExport = input
+	f.exportCalled = true
+	return f.export, f.err
 }
 
 func TestReportEndpointsPermissionsAndFilters(t *testing.T) {
@@ -117,6 +126,61 @@ func TestReportEndpointsValidationAndErrors(t *testing.T) {
 	router.ServeHTTP(response, authenticatedRequest(http.MethodGet, "/v1/reports/summary", ""))
 	if response.Code != http.StatusInternalServerError {
 		t.Fatalf("internal status = %d, want 500", response.Code)
+	}
+}
+
+func TestReportExportEndpoint(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	periodID := uuid.New()
+	providerID := uuid.New()
+	assigneeID := uuid.New()
+	service := &fakeReportService{export: reporting.ExportResult{
+		Filename: "exceptions-20261218.csv", ContentType: "text/csv; charset=utf-8", Body: []byte("id,status\n1,open\n"),
+	}}
+	for _, role := range []domain.RoleName{domain.RoleAnalyst, domain.RoleSupervisor, domain.RoleAdmin} {
+		t.Run(string(role), func(t *testing.T) {
+			router := NewRouter(RouterConfig{
+				Auth:   &fakeAuthService{principal: principalWithRoles(role)},
+				Report: service,
+			})
+			path := "/v1/reports/export?type=exceptions&format=csv&period_id=" + periodID.String() +
+				"&provider_account_id=" + providerID.String() + "&status=open&severity=high&assignee_id=" + assigneeID.String() + "&layer=payment"
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, authenticatedRequest(http.MethodGet, path, ""))
+			if response.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200; body=%s", response.Code, response.Body.String())
+			}
+			if response.Header().Get("Content-Type") != "text/csv; charset=utf-8" ||
+				response.Header().Get("Content-Disposition") != `attachment; filename="exceptions-20261218.csv"` {
+				t.Errorf("headers = %v", response.Header())
+			}
+			if response.Body.String() != "id,status\n1,open\n" {
+				t.Errorf("body = %q", response.Body.String())
+			}
+		})
+	}
+	if !service.exportCalled || service.lastExport.Type != "exceptions" || service.lastExport.Format != "csv" ||
+		service.lastExport.Status != "open" || service.lastExport.Severity != "high" ||
+		service.lastExport.PeriodID == nil || *service.lastExport.PeriodID != periodID ||
+		service.lastExport.ProviderAccountID == nil || *service.lastExport.ProviderAccountID != providerID ||
+		service.lastExport.AssigneeID == nil || *service.lastExport.AssigneeID != assigneeID ||
+		service.lastExport.Layer != "payment" {
+		t.Errorf("export input = %+v", service.lastExport)
+	}
+	router := NewRouter(RouterConfig{
+		Auth:   &fakeAuthService{principal: principalWithRoles(domain.RoleAnalyst)},
+		Report: service,
+	})
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, authenticatedRequest(http.MethodGet, "/v1/reports/export?type=exceptions&assignee_id=bad", ""))
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("invalid assignee status = %d, want 400", response.Code)
+	}
+	service.err = &reporting.ValidationError{Fields: []reporting.FieldError{{Field: "type", Message: "bad"}}}
+	response = httptest.NewRecorder()
+	router.ServeHTTP(response, authenticatedRequest(http.MethodGet, "/v1/reports/export?type=bad", ""))
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("validation status = %d, want 400; body=%s", response.Code, response.Body.String())
 	}
 }
 

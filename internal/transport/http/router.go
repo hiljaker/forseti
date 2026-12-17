@@ -182,6 +182,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			protect(protected, http.MethodGet, "/reports/exceptions/aging", authz.PermissionFinancialRead, handleExceptionAgingReport(cfg.Report, logger), logger)
 			protect(protected, http.MethodGet, "/reports/settlement-variance", authz.PermissionFinancialRead, handleSettlementVarianceReport(cfg.Report, logger), logger)
 			protect(protected, http.MethodGet, "/reports/bank-status", authz.PermissionFinancialRead, handleBankStatusReport(cfg.Report, logger), logger)
+			protect(protected, http.MethodGet, "/reports/export", authz.PermissionReportExport, handleReportExport(cfg.Report, logger), logger)
 		}
 
 		if cfg.Reserve != nil {

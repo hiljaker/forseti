@@ -473,6 +473,8 @@ Request reopen (`POST /v1/periods/{id}/request-reopen` dengan body `{"reason":".
 
 Semua report menerima filter `period_id`, `provider_account_id`, `layer` (`payment`/`settlement`/`bank`), dan `bank_account_id` untuk bank status; filter periode dibaca sebagai rentang tanggal lokal GMT+7. `GET /v1/reports/summary` mengembalikan lima angka utama (`expected_minor`, `matched_minor`, `pending_minor`, `exception_count`, `bank_awaiting_minor`), `exception_minor`, `match_rate`, `last_run` terbaru sesuai filter, dan `layers` untuk payment/settlement/bank. `GET /v1/reports/exceptions/aging` mengelompokkan exception open ke bucket `0-1d`/`1-3d`/`3-7d`/`>7d` beserta rekap severity dan layer. `GET /v1/reports/settlement-variance` menampilkan batch settlement dengan `expected_fee_minor`/`actual_fee_minor`/`variance_minor` dari evidence `FEE_DISCREPANCY`. `GET /v1/reports/bank-status` menampilkan saldo mutasi per bank account: credit, fee, return, adjustment, `net_bank_credit_minor`, `matched_minor`, dan `awaiting_minor`.
 
+`GET /v1/reports/export?type=...&format=csv` mengekspor laporan sebagai CSV (`Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="<type>-YYYYMMDD.csv"`). `type` yang didukung: `exceptions`, `exception-aging`, `settlement-variance`, `bank-status`; `format` wajib `csv` (default `csv`). Filter yang berlaku sama dengan report terkait; khusus `exceptions` juga menerima `status`, `severity`, dan `assignee_id`. Export exception hanya memuat kolom operasional aman (tanpa raw evidence/payload) termasuk `aging_days`, `aging_bucket`, `is_overdue`, `is_escalated`; maksimal 10.000 baris per export.
+
 ### 4.12 Audit
 
 | Method | Path               | Role                                                      |

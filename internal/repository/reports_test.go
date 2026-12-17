@@ -3,6 +3,7 @@ package repository_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +13,100 @@ import (
 	"github.com/hiljaker/forseti/internal/reporting"
 	"github.com/hiljaker/forseti/internal/repository"
 )
+
+func TestReportingExportExceptionsCSV(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Export Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	tenant, _ := repository.NewTenant(org.ID)
+	otherOrg, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Other Export Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization(other) error = %v", err)
+	}
+	otherTenant, _ := repository.NewTenant(otherOrg.ID)
+	account := newProviderAccount(t, repo, tenant)
+	localNow := time.Now().UTC().Add(7 * time.Hour)
+	day := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, time.UTC)
+	occurredAt := day.Add(time.Hour)
+	period, err := repo.CreatePeriod(ctx, repository.CreatePeriodParams{
+		Tenant: tenant, StartDate: day, EndDate: day,
+	}, testAuditInfo())
+	if err != nil {
+		t.Fatalf("CreatePeriod() error = %v", err)
+	}
+	expected, err := repo.CreateExpectedPayment(ctx, repository.CreateExpectedPaymentParams{
+		Tenant: tenant, ProviderAccountID: account.ID,
+		MerchantOrderRef: "EXP-" + uuid.NewString(), ExpectedAmountMinor: 1_000_000,
+		Currency: "IDR", DueAt: occurredAt,
+	})
+	if err != nil {
+		t.Fatalf("CreateExpectedPayment() error = %v", err)
+	}
+	criticalAmount := int64(250_000)
+	critical, _, err := repo.CreateExceptionIfAbsent(ctx, repository.CreateExceptionParams{
+		Tenant: tenant, ReasonCode: "DUPLICATE_TRANSACTION", EntityType: "expected_payment",
+		EntityID: expected.ID, AmountMinor: &criticalAmount, Currency: "IDR",
+		EvaluatedAt: occurredAt, Audit: testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateExceptionIfAbsent(critical) error = %v", err)
+	}
+	mediumAmount := int64(50_000)
+	medium, _, err := repo.CreateExceptionIfAbsent(ctx, repository.CreateExceptionParams{
+		Tenant: tenant, ReasonCode: "FEE_DISCREPANCY", EntityType: "settlement_batch",
+		EntityID: uuid.New(), AmountMinor: &mediumAmount, Currency: "IDR",
+		EvaluatedAt: occurredAt, Audit: testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateExceptionIfAbsent(medium) error = %v", err)
+	}
+	open := domain.ExceptionStatusOpen
+	criticalSeverity := domain.ExceptionSeverityCritical
+	fromTime, toTime := domain.PeriodRangeUTC(period)
+	baseFilter := repository.ReportFilterParams{Tenant: tenant, PeriodID: &period.ID, FromTime: &fromTime, ToTime: &toTime}
+	rows, err := repo.ListExceptionsForReportExport(ctx, repository.ReportExportFilterParams{
+		ReportFilterParams: repository.ReportFilterParams{
+			Tenant: tenant, PeriodID: &period.ID, ProviderAccountID: &account.ID, FromTime: &fromTime, ToTime: &toTime,
+		},
+		Status: &open, Severity: &criticalSeverity,
+	})
+	if err != nil {
+		t.Fatalf("ListExceptionsForReportExport() error = %v", err)
+	}
+	if len(rows) != 1 || rows[0].ID != critical.ID {
+		t.Errorf("filtered export rows = %+v, want only critical %s", rows, critical.ID)
+	}
+	allRows, err := repo.ListExceptionsForReportExport(ctx, repository.ReportExportFilterParams{ReportFilterParams: baseFilter})
+	if err != nil || len(allRows) != 2 {
+		t.Errorf("all export rows = %d err=%v, want 2", len(allRows), err)
+	}
+	otherRows, err := repo.ListExceptionsForReportExport(ctx, repository.ReportExportFilterParams{
+		ReportFilterParams: repository.ReportFilterParams{Tenant: otherTenant, PeriodID: &period.ID, FromTime: &fromTime, ToTime: &toTime},
+	})
+	if err != nil || len(otherRows) != 0 {
+		t.Errorf("cross-org export rows = %d err=%v, want 0", len(otherRows), err)
+	}
+
+	service := reporting.NewService(repo)
+	result, err := service.Export(ctx, tenant, reporting.ExportInput{
+		Type: "exceptions", Format: "csv", PeriodID: &period.ID, ProviderAccountID: &account.ID,
+		Status: "open", Severity: "critical",
+	})
+	if err != nil {
+		t.Fatalf("Export() error = %v", err)
+	}
+	text := string(result.Body)
+	if !strings.Contains(text, critical.ID.String()) || strings.Contains(text, medium.ID.String()) ||
+		strings.Contains(strings.Split(text, "\n")[0], "evidence") {
+		t.Errorf("CSV body = %s", text)
+	}
+	if !strings.Contains(text, "1-3d") && !strings.Contains(text, "0-1d") && !strings.Contains(text, ">7d") {
+		t.Errorf("CSV missing aging bucket: %s", text)
+	}
+}
 
 func TestReportingSummaryAgingVarianceAndBankStatus(t *testing.T) {
 	repo := newTestRepository(t)

@@ -241,6 +241,44 @@ func (r *Repository) ListSettlementVarianceRows(ctx context.Context, params Repo
 	return items, nil
 }
 
+type ReportExportFilterParams struct {
+	ReportFilterParams
+	Status     *domain.ExceptionStatus
+	Severity   *domain.ExceptionSeverity
+	AssigneeID *uuid.UUID
+}
+
+func (r *Repository) ListExceptionsForReportExport(ctx context.Context, params ReportExportFilterParams) ([]domain.ExceptionCase, error) {
+	var status, severity *string
+	if params.Status != nil {
+		value := string(*params.Status)
+		status = &value
+	}
+	if params.Severity != nil {
+		value := string(*params.Severity)
+		severity = &value
+	}
+	rows, err := r.queries.ListExceptionsForReportExport(ctx, sqlcgen.ListExceptionsForReportExportParams{
+		OrganizationID:    params.Tenant.OrganizationID(),
+		Layer:             nullableTextPtr(reportLayerText(params.Layer)),
+		Status:            nullableTextPtr(status),
+		Severity:          nullableTextPtr(severity),
+		AssigneeID:        nullableUUID(params.AssigneeID),
+		ProviderAccountID: nullableUUID(params.ProviderAccountID),
+		PeriodID:          nullableUUID(params.PeriodID),
+		FromTime:          nullableTimestamptz(params.FromTime),
+		ToTime:            nullableTimestamptz(params.ToTime),
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	items := make([]domain.ExceptionCase, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, exceptionCaseFromRow(row))
+	}
+	return items, nil
+}
+
 func (r *Repository) ListBankAccountStatusRows(ctx context.Context, params ReportFilterParams) ([]BankAccountStatusRow, error) {
 	rows, err := r.queries.ListBankAccountStatusRows(ctx, sqlcgen.ListBankAccountStatusRowsParams{
 		OrganizationID:    params.Tenant.OrganizationID(),

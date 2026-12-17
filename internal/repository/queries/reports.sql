@@ -146,6 +146,33 @@ WHERE b.organization_id = $1
 ORDER BY b.occurred_at DESC, b.id DESC
 LIMIT 500;
 
+-- name: ListExceptionsForReportExport :many
+SELECT ec.*
+FROM exception_cases ec
+LEFT JOIN reconciliation_runs r
+  ON r.organization_id = ec.organization_id
+ AND r.id = ec.run_id
+LEFT JOIN expected_payments ep
+  ON ec.entity_type = 'expected_payment'
+ AND ep.organization_id = ec.organization_id
+ AND ep.id = ec.entity_id
+WHERE ec.organization_id = $1
+  AND (sqlc.narg('layer')::text IS NULL OR ec.layer = sqlc.narg('layer')::text)
+  AND (sqlc.narg('status')::text IS NULL OR ec.status = sqlc.narg('status')::text)
+  AND (sqlc.narg('severity')::text IS NULL OR ec.severity = sqlc.narg('severity')::text)
+  AND (sqlc.narg('assignee_id')::uuid IS NULL OR ec.assignee_id = sqlc.narg('assignee_id')::uuid)
+  AND (
+      sqlc.narg('provider_account_id')::uuid IS NULL
+      OR COALESCE(r.provider_account_id, ep.provider_account_id) = sqlc.narg('provider_account_id')::uuid
+  )
+  AND (
+      sqlc.narg('period_id')::uuid IS NULL
+      OR (r.period_id IS NOT NULL AND r.period_id = sqlc.narg('period_id')::uuid)
+      OR (r.period_id IS NULL AND ec.opened_at >= sqlc.narg('from_time')::timestamptz AND ec.opened_at < sqlc.narg('to_time')::timestamptz)
+  )
+ORDER BY ec.opened_at DESC, ec.id DESC
+LIMIT 10000;
+
 -- name: ListBankAccountStatusRows :many
 WITH provider_accounts AS (
     SELECT DISTINCT bank_account_id

@@ -1,10 +1,14 @@
 package reporting
 
 import (
+	"bytes"
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +30,7 @@ type Store interface {
 	ReportLatestRun(ctx context.Context, params repository.ReportFilterParams) (*domain.ReconciliationRun, error)
 	ListSettlementVarianceRows(ctx context.Context, params repository.ReportFilterParams) ([]repository.SettlementVarianceRow, error)
 	ListBankAccountStatusRows(ctx context.Context, params repository.ReportFilterParams) ([]repository.BankAccountStatusRow, error)
+	ListExceptionsForReportExport(ctx context.Context, params repository.ReportExportFilterParams) ([]domain.ExceptionCase, error)
 }
 
 type Service struct {
@@ -475,6 +480,240 @@ func (s *Service) SettlementVariance(ctx context.Context, tenant repository.Tena
 	}
 	report.TotalBatches = len(report.Batches)
 	return report, nil
+}
+
+type ExportInput struct {
+	Type              string
+	Format            string
+	PeriodID          *uuid.UUID
+	ProviderAccountID *uuid.UUID
+	BankAccountID     *uuid.UUID
+	Layer             string
+	Status            string
+	Severity          string
+	AssigneeID        *uuid.UUID
+}
+
+type ExportResult struct {
+	Filename    string
+	ContentType string
+	Body        []byte
+}
+
+func (s *Service) Export(ctx context.Context, tenant repository.Tenant, input ExportInput) (ExportResult, error) {
+	fields := make([]FieldError, 0, 3)
+	reportType := strings.ToLower(strings.TrimSpace(input.Type))
+	switch reportType {
+	case "exceptions", "exception-aging", "settlement-variance", "bank-status":
+	default:
+		fields = append(fields, FieldError{Field: "type", Message: "must be exceptions, exception-aging, settlement-variance, or bank-status"})
+	}
+	format := strings.ToLower(strings.TrimSpace(input.Format))
+	if format == "" {
+		format = "csv"
+	}
+	if format != "csv" {
+		fields = append(fields, FieldError{Field: "format", Message: "must be csv"})
+	}
+	var status *domain.ExceptionStatus
+	if raw := strings.ToLower(strings.TrimSpace(input.Status)); raw != "" {
+		value := domain.ExceptionStatus(raw)
+		if !value.Valid() {
+			fields = append(fields, FieldError{Field: "status", Message: "must be a valid exception status"})
+		} else {
+			status = &value
+		}
+	}
+	var severity *domain.ExceptionSeverity
+	if raw := strings.ToLower(strings.TrimSpace(input.Severity)); raw != "" {
+		value := domain.ExceptionSeverity(raw)
+		if !value.Valid() {
+			fields = append(fields, FieldError{Field: "severity", Message: "must be critical, high, medium, or low"})
+		} else {
+			severity = &value
+		}
+	}
+	filter := Filter{
+		PeriodID:          input.PeriodID,
+		ProviderAccountID: input.ProviderAccountID,
+		Layer:             input.Layer,
+		BankAccountID:     input.BankAccountID,
+	}
+	if len(fields) > 0 {
+		return ExportResult{}, &ValidationError{Fields: fields}
+	}
+	scope, err := s.resolveScope(ctx, tenant, filter)
+	if err != nil {
+		return ExportResult{}, err
+	}
+	var headers []string
+	rows := make([][]string, 0)
+	switch reportType {
+	case "exceptions":
+		items, err := s.store.ListExceptionsForReportExport(ctx, repository.ReportExportFilterParams{
+			ReportFilterParams: scope.params,
+			Status:             status,
+			Severity:           severity,
+			AssigneeID:         input.AssigneeID,
+		})
+		if err != nil {
+			return ExportResult{}, err
+		}
+		headers = []string{
+			"id", "layer", "type", "reason_code", "severity", "status",
+			"entity_type", "entity_id", "amount_minor", "currency",
+			"assignee_id", "run_id", "opened_at", "due_at", "resolved_at", "closed_at",
+			"resolution_type", "resolution_reason_code", "aging_days", "aging_bucket",
+			"is_overdue", "is_escalated",
+		}
+		now := time.Now().UTC()
+		for _, item := range items {
+			age := domain.ExceptionAge(item, now)
+			rows = append(rows, []string{
+				item.ID.String(),
+				string(item.Layer),
+				item.Type,
+				item.ReasonCode,
+				string(item.Severity),
+				string(item.Status),
+				item.EntityType,
+				item.EntityID.String(),
+				formatInt64Ptr(item.AmountMinor),
+				item.Currency,
+				formatUUIDPtr(item.AssigneeID),
+				formatUUIDPtr(item.RunID),
+				item.OpenedAt.UTC().Format(time.RFC3339Nano),
+				formatTimePtr(item.DueAt),
+				formatTimePtr(item.ResolvedAt),
+				formatTimePtr(item.ClosedAt),
+				formatStringPtr(item.ResolutionType),
+				formatStringPtr(item.ResolutionReasonCode),
+				strconv.Itoa(int(age / (24 * time.Hour))),
+				string(domain.ExceptionAgingBucketFor(age)),
+				strconv.FormatBool(domain.ExceptionIsOverdue(item, now)),
+				strconv.FormatBool(domain.ExceptionIsEscalated(item, now)),
+			})
+		}
+	case "exception-aging":
+		report, err := s.ExceptionAging(ctx, tenant, filter)
+		if err != nil {
+			return ExportResult{}, err
+		}
+		headers = []string{"group", "name", "count"}
+		for _, bucket := range report.Buckets {
+			rows = append(rows, []string{"bucket", bucket.Bucket, strconv.Itoa(bucket.Count)})
+		}
+		for _, severity := range report.BySeverity {
+			rows = append(rows, []string{"severity", severity.Severity, strconv.Itoa(severity.Count)})
+		}
+		for _, layer := range report.ByLayer {
+			rows = append(rows, []string{"layer", layer.Layer, strconv.Itoa(layer.Count)})
+		}
+	case "settlement-variance":
+		report, err := s.SettlementVariance(ctx, tenant, filter)
+		if err != nil {
+			return ExportResult{}, err
+		}
+		headers = []string{
+			"batch_id", "provider_account_id", "batch_ref", "period_start", "period_end",
+			"currency", "gross_minor", "fee_minor", "tax_minor", "net_minor", "status",
+			"occurred_at", "expected_fee_minor", "actual_fee_minor", "variance_minor",
+		}
+		for _, batch := range report.Batches {
+			rows = append(rows, []string{
+				batch.BatchID.String(),
+				batch.ProviderAccountID.String(),
+				formatStringPtr(batch.BatchRef),
+				batch.PeriodStart,
+				batch.PeriodEnd,
+				batch.Currency,
+				strconv.FormatInt(batch.GrossMinor, 10),
+				strconv.FormatInt(batch.FeeMinor, 10),
+				strconv.FormatInt(batch.TaxMinor, 10),
+				strconv.FormatInt(batch.NetMinor, 10),
+				batch.Status,
+				batch.OccurredAt.UTC().Format(time.RFC3339Nano),
+				formatInt64Ptr(batch.ExpectedFeeMinor),
+				formatInt64Ptr(batch.ActualFeeMinor),
+				strconv.FormatInt(batch.VarianceMinor, 10),
+			})
+		}
+	case "bank-status":
+		report, err := s.BankStatus(ctx, tenant, filter)
+		if err != nil {
+			return ExportResult{}, err
+		}
+		headers = []string{
+			"bank_account_id", "bank_name", "currency", "bank_credit_minor", "bank_fee_minor",
+			"bank_return_minor", "adjustment_credit_minor", "adjustment_debit_minor",
+			"net_bank_credit_minor", "matched_minor", "awaiting_minor",
+		}
+		for _, account := range report.BankAccounts {
+			rows = append(rows, []string{
+				account.BankAccountID.String(),
+				account.BankName,
+				account.Currency,
+				strconv.FormatInt(account.BankCreditMinor, 10),
+				strconv.FormatInt(account.BankFeeMinor, 10),
+				strconv.FormatInt(account.BankReturnMinor, 10),
+				strconv.FormatInt(account.AdjustmentCreditMinor, 10),
+				strconv.FormatInt(account.AdjustmentDebitMinor, 10),
+				strconv.FormatInt(account.NetBankCreditMinor, 10),
+				strconv.FormatInt(account.MatchedMinor, 10),
+				strconv.FormatInt(account.AwaitingMinor, 10),
+			})
+		}
+	}
+	body, err := encodeCSV(headers, rows)
+	if err != nil {
+		return ExportResult{}, err
+	}
+	filename := fmt.Sprintf("%s-%s.csv", reportType, time.Now().UTC().Format("20060102"))
+	return ExportResult{Filename: filename, ContentType: "text/csv; charset=utf-8", Body: body}, nil
+}
+
+func encodeCSV(headers []string, rows [][]string) ([]byte, error) {
+	var buffer bytes.Buffer
+	writer := csv.NewWriter(&buffer)
+	if err := writer.Write(headers); err != nil {
+		return nil, err
+	}
+	if err := writer.WriteAll(rows); err != nil {
+		return nil, err
+	}
+	writer.Flush()
+	if err := writer.Error(); err != nil {
+		return nil, err
+	}
+	return buffer.Bytes(), nil
+}
+
+func formatInt64Ptr(value *int64) string {
+	if value == nil {
+		return ""
+	}
+	return strconv.FormatInt(*value, 10)
+}
+
+func formatUUIDPtr(value *uuid.UUID) string {
+	if value == nil {
+		return ""
+	}
+	return value.String()
+}
+
+func formatStringPtr(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
+
+func formatTimePtr(value *time.Time) string {
+	if value == nil {
+		return ""
+	}
+	return value.UTC().Format(time.RFC3339Nano)
 }
 
 func (s *Service) BankStatus(ctx context.Context, tenant repository.Tenant, filter Filter) (BankStatusReport, error) {

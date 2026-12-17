@@ -2373,6 +2373,61 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /v1/reports/export:
+    get:
+      tags: [Reports]
+      operationId: exportReport
+      summary: Export laporan sebagai CSV
+      parameters:
+        - name: type
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [exceptions, exception-aging, settlement-variance, bank-status]
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [csv]
+            default: csv
+        - $ref: "#/components/parameters/ReportFilterPeriod"
+        - $ref: "#/components/parameters/ReportFilterProvider"
+        - $ref: "#/components/parameters/ReportFilterLayer"
+        - $ref: "#/components/parameters/ReportFilterBankAccount"
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, assigned, in_review, pending_approval, resolved, closed, reopened]
+        - name: severity
+          in: query
+          schema:
+            type: string
+            enum: [critical, high, medium, low]
+        - name: assignee_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: CSV laporan
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            text/csv:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /v1/reports/bank-status:
     get:
       tags: [Reports]

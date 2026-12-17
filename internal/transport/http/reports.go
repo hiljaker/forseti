@@ -19,6 +19,7 @@ type ReportService interface {
 	ExceptionAging(ctx context.Context, tenant repository.Tenant, filter reporting.Filter) (reporting.ExceptionAgingReport, error)
 	SettlementVariance(ctx context.Context, tenant repository.Tenant, filter reporting.Filter) (reporting.SettlementVarianceReport, error)
 	BankStatus(ctx context.Context, tenant repository.Tenant, filter reporting.Filter) (reporting.BankStatusReport, error)
+	Export(ctx context.Context, tenant repository.Tenant, input reporting.ExportInput) (reporting.ExportResult, error)
 }
 
 func handleReportSummary(service ReportService, logger *slog.Logger) gin.HandlerFunc {
@@ -94,6 +95,45 @@ func handleBankStatusReport(service ReportService, logger *slog.Logger) gin.Hand
 			return
 		}
 		c.JSON(stdhttp.StatusOK, report)
+	}
+}
+
+func handleReportExport(service ReportService, logger *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenant, ok := requestTenant(c)
+		if !ok {
+			return
+		}
+		filter, ok := reportFilterFrom(c)
+		if !ok {
+			return
+		}
+		var assigneeID *uuid.UUID
+		if raw := strings.TrimSpace(c.Query("assignee_id")); raw != "" {
+			parsed, err := uuid.Parse(raw)
+			if err != nil {
+				AbortValidation(c, []FieldError{{Field: "assignee_id", Message: "must be a valid UUID"}})
+				return
+			}
+			assigneeID = &parsed
+		}
+		result, err := service.Export(c.Request.Context(), tenant, reporting.ExportInput{
+			Type:              c.Query("type"),
+			Format:            c.Query("format"),
+			PeriodID:          filter.PeriodID,
+			ProviderAccountID: filter.ProviderAccountID,
+			BankAccountID:     filter.BankAccountID,
+			Layer:             filter.Layer,
+			Status:            c.Query("status"),
+			Severity:          c.Query("severity"),
+			AssigneeID:        assigneeID,
+		})
+		if err != nil {
+			handleReportError(c, logger, "export report failed", err)
+			return
+		}
+		c.Header("Content-Disposition", `attachment; filename="`+result.Filename+`"`)
+		c.Data(stdhttp.StatusOK, result.ContentType, result.Body)
 	}
 }
 
