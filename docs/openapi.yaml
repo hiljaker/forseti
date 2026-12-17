@@ -40,6 +40,8 @@ tags:
     description: Periode rekonsiliasi GMT+7 dengan overlap exclusion.
   - name: Approvals
     description: Approval generik untuk exception, manual match, dan period reopen.
+  - name: Reports
+    description: Dashboard summary dan laporan operasional.
   - name: Payouts
     description: Payout creation, status, dan allocation.
   - name: Bank entries
@@ -2308,6 +2310,91 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /v1/reports/summary:
+    get:
+      tags: [Reports]
+      operationId: getReportSummary
+      summary: Ringkasan dashboard lima angka dan tiga layer
+      parameters:
+        - $ref: "#/components/parameters/ReportFilterPeriod"
+        - $ref: "#/components/parameters/ReportFilterProvider"
+        - $ref: "#/components/parameters/ReportFilterLayer"
+      responses:
+        "200":
+          description: Ringkasan dashboard
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/reports/exceptions/aging:
+    get:
+      tags: [Reports]
+      operationId: getExceptionAgingReport
+      summary: Laporan aging exception open
+      parameters:
+        - $ref: "#/components/parameters/ReportFilterPeriod"
+        - $ref: "#/components/parameters/ReportFilterProvider"
+        - $ref: "#/components/parameters/ReportFilterLayer"
+      responses:
+        "200":
+          description: Laporan aging exception
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionAgingReport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/reports/settlement-variance:
+    get:
+      tags: [Reports]
+      operationId: getSettlementVarianceReport
+      summary: Laporan variance fee settlement batch
+      parameters:
+        - $ref: "#/components/parameters/ReportFilterPeriod"
+        - $ref: "#/components/parameters/ReportFilterProvider"
+        - $ref: "#/components/parameters/ReportFilterLayer"
+      responses:
+        "200":
+          description: Laporan settlement variance
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettlementVarianceReport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/reports/bank-status:
+    get:
+      tags: [Reports]
+      operationId: getBankStatusReport
+      summary: Laporan status bank account dan mutasi bank
+      parameters:
+        - $ref: "#/components/parameters/ReportFilterPeriod"
+        - $ref: "#/components/parameters/ReportFilterProvider"
+        - $ref: "#/components/parameters/ReportFilterLayer"
+        - $ref: "#/components/parameters/ReportFilterBankAccount"
+      responses:
+        "200":
+          description: Laporan status bank
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankStatusReport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
 components:
   securitySchemes:
     sessionCookie:
@@ -2320,6 +2407,30 @@ components:
       bearerFormat: API key `fsk_...`
 
   parameters:
+    ReportFilterPeriod:
+      name: period_id
+      in: query
+      schema:
+        type: string
+        format: uuid
+    ReportFilterProvider:
+      name: provider_account_id
+      in: query
+      schema:
+        type: string
+        format: uuid
+    ReportFilterLayer:
+      name: layer
+      in: query
+      schema:
+        type: string
+        enum: [payment, settlement, bank]
+    ReportFilterBankAccount:
+      name: bank_account_id
+      in: query
+      schema:
+        type: string
+        format: uuid
     PathID:
       name: id
       in: path
@@ -4815,3 +4926,276 @@ components:
           $ref: "#/components/schemas/PriorPeriodAdjustment"
         reopen:
           $ref: "#/components/schemas/PeriodLateDataReopen"
+    ReportFilterEcho:
+      type: object
+      properties:
+        period_id:
+          type: string
+          format: uuid
+          nullable: true
+        provider_account_id:
+          type: string
+          format: uuid
+          nullable: true
+        layer:
+          type: string
+          enum: [payment, settlement, bank]
+        bank_account_id:
+          type: string
+          format: uuid
+          nullable: true
+    ReportLayerSummary:
+      type: object
+      required: [layer, expected_minor, matched_minor, pending_minor, gross_minor, fee_minor, tax_minor, net_minor, batch_count, bank_credit_minor, bank_awaiting_minor, open_exception_count]
+      properties:
+        layer:
+          type: string
+          enum: [payment, settlement, bank]
+        expected_minor:
+          type: integer
+          format: int64
+        matched_minor:
+          type: integer
+          format: int64
+        pending_minor:
+          type: integer
+          format: int64
+        gross_minor:
+          type: integer
+          format: int64
+        fee_minor:
+          type: integer
+          format: int64
+        tax_minor:
+          type: integer
+          format: int64
+        net_minor:
+          type: integer
+          format: int64
+        batch_count:
+          type: integer
+        bank_credit_minor:
+          type: integer
+          format: int64
+        bank_awaiting_minor:
+          type: integer
+          format: int64
+        open_exception_count:
+          type: integer
+    ReportSummary:
+      type: object
+      required: [filters, expected_minor, matched_minor, pending_minor, exception_count, exception_minor, bank_awaiting_minor, match_rate, layers]
+      properties:
+        filters:
+          $ref: "#/components/schemas/ReportFilterEcho"
+        last_run:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: string
+              format: uuid
+            layer:
+              type: string
+            status:
+              type: string
+            run_number:
+              type: integer
+            rule_set_hash:
+              type: string
+            input_snapshot_hash:
+              type: string
+            range_from:
+              type: string
+              format: date
+            range_to:
+              type: string
+              format: date
+            created_at:
+              type: string
+              format: date-time
+            finished_at:
+              type: string
+              format: date-time
+              nullable: true
+        expected_minor:
+          type: integer
+          format: int64
+        matched_minor:
+          type: integer
+          format: int64
+        pending_minor:
+          type: integer
+          format: int64
+        exception_count:
+          type: integer
+        exception_minor:
+          type: integer
+          format: int64
+        bank_awaiting_minor:
+          type: integer
+          format: int64
+        match_rate:
+          type: number
+          format: double
+        layers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportLayerSummary"
+    ExceptionAgingReport:
+      type: object
+      required: [as_of, filters, total, buckets, by_severity, by_layer]
+      properties:
+        as_of:
+          type: string
+          format: date-time
+        filters:
+          $ref: "#/components/schemas/ReportFilterEcho"
+        total:
+          type: integer
+        buckets:
+          type: array
+          items:
+            type: object
+            required: [bucket, count]
+            properties:
+              bucket:
+                type: string
+                enum: ["0-1d", "1-3d", "3-7d", ">7d"]
+              count:
+                type: integer
+        by_severity:
+          type: array
+          items:
+            type: object
+            required: [severity, count]
+            properties:
+              severity:
+                type: string
+                enum: [critical, high, medium, low]
+              count:
+                type: integer
+        by_layer:
+          type: array
+          items:
+            type: object
+            required: [layer, count]
+            properties:
+              layer:
+                type: string
+                enum: [payment, settlement, bank]
+              count:
+                type: integer
+    SettlementVarianceReport:
+      type: object
+      required: [filters, total_batches, total_variance_minor, batches]
+      properties:
+        filters:
+          $ref: "#/components/schemas/ReportFilterEcho"
+        total_batches:
+          type: integer
+        total_variance_minor:
+          type: integer
+          format: int64
+        batches:
+          type: array
+          items:
+            type: object
+            required: [batch_id, provider_account_id, period_start, period_end, currency, gross_minor, fee_minor, tax_minor, net_minor, status, occurred_at, variance_minor]
+            properties:
+              batch_id:
+                type: string
+                format: uuid
+              provider_account_id:
+                type: string
+                format: uuid
+              batch_ref:
+                type: string
+                nullable: true
+              period_start:
+                type: string
+                format: date
+              period_end:
+                type: string
+                format: date
+              currency:
+                type: string
+              gross_minor:
+                type: integer
+                format: int64
+              fee_minor:
+                type: integer
+                format: int64
+              tax_minor:
+                type: integer
+                format: int64
+              net_minor:
+                type: integer
+                format: int64
+              status:
+                type: string
+              occurred_at:
+                type: string
+                format: date-time
+              expected_fee_minor:
+                type: integer
+                format: int64
+                nullable: true
+              actual_fee_minor:
+                type: integer
+                format: int64
+                nullable: true
+              variance_minor:
+                type: integer
+                format: int64
+    BankStatusReport:
+      type: object
+      required: [filters, totals, bank_accounts]
+      properties:
+        filters:
+          $ref: "#/components/schemas/ReportFilterEcho"
+        totals:
+          $ref: "#/components/schemas/BankStatusTotals"
+        bank_accounts:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/BankStatusTotals"
+              - type: object
+                required: [bank_account_id, bank_name, currency]
+                properties:
+                  bank_account_id:
+                    type: string
+                    format: uuid
+                  bank_name:
+                    type: string
+                  currency:
+                    type: string
+    BankStatusTotals:
+      type: object
+      required: [bank_credit_minor, bank_fee_minor, bank_return_minor, adjustment_credit_minor, adjustment_debit_minor, net_bank_credit_minor, matched_minor, awaiting_minor]
+      properties:
+        bank_credit_minor:
+          type: integer
+          format: int64
+        bank_fee_minor:
+          type: integer
+          format: int64
+        bank_return_minor:
+          type: integer
+          format: int64
+        adjustment_credit_minor:
+          type: integer
+          format: int64
+        adjustment_debit_minor:
+          type: integer
+          format: int64
+        net_bank_credit_minor:
+          type: integer
+          format: int64
+        matched_minor:
+          type: integer
+          format: int64
+        awaiting_minor:
+          type: integer
+          format: int64

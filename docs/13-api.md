@@ -471,6 +471,8 @@ Request reopen (`POST /v1/periods/{id}/request-reopen` dengan body `{"reason":".
 | GET    | `/v1/reports/bank-status`                       |
 | GET    | `/v1/reports/export?type=exceptions&format=csv` |
 
+Semua report menerima filter `period_id`, `provider_account_id`, `layer` (`payment`/`settlement`/`bank`), dan `bank_account_id` untuk bank status; filter periode dibaca sebagai rentang tanggal lokal GMT+7. `GET /v1/reports/summary` mengembalikan lima angka utama (`expected_minor`, `matched_minor`, `pending_minor`, `exception_count`, `bank_awaiting_minor`), `exception_minor`, `match_rate`, `last_run` terbaru sesuai filter, dan `layers` untuk payment/settlement/bank. `GET /v1/reports/exceptions/aging` mengelompokkan exception open ke bucket `0-1d`/`1-3d`/`3-7d`/`>7d` beserta rekap severity dan layer. `GET /v1/reports/settlement-variance` menampilkan batch settlement dengan `expected_fee_minor`/`actual_fee_minor`/`variance_minor` dari evidence `FEE_DISCREPANCY`. `GET /v1/reports/bank-status` menampilkan saldo mutasi per bank account: credit, fee, return, adjustment, `net_bank_credit_minor`, `matched_minor`, dan `awaiting_minor`.
+
 ### 4.12 Audit
 
 | Method | Path               | Role                                                      |
