@@ -472,6 +472,23 @@ type Period struct {
 	CreatedAt      pgtype.Timestamptz
 }
 
+type PriorPeriodAdjustment struct {
+	ID                       uuid.UUID
+	OrganizationID           uuid.UUID
+	OriginalPeriodID         uuid.UUID
+	TargetPeriodID           uuid.UUID
+	OriginalFinancialEntryID uuid.UUID
+	FinancialEntryID         uuid.UUID
+	ProviderAccountID        uuid.UUID
+	AmountMinor              int64
+	Currency                 string
+	Direction                string
+	Reason                   string
+	Evidence                 []byte
+	CreatedBy                pgtype.UUID
+	CreatedAt                pgtype.Timestamptz
+}
+
 type ProviderAccount struct {
 	ID                 uuid.UUID
 	OrganizationID     uuid.UUID
@@ -555,6 +572,8 @@ type ReconciliationRun struct {
 	TriggeredBy        pgtype.UUID
 	CreatedAt          pgtype.Timestamptz
 	BankAccountID      pgtype.UUID
+	RunNumber          int
+	InputSnapshotHash  string
 }
 
 type ReserveMovement struct {
@@ -600,6 +619,16 @@ type ReservePolicy struct {
 type Role struct {
 	ID   uuid.UUID
 	Name string
+}
+
+type RunInput struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	RunID          uuid.UUID
+	SourceType     string
+	SourceID       uuid.UUID
+	Checksum       string
+	CreatedAt      pgtype.Timestamptz
 }
 
 type RunRuleVersion struct {

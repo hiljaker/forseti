@@ -133,6 +133,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			protect(protected, http.MethodGet, "/reconciliation-runs", authz.PermissionFinancialRead, handleListRuns(cfg.Runs, logger), logger)
 			protect(protected, http.MethodGet, "/reconciliation-runs/:id", authz.PermissionFinancialRead, handleGetRun(cfg.Runs, logger), logger)
 			protect(protected, http.MethodGet, "/reconciliation-runs/:id/summary", authz.PermissionFinancialRead, handleRunSummary(cfg.Runs, logger), logger)
+			protect(protected, http.MethodPost, "/reconciliation-runs/:id/rerun", authz.PermissionFinancialWrite, handleRerun(cfg.Runs, logger), logger)
 		}
 
 		if cfg.ManualMatch != nil {
@@ -170,7 +171,9 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			protect(protected, http.MethodGet, "/periods", authz.PermissionFinancialRead, handleListPeriods(cfg.Period, logger), logger)
 			protect(protected, http.MethodGet, "/periods/:id", authz.PermissionFinancialRead, handleGetPeriod(cfg.Period, logger), logger)
 			protect(protected, http.MethodPost, "/periods", authz.PermissionPeriodWrite, handleCreatePeriod(cfg.Period, logger), logger)
+			protect(protected, http.MethodPost, "/periods/:id/close", authz.PermissionPeriodClose, handleClosePeriod(cfg.Period, logger), logger)
 			protect(protected, http.MethodPost, "/periods/:id/request-reopen", authz.PermissionFinancialWrite, handlePeriodRequestReopen(cfg.Period, logger), logger)
+			protect(protected, http.MethodPost, "/periods/:id/late-data", authz.PermissionFinancialWrite, handlePeriodLateData(cfg.Period, logger), logger)
 		}
 
 		if cfg.Reserve != nil {

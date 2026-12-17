@@ -786,6 +786,16 @@ Catatan implementasi Sprint 10: migration `000031` membuat tabel `periods`
 beserta constraint dan index `(organization_id, start_date DESC, id DESC)`.
 Overlap parsial ditolak database (SQLSTATE `23P01` → `ErrConflict`).
 
+### prior_period_adjustments
+
+Migration `000032` menambah tabel `prior_period_adjustments` untuk late data tidak
+material: `id`, `organization_id`, `original_period_id`, `target_period_id`,
+`original_financial_entry_id`, `financial_entry_id`, `provider_account_id`,
+`amount_minor`, `currency`, `direction`, `reason`, `evidence`, `created_by`,
+`created_at`. Record dan financial entry adjustment dibuat atomik; keduanya
+tertaut ke periode dan entry asal. Index tersedia per target dan original
+period.
+
 ### reconciliation_runs
 
 | Kolom               | Tipe         | Catatan                           |
@@ -797,7 +807,7 @@ Overlap parsial ditolak database (SQLSTATE `23P01` → `ErrConflict`).
 | layer               | TEXT         | all/payment/settlement/bank       |
 | rule_version        | INT          | versi rule utama (kompatibilitas) |
 | rule_set_hash       | TEXT         | hash set rule yang dipakai        |
-| input_snapshot_hash | TEXT         |                                   |
+| input_snapshot_hash | TEXT         | SHA-256 snapshot input; migration 000033 |
 | status              | TEXT         | queued/running/completed/failed   |
 | match_rate          | NUMERIC(5,2) |                                   |
 | exception_count     | INT          |                                   |
@@ -812,9 +822,14 @@ Overlap parsial ditolak database (SQLSTATE `23P01` → `ErrConflict`).
 | id              | UUID | PK      |
 | organization_id | UUID | FK      |
 | run_id          | UUID | FK      |
-| source_type     | TEXT |         |
+| source_type     | TEXT | expected_payment/provider_transaction/bank_entry/financial_entry |
 | source_id       | UUID |         |
-| checksum        | TEXT |         |
+| checksum        | TEXT | SHA-256 baris input |
+| created_at      | TIMESTAMPTZ | ditambah migration 000033 |
+
+Catatan implementasi Sprint 11: migration `000033` menambah kolom `run_number`,
+`input_snapshot_hash`, unique index scope run, dan tabel `run_inputs` dengan FK
+run serta unique `(organization_id, run_id, source_type, source_id)`.
 
 ### run_rule_versions
 

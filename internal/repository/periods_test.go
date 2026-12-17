@@ -14,6 +14,147 @@ import (
 	"github.com/hiljaker/forseti/internal/repository"
 )
 
+func TestClosePeriodGateAndIdempotency(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Close Period Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	tenant, _ := repository.NewTenant(org.ID)
+	otherOrg, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Other Close Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization(other) error = %v", err)
+	}
+	otherTenant, _ := repository.NewTenant(otherOrg.ID)
+	period, err := repo.CreatePeriod(ctx, repository.CreatePeriodParams{
+		Tenant:    tenant,
+		StartDate: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		EndDate:   time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC),
+	}, testAuditInfo())
+	if err != nil {
+		t.Fatalf("CreatePeriod() error = %v", err)
+	}
+	createException := func(reason string, evaluatedAt time.Time) domain.ExceptionCase {
+		t.Helper()
+		created, _, err := repo.CreateExceptionIfAbsent(ctx, repository.CreateExceptionParams{
+			Tenant:      tenant,
+			ReasonCode:  reason,
+			EntityType:  "bank_statement",
+			EntityID:    uuid.New(),
+			Currency:    "IDR",
+			EvaluatedAt: evaluatedAt,
+			Audit:       testAuditInfo(),
+		})
+		if err != nil {
+			t.Fatalf("CreateExceptionIfAbsent(%s) error = %v", reason, err)
+		}
+		return created
+	}
+	resolve := func(exceptionID uuid.UUID) {
+		t.Helper()
+		if _, err := repo.SubmitExceptionResolution(ctx, repository.SubmitExceptionResolutionParams{
+			Tenant: tenant, ID: exceptionID, ResolutionType: domain.ExceptionResolutionAutoMatched,
+			ReasonCode: "BANK_FEE", Note: "selesai", Evidence: json.RawMessage(`{"ref":"1"}`), Audit: testAuditInfo(),
+		}); err != nil {
+			t.Fatalf("SubmitExceptionResolution() error = %v", err)
+		}
+	}
+	jan10 := time.Date(2026, 1, 10, 10, 0, 0, 0, time.UTC)
+	critical := createException("DUPLICATE_TRANSACTION", jan10)
+	audit := testAuditInfo()
+	_, err = repo.ClosePeriod(ctx, repository.ClosePeriodParams{Tenant: tenant, ID: period.ID, Audit: audit})
+	var blocked *repository.PeriodCloseBlockedError
+	if !errors.As(err, &blocked) || blocked.Summary.OpenCritical != 1 {
+		t.Fatalf("ClosePeriod(critical) error = %v, want blocked OpenCritical=1", err)
+	}
+	current, _ := repo.GetPeriod(ctx, tenant, period.ID)
+	if current.Status != domain.PeriodStatusOpen {
+		t.Errorf("period status after blocked close = %s", current.Status)
+	}
+
+	high := createException("MISSING_PROVIDER_RECORD", jan10.Add(24*time.Hour))
+	resolve(critical.ID)
+	_, err = repo.ClosePeriod(ctx, repository.ClosePeriodParams{Tenant: tenant, ID: period.ID, Audit: audit})
+	if !errors.As(err, &blocked) || blocked.Summary.OpenHigh != 1 || blocked.Summary.OpenCritical != 0 {
+		t.Fatalf("ClosePeriod(high) error = %v, want blocked OpenHigh=1", err)
+	}
+
+	resolve(high.ID)
+	medium := createException("BANK_FEE", jan10.Add(48*time.Hour))
+	if _, err := repo.ClosePeriod(ctx, repository.ClosePeriodParams{Tenant: tenant, ID: period.ID, Audit: audit}); !errors.Is(err, repository.ErrPeriodCloseNoteRequired) {
+		t.Fatalf("ClosePeriod(medium without note) error = %v, want ErrPeriodCloseNoteRequired", err)
+	}
+	closed, err := repo.ClosePeriod(ctx, repository.ClosePeriodParams{
+		Tenant: tenant, ID: period.ID, Note: "bawa medium", Audit: audit,
+	})
+	if err != nil {
+		t.Fatalf("ClosePeriod() error = %v", err)
+	}
+	if closed.Period.Status != domain.PeriodStatusClosed || closed.Period.ClosedAt == nil || closed.Period.ClosedBy == nil ||
+		*closed.Period.ClosedBy != *audit.ActorID || closed.Period.Version != 2 {
+		t.Errorf("closed period = %+v", closed.Period)
+	}
+	if closed.Summary.OpenMedium != 1 || closed.Summary.OpenTotal != 1 || closed.Summary.ResolvedTotal != 2 ||
+		closed.Summary.RunCount != 0 || closed.Summary.LastRunID != nil {
+		t.Errorf("summary = %+v", closed.Summary)
+	}
+	var exceptionCount int
+	if err := testPool.QueryRow(ctx, `SELECT COUNT(*)::int FROM exception_cases WHERE organization_id = $1`, tenant.OrganizationID()).Scan(&exceptionCount); err != nil {
+		t.Fatalf("count exceptions: %v", err)
+	}
+	if exceptionCount != 3 {
+		t.Errorf("exceptions after close = %d, want 3", exceptionCount)
+	}
+	loaded, err := repo.GetExceptionCase(ctx, tenant, medium.ID)
+	if err != nil || loaded.ID != medium.ID {
+		t.Errorf("medium exception missing after close: %+v err=%v", loaded, err)
+	}
+	events, err := repo.ListAuditEventsByEntity(ctx, tenant, "period", period.ID)
+	if err != nil || len(events) != 2 || events[1].Action != "period.close" {
+		t.Fatalf("period audit events = %+v err=%v", events, err)
+	}
+	var closeAfter map[string]any
+	if err := json.Unmarshal(events[1].After, &closeAfter); err != nil {
+		t.Fatalf("unmarshal close audit: %v", err)
+	}
+	if closeAfter["status"] != "closed" || closeAfter["close_summary"] == nil || closeAfter["note"] != "bawa medium" {
+		t.Errorf("close audit after = %v", closeAfter)
+	}
+
+	idempotent, err := repo.ClosePeriod(ctx, repository.ClosePeriodParams{Tenant: tenant, ID: period.ID, Note: "again", Audit: audit})
+	if err != nil {
+		t.Fatalf("ClosePeriod(idempotent) error = %v", err)
+	}
+	if idempotent.Period.ClosedAt == nil || !idempotent.Period.ClosedAt.Equal(*closed.Period.ClosedAt) ||
+		idempotent.Period.Version != closed.Period.Version {
+		t.Errorf("idempotent close changed period: before=%+v after=%+v", closed.Period, idempotent.Period)
+	}
+	events, _ = repo.ListAuditEventsByEntity(ctx, tenant, "period", period.ID)
+	if len(events) != 2 {
+		t.Errorf("idempotent close added audit event: %+v", events)
+	}
+	if _, err := repo.ClosePeriod(ctx, repository.ClosePeriodParams{Tenant: otherTenant, ID: period.ID, Audit: audit}); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("cross-org close error = %v, want ErrNotFound", err)
+	}
+
+	reopening, err := repo.CreatePeriod(ctx, repository.CreatePeriodParams{
+		Tenant:    tenant,
+		StartDate: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC),
+		EndDate:   time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC),
+	}, testAuditInfo())
+	if err != nil {
+		t.Fatalf("CreatePeriod(second) error = %v", err)
+	}
+	if _, err := testPool.Exec(ctx, `UPDATE periods SET status = 'pending_reopen' WHERE organization_id = $1 AND id = $2`,
+		tenant.OrganizationID(), reopening.ID); err != nil {
+		t.Fatalf("set pending_reopen: %v", err)
+	}
+	if _, err := repo.ClosePeriod(ctx, repository.ClosePeriodParams{Tenant: tenant, ID: reopening.ID, Audit: audit}); !errors.Is(err, repository.ErrPeriodCloseNotAllowed) {
+		t.Errorf("ClosePeriod(pending_reopen) error = %v, want ErrPeriodCloseNotAllowed", err)
+	}
+}
+
 func TestCreateAndListPeriodsWithOverlapExclusion(t *testing.T) {
 	repo := newTestRepository(t)
 	ctx := context.Background()

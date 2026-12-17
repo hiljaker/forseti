@@ -398,8 +398,36 @@ func TestPeriodReopenApproval(t *testing.T) {
 		rejected.Period.Status != domain.PeriodStatusClosed ||
 		rejected.Period.ClosedAt == nil || !rejected.Period.ClosedAt.Equal(closedAt) ||
 		rejected.Period.ClosedBy == nil || *rejected.Period.ClosedBy != closedBy ||
-		rejected.Period.ReopenedAt != nil {
+		rejected.Period.ReopenedAt != nil || rejected.Period.Version != 3 {
 		t.Errorf("rejected = %+v", rejected)
+	}
+	rejectedPeriodEvents, err := repo.ListAuditEventsByEntity(ctx, tenant, "period", second.ID)
+	if err != nil {
+		t.Fatalf("ListAuditEventsByEntity(rejected period) error = %v", err)
+	}
+	if len(rejectedPeriodEvents) != 3 ||
+		rejectedPeriodEvents[1].Action != "period.reopen_request" ||
+		rejectedPeriodEvents[2].Action != "period.reopen_rejected" {
+		t.Errorf("rejected period events = %+v", rejectedPeriodEvents)
+	}
+	rejectedApprovalEvents, err := repo.ListAuditEventsByEntity(ctx, tenant, "approval", rejectRequest.Approval.ID)
+	if err != nil {
+		t.Fatalf("ListAuditEventsByEntity(rejected approval) error = %v", err)
+	}
+	if len(rejectedApprovalEvents) != 2 ||
+		rejectedApprovalEvents[0].Action != "approval.create" ||
+		rejectedApprovalEvents[1].Action != "approval.decide" {
+		t.Errorf("rejected approval events = %+v", rejectedApprovalEvents)
+	}
+	otherOrg, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Other Reopen Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization(other) error = %v", err)
+	}
+	otherTenant, _ := repository.NewTenant(otherOrg.ID)
+	if _, err := repo.DecidePeriodReopenApproval(ctx, repository.DecidePeriodReopenApprovalParams{
+		Tenant: otherTenant, ApprovalID: request.Approval.ID, Approve: true, Audit: audit,
+	}); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("cross-org decide error = %v, want ErrNotFound", err)
 	}
 }
 

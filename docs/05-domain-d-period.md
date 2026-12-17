@@ -90,6 +90,16 @@ Aturan:
 - Close mencatat actor, waktu, dan ringkasan.
 - Close tidak menghapus exception; exception tetap bisa dilihat.
 
+Catatan implementasi Sprint 11: `POST /v1/periods/{id}/close` (supervisor)
+menolak close (`409`) jika masih ada exception open critical/high yang terkait
+periode. Exception dianggap terkait bila run-nya memakai `period_id` periode,
+atau (untuk exception tanpa run) `opened_at` berada dalam rentang tanggal lokal
+GMT+7 periode. Exception medium/low open boleh dibawa dengan `note` wajib.
+Close mengisi `closed_at`/`closed_by`, menaikkan `version`, menulis audit
+`period.close` beserta ringkasan count exception dan run, serta tidak mengubah
+exception. Close berulang pada periode `closed` mengembalikan periode yang sama
+tanpa audit baru.
+
 ## D.4 Data terlambat
 
 Data bisa datang setelah periode ditutup.
@@ -108,6 +118,19 @@ Materialitas default (configurable):
 - ≥ 10 record.
 
 Jika salah satu terpenuhi → reopen. Di bawah ambang → prior-period adjustment.
+
+Catatan implementasi Sprint 11: `POST /v1/periods/{id}/late-data` (periode asal
+`closed`) menerima `original_financial_entry_id`, `amount_minor`, `direction`
+(`in`/`out`), `record_count` opsional, `reason`, dan `evidence`. Threshold
+dibaca dari `LATE_DATA_MATERIAL_AMOUNT_MINOR` (default `10000000`),
+`LATE_DATA_MATERIAL_PERCENT_BPS` (default `100` = 1%), dan
+`LATE_DATA_MATERIAL_RECORD_COUNT` (default `10`). Gross periode dihitung dari
+`payment_credit` aktif pada currency entry asal. Data tidak material membuat
+financial entry `adjustment_credit`/`adjustment_debit` baru di periode `open`
+terbaru beserta record `prior_period_adjustments` yang menautkan periode asal,
+periode target, entry asal, dan entry adjustment; data material memakai alur
+`request-reopen` (`pending_reopen` + approval `period_reopen`) tanpa membuat
+adjustment. Periode asal dan entry asli tidak diubah; setiap keputusan diaudit.
 
 Aturan:
 
@@ -172,6 +195,22 @@ Aturan:
 5. Hasil run lama tetap bisa dilihat.
 6. Rerun tidak boleh menggandakan financial entry.
 7. Rerun harus idempotent terhadap input yang sama.
+
+Catatan implementasi Sprint 11: migration `000033` menambah `run_number` dan
+`input_snapshot_hash` pada `reconciliation_runs` serta tabel `run_inputs`
+(`source_type`, `source_id`, `checksum`). `run_number` berurutan per
+`(organization_id, provider_account_id, layer, period_id)` dengan unique index;
+`input_snapshot_hash` adalah SHA-256 kanonik dari seluruh input yang dipakai
+(expected payment/provider transaction untuk payment; bank entry/financial entry
+payout debit untuk bank). `run_rule_versions` dan `rule_set_hash` sudah tersimpan
+per run sehingga perubahan rule version tidak mengubah run lama.
+`POST /v1/reconciliation-runs/{id}/rerun` membuat run baru untuk scope yang sama
+dengan run_number berikutnya, snapshot input terkini, dan rule aktif terkini;
+run lama beserta hasil, exception, dan manual resolution tidak diubah. Run
+dengan `period_id` hanya boleh dibuat saat periode `open`/`reopened` dan rentang
+run harus berada dalam periode. Exception `MISSING_PROVIDER_RECORD` yang sudah
+pernah ada untuk entity yang sama tidak dibuat ulang sehingga manual resolution
+tetap terjaga saat rerun.
 
 ## D.7 Perubahan rule
 

@@ -2,6 +2,7 @@ package period
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -29,6 +30,16 @@ type fakeStore struct {
 	reopenResult repository.RequestPeriodReopenResult
 	reopenErr    error
 	reopenCalled bool
+
+	closeParams repository.ClosePeriodParams
+	closeResult repository.ClosePeriodResult
+	closeErr    error
+	closeCalled bool
+
+	lateDataParams repository.ClassifyLateDataParams
+	lateDataResult repository.ClassifyLateDataResult
+	lateDataErr    error
+	lateDataCalled bool
 }
 
 func (f *fakeStore) CreatePeriod(_ context.Context, params repository.CreatePeriodParams, _ repository.AuditInfo) (domain.Period, error) {
@@ -52,6 +63,18 @@ func (f *fakeStore) RequestPeriodReopen(_ context.Context, params repository.Req
 	return f.reopenResult, f.reopenErr
 }
 
+func (f *fakeStore) ClosePeriod(_ context.Context, params repository.ClosePeriodParams) (repository.ClosePeriodResult, error) {
+	f.closeParams = params
+	f.closeCalled = true
+	return f.closeResult, f.closeErr
+}
+
+func (f *fakeStore) ClassifyLateData(_ context.Context, params repository.ClassifyLateDataParams) (repository.ClassifyLateDataResult, error) {
+	f.lateDataParams = params
+	f.lateDataCalled = true
+	return f.lateDataResult, f.lateDataErr
+}
+
 func testTenant(t *testing.T) repository.Tenant {
 	t.Helper()
 	tenant, err := repository.NewTenant(uuid.New())
@@ -63,7 +86,7 @@ func testTenant(t *testing.T) repository.Tenant {
 
 func TestCreatePeriodValidation(t *testing.T) {
 	store := &fakeStore{}
-	service := NewService(store)
+	service := NewService(store, Config{})
 	tenant := testTenant(t)
 	audit := repository.AuditInfo{ActorType: domain.AuditActorUser, ActorID: func() *uuid.UUID { id := uuid.New(); return &id }()}
 
@@ -97,7 +120,7 @@ func TestCreatePeriodValidation(t *testing.T) {
 
 func TestCreatePeriodDailyMonthlyAndTimezone(t *testing.T) {
 	store := &fakeStore{created: domain.Period{ID: uuid.New(), Status: domain.PeriodStatusOpen}}
-	service := NewService(store)
+	service := NewService(store, Config{})
 	tenant := testTenant(t)
 	audit := repository.AuditInfo{ActorType: domain.AuditActorUser}
 	daily, err := service.Create(context.Background(), tenant, audit, CreateInput{
@@ -141,12 +164,106 @@ func TestCreatePeriodDailyMonthlyAndTimezone(t *testing.T) {
 	}
 }
 
+func TestClassifyLateDataValidationAndPolicy(t *testing.T) {
+	store := &fakeStore{}
+	service := NewService(store, Config{
+		MaterialityAmountMinor: 5_000_000,
+		MaterialityPercentBps:  250,
+		MaterialityRecordCount: 7,
+	})
+	tenant := testTenant(t)
+	audit := repository.AuditInfo{ActorType: domain.AuditActorUser}
+	periodID := uuid.New()
+	_, err := service.ClassifyLateData(context.Background(), tenant, audit, periodID, LateDataInput{})
+	var validation *ValidationError
+	if !errors.As(err, &validation) {
+		t.Fatalf("ClassifyLateData() error = %v, want ValidationError", err)
+	}
+	fields := make(map[string]bool, len(validation.Fields))
+	for _, field := range validation.Fields {
+		fields[field.Field] = true
+	}
+	for _, expected := range []string{"original_financial_entry_id", "amount_minor", "direction", "reason"} {
+		if !fields[expected] {
+			t.Errorf("missing validation field %q; fields=%+v", expected, validation.Fields)
+		}
+	}
+	entryID := uuid.New()
+	store.lateDataResult = repository.ClassifyLateDataResult{
+		Classification: domain.LateDataClassificationReopenCandidate,
+		Materiality:    domain.LateDataMateriality{AmountMinor: 6_000_000, Material: true},
+		OriginalPeriod: domain.Period{ID: periodID},
+		TargetPeriod:   domain.Period{ID: uuid.New()},
+		Reopen: &repository.RequestPeriodReopenResult{
+			Period:   domain.Period{ID: periodID, Status: domain.PeriodStatusPendingReopen},
+			Approval: domain.Approval{ID: uuid.New(), Status: domain.ApprovalStatusPending},
+		},
+	}
+	result, err := service.ClassifyLateData(context.Background(), tenant, audit, periodID, LateDataInput{
+		OriginalFinancialEntryID: entryID,
+		AmountMinor:              6_000_000,
+		Direction:                " IN ",
+		RecordCount:              0,
+		Reason:                   "  data terlambat  ",
+		Evidence:                 json.RawMessage(`{"ref":"1"}`),
+	})
+	if err != nil {
+		t.Fatalf("ClassifyLateData() error = %v", err)
+	}
+	if !store.lateDataCalled || store.lateDataParams.OriginalPeriodID != periodID ||
+		store.lateDataParams.OriginalFinancialEntryID != entryID || store.lateDataParams.Direction != domain.FinancialDirectionIn ||
+		store.lateDataParams.RecordCount != 1 || store.lateDataParams.Reason != "data terlambat" ||
+		store.lateDataParams.Policy.AmountMinor != 5_000_000 || store.lateDataParams.Policy.PercentBps != 250 ||
+		store.lateDataParams.Policy.RecordCount != 7 {
+		t.Errorf("late data params = %+v", store.lateDataParams)
+	}
+	if result.ReopenPeriod == nil || result.Approval == nil || result.Classification != domain.LateDataClassificationReopenCandidate {
+		t.Errorf("result = %+v", result)
+	}
+
+	store.lateDataErr = repository.ErrNoOpenPeriodForLateData
+	if _, err := service.ClassifyLateData(context.Background(), tenant, audit, periodID, LateDataInput{
+		OriginalFinancialEntryID: entryID, AmountMinor: 1000, Direction: "out", Reason: "x", Evidence: json.RawMessage(`[]`),
+	}); !errors.As(err, &validation) {
+		t.Fatalf("invalid evidence error = %v, want ValidationError", err)
+	}
+}
+
+func TestClosePeriodValidationAndNoteRequired(t *testing.T) {
+	store := &fakeStore{}
+	service := NewService(store, Config{})
+	tenant := testTenant(t)
+	audit := repository.AuditInfo{ActorType: domain.AuditActorUser}
+	_, err := service.Close(context.Background(), tenant, audit, uuid.New(), CloseInput{Note: string(make([]byte, 1001))})
+	var validation *ValidationError
+	if !errors.As(err, &validation) || len(validation.Fields) != 1 || validation.Fields[0].Field != "note" {
+		t.Fatalf("Close(long note) error = %v", err)
+	}
+	store.closeErr = repository.ErrPeriodCloseNoteRequired
+	_, err = service.Close(context.Background(), tenant, audit, uuid.New(), CloseInput{})
+	if !errors.As(err, &validation) || validation.Fields[0].Field != "note" {
+		t.Fatalf("Close(note required) error = %v", err)
+	}
+	store.closeErr = nil
+	store.closeResult = repository.ClosePeriodResult{
+		Period:  domain.Period{ID: uuid.New(), Status: domain.PeriodStatusClosed, Version: 2},
+		Summary: domain.PeriodCloseSummary{OpenMedium: 1, OpenTotal: 1},
+	}
+	result, err := service.Close(context.Background(), tenant, audit, uuid.New(), CloseInput{Note: "  bawa medium  "})
+	if err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+	if !store.closeCalled || store.closeParams.Note != "bawa medium" || result.Period.Status != domain.PeriodStatusClosed {
+		t.Errorf("close params=%+v result=%+v", store.closeParams, result)
+	}
+}
+
 func TestRequestPeriodReopen(t *testing.T) {
 	store := &fakeStore{reopenResult: repository.RequestPeriodReopenResult{
 		Period:   domain.Period{ID: uuid.New(), Status: domain.PeriodStatusPendingReopen},
 		Approval: domain.Approval{ID: uuid.New(), Status: domain.ApprovalStatusPending},
 	}}
-	service := NewService(store)
+	service := NewService(store, Config{})
 	tenant := testTenant(t)
 	audit := repository.AuditInfo{ActorType: domain.AuditActorUser}
 	_, err := service.RequestReopen(context.Background(), tenant, audit, uuid.New(), ReopenInput{Reason: "  "})
@@ -165,7 +282,7 @@ func TestRequestPeriodReopen(t *testing.T) {
 
 func TestListPeriodsValidationAndFilter(t *testing.T) {
 	store := &fakeStore{listItems: []domain.Period{{ID: uuid.New()}}}
-	service := NewService(store)
+	service := NewService(store, Config{})
 	tenant := testTenant(t)
 
 	_, err := service.List(context.Background(), tenant, ListInput{Status: "invalid", Limit: 500})

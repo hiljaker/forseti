@@ -19,6 +19,7 @@ import (
 
 type RunService interface {
 	CreateRun(ctx context.Context, tenant repository.Tenant, audit matching.AuditInfo, input matching.CreateRunInput) (domain.ReconciliationRun, error)
+	Rerun(ctx context.Context, tenant repository.Tenant, audit matching.AuditInfo, sourceRunID uuid.UUID) (domain.ReconciliationRun, error)
 	List(ctx context.Context, tenant repository.Tenant, providerAccountID *uuid.UUID, status string, limit int) ([]domain.ReconciliationRun, error)
 	Get(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.ReconciliationRun, error)
 	Summary(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.RunSummary, error)
@@ -38,17 +39,26 @@ type reconciliationRunResponse struct {
 	ProviderAccountID  uuid.UUID  `json:"provider_account_id"`
 	BankAccountID      *uuid.UUID `json:"bank_account_id,omitempty"`
 	PeriodID           *uuid.UUID `json:"period_id,omitempty"`
+	RunNumber          int        `json:"run_number"`
 	Layer              string     `json:"layer"`
 	RangeFrom          string     `json:"range_from"`
 	RangeTo            string     `json:"range_to"`
 	Status             string     `json:"status"`
 	RuleSetHash        string     `json:"rule_set_hash"`
+	InputSnapshotHash  string     `json:"input_snapshot_hash"`
 	ExpectedTotalMinor int64      `json:"expected_total_minor"`
 	ExceptionCount     int        `json:"exception_count"`
 	ErrorMessage       *string    `json:"error_message,omitempty"`
 	StartedAt          *time.Time `json:"started_at,omitempty"`
 	FinishedAt         *time.Time `json:"finished_at,omitempty"`
 	CreatedAt          time.Time  `json:"created_at"`
+}
+
+type reconciliationRerunResponse struct {
+	RunID         uuid.UUID `json:"run_id"`
+	Status        string    `json:"status"`
+	RunNumber     int       `json:"run_number"`
+	PreviousRunID uuid.UUID `json:"previous_run_id"`
 }
 
 type runSummaryResponse struct {
@@ -121,7 +131,32 @@ func handleCreateRun(service RunService, logger *slog.Logger) gin.HandlerFunc {
 			handleRunError(c, logger, "create reconciliation run failed", err)
 			return
 		}
-		c.JSON(stdhttp.StatusAccepted, gin.H{"run_id": run.ID, "status": run.Status})
+		c.JSON(stdhttp.StatusAccepted, gin.H{"run_id": run.ID, "status": run.Status, "run_number": run.RunNumber})
+	}
+}
+
+func handleRerun(service RunService, logger *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenant, audit, ok := runRequestContext(c)
+		if !ok {
+			return
+		}
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			AbortValidation(c, []FieldError{{Field: "id", Message: "must be a valid UUID"}})
+			return
+		}
+		run, err := service.Rerun(c.Request.Context(), tenant, audit, id)
+		if err != nil {
+			handleRunError(c, logger, "rerun reconciliation run failed", err)
+			return
+		}
+		c.JSON(stdhttp.StatusAccepted, reconciliationRerunResponse{
+			RunID:         run.ID,
+			Status:        string(run.Status),
+			RunNumber:     run.RunNumber,
+			PreviousRunID: id,
+		})
 	}
 }
 
@@ -266,11 +301,13 @@ func runResponseFrom(run domain.ReconciliationRun) reconciliationRunResponse {
 		ProviderAccountID:  run.ProviderAccountID,
 		BankAccountID:      run.BankAccountID,
 		PeriodID:           run.PeriodID,
+		RunNumber:          run.RunNumber,
 		Layer:              string(run.Layer),
 		RangeFrom:          run.RangeFrom.Format("2006-01-02"),
 		RangeTo:            run.RangeTo.Format("2006-01-02"),
 		Status:             string(run.Status),
 		RuleSetHash:        run.RuleSetHash,
+		InputSnapshotHash:  run.InputSnapshotHash,
 		ExpectedTotalMinor: run.ExpectedTotalMinor,
 		ExceptionCount:     run.ExceptionCount,
 		ErrorMessage:       run.ErrorMessage,

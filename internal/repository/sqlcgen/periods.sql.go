@@ -12,6 +12,66 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const closePeriod = `-- name: ClosePeriod :one
+UPDATE periods
+SET status = 'closed',
+    closed_at = $3,
+    closed_by = $4,
+    version = version + 1
+WHERE id = $1 AND organization_id = $2 AND status IN ('open', 'closing')
+RETURNING id, organization_id, start_date, end_date, timezone, status, closed_at, closed_by, reopened_at, reopened_by, version, created_at
+`
+
+type ClosePeriodParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	ClosedAt       pgtype.Timestamptz
+	ClosedBy       pgtype.UUID
+}
+
+func (q *Queries) ClosePeriod(ctx context.Context, arg ClosePeriodParams) (Period, error) {
+	row := q.db.QueryRow(ctx, closePeriod,
+		arg.ID,
+		arg.OrganizationID,
+		arg.ClosedAt,
+		arg.ClosedBy,
+	)
+	var i Period
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.StartDate,
+		&i.EndDate,
+		&i.Timezone,
+		&i.Status,
+		&i.ClosedAt,
+		&i.ClosedBy,
+		&i.ReopenedAt,
+		&i.ReopenedBy,
+		&i.Version,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const countPeriodRuns = `-- name: CountPeriodRuns :one
+SELECT COUNT(*)::int AS total
+FROM reconciliation_runs
+WHERE organization_id = $1 AND period_id = $2
+`
+
+type CountPeriodRunsParams struct {
+	OrganizationID uuid.UUID
+	PeriodID       pgtype.UUID
+}
+
+func (q *Queries) CountPeriodRuns(ctx context.Context, arg CountPeriodRunsParams) (int, error) {
+	row := q.db.QueryRow(ctx, countPeriodRuns, arg.OrganizationID, arg.PeriodID)
+	var total int
+	err := row.Scan(&total)
+	return total, err
+}
+
 const createPeriod = `-- name: CreatePeriod :one
 INSERT INTO periods (
     id, organization_id, start_date, end_date, timezone, status, version
@@ -52,6 +112,67 @@ func (q *Queries) CreatePeriod(ctx context.Context, arg CreatePeriodParams) (Per
 		&i.ReopenedAt,
 		&i.ReopenedBy,
 		&i.Version,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const createPriorPeriodAdjustment = `-- name: CreatePriorPeriodAdjustment :one
+INSERT INTO prior_period_adjustments (
+    id, organization_id, original_period_id, target_period_id,
+    original_financial_entry_id, financial_entry_id, provider_account_id,
+    amount_minor, currency, direction, reason, evidence, created_by
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+RETURNING id, organization_id, original_period_id, target_period_id, original_financial_entry_id, financial_entry_id, provider_account_id, amount_minor, currency, direction, reason, evidence, created_by, created_at
+`
+
+type CreatePriorPeriodAdjustmentParams struct {
+	ID                       uuid.UUID
+	OrganizationID           uuid.UUID
+	OriginalPeriodID         uuid.UUID
+	TargetPeriodID           uuid.UUID
+	OriginalFinancialEntryID uuid.UUID
+	FinancialEntryID         uuid.UUID
+	ProviderAccountID        uuid.UUID
+	AmountMinor              int64
+	Currency                 string
+	Direction                string
+	Reason                   string
+	Evidence                 []byte
+	CreatedBy                pgtype.UUID
+}
+
+func (q *Queries) CreatePriorPeriodAdjustment(ctx context.Context, arg CreatePriorPeriodAdjustmentParams) (PriorPeriodAdjustment, error) {
+	row := q.db.QueryRow(ctx, createPriorPeriodAdjustment,
+		arg.ID,
+		arg.OrganizationID,
+		arg.OriginalPeriodID,
+		arg.TargetPeriodID,
+		arg.OriginalFinancialEntryID,
+		arg.FinancialEntryID,
+		arg.ProviderAccountID,
+		arg.AmountMinor,
+		arg.Currency,
+		arg.Direction,
+		arg.Reason,
+		arg.Evidence,
+		arg.CreatedBy,
+	)
+	var i PriorPeriodAdjustment
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.OriginalPeriodID,
+		&i.TargetPeriodID,
+		&i.OriginalFinancialEntryID,
+		&i.FinancialEntryID,
+		&i.ProviderAccountID,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.Direction,
+		&i.Reason,
+		&i.Evidence,
+		&i.CreatedBy,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -107,6 +228,34 @@ func (q *Queries) DecidePeriodReopen(ctx context.Context, arg DecidePeriodReopen
 	return i, err
 }
 
+const getOpenPeriodForLateData = `-- name: GetOpenPeriodForLateData :one
+SELECT id, organization_id, start_date, end_date, timezone, status, closed_at, closed_by, reopened_at, reopened_by, version, created_at FROM periods
+WHERE organization_id = $1 AND status = 'open'
+ORDER BY start_date DESC, id DESC
+LIMIT 1
+FOR UPDATE
+`
+
+func (q *Queries) GetOpenPeriodForLateData(ctx context.Context, organizationID uuid.UUID) (Period, error) {
+	row := q.db.QueryRow(ctx, getOpenPeriodForLateData, organizationID)
+	var i Period
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.StartDate,
+		&i.EndDate,
+		&i.Timezone,
+		&i.Status,
+		&i.ClosedAt,
+		&i.ClosedBy,
+		&i.ReopenedAt,
+		&i.ReopenedBy,
+		&i.Version,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getPeriod = `-- name: GetPeriod :one
 SELECT id, organization_id, start_date, end_date, timezone, status, closed_at, closed_by, reopened_at, reopened_by, version, created_at FROM periods
 WHERE id = $1 AND organization_id = $2
@@ -135,6 +284,26 @@ func (q *Queries) GetPeriod(ctx context.Context, arg GetPeriodParams) (Period, e
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const latestPeriodRunID = `-- name: LatestPeriodRunID :one
+SELECT id
+FROM reconciliation_runs
+WHERE organization_id = $1 AND period_id = $2
+ORDER BY created_at DESC, id DESC
+LIMIT 1
+`
+
+type LatestPeriodRunIDParams struct {
+	OrganizationID uuid.UUID
+	PeriodID       pgtype.UUID
+}
+
+func (q *Queries) LatestPeriodRunID(ctx context.Context, arg LatestPeriodRunIDParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, latestPeriodRunID, arg.OrganizationID, arg.PeriodID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const listPeriods = `-- name: ListPeriods :many
@@ -244,6 +413,104 @@ func (q *Queries) SetPeriodPendingReopen(ctx context.Context, arg SetPeriodPendi
 		&i.ReopenedBy,
 		&i.Version,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const sumPeriodGrossMinor = `-- name: SumPeriodGrossMinor :one
+SELECT COALESCE(SUM(amount_minor), 0)::bigint AS total
+FROM financial_entries
+WHERE organization_id = $1
+  AND currency = $2
+  AND status = 'active'
+  AND entry_type = 'payment_credit'
+  AND effective_date >= $3
+  AND effective_date <= $4
+`
+
+type SumPeriodGrossMinorParams struct {
+	OrganizationID  uuid.UUID
+	Currency        string
+	EffectiveDate   pgtype.Date
+	EffectiveDate_2 pgtype.Date
+}
+
+func (q *Queries) SumPeriodGrossMinor(ctx context.Context, arg SumPeriodGrossMinorParams) (int64, error) {
+	row := q.db.QueryRow(ctx, sumPeriodGrossMinor,
+		arg.OrganizationID,
+		arg.Currency,
+		arg.EffectiveDate,
+		arg.EffectiveDate_2,
+	)
+	var total int64
+	err := row.Scan(&total)
+	return total, err
+}
+
+const summarizePeriodExceptions = `-- name: SummarizePeriodExceptions :one
+SELECT
+    COUNT(*) FILTER (
+        WHERE ec.status IN ('open', 'assigned', 'in_review', 'pending_approval', 'reopened')
+          AND ec.severity = 'critical'
+    )::int AS open_critical,
+    COUNT(*) FILTER (
+        WHERE ec.status IN ('open', 'assigned', 'in_review', 'pending_approval', 'reopened')
+          AND ec.severity = 'high'
+    )::int AS open_high,
+    COUNT(*) FILTER (
+        WHERE ec.status IN ('open', 'assigned', 'in_review', 'pending_approval', 'reopened')
+          AND ec.severity = 'medium'
+    )::int AS open_medium,
+    COUNT(*) FILTER (
+        WHERE ec.status IN ('open', 'assigned', 'in_review', 'pending_approval', 'reopened')
+          AND ec.severity = 'low'
+    )::int AS open_low,
+    COUNT(*) FILTER (
+        WHERE ec.status IN ('open', 'assigned', 'in_review', 'pending_approval', 'reopened')
+    )::int AS open_total,
+    COUNT(*) FILTER (WHERE ec.status IN ('resolved', 'closed'))::int AS resolved_total
+FROM exception_cases ec
+LEFT JOIN reconciliation_runs r
+  ON r.organization_id = ec.organization_id
+ AND r.id = ec.run_id
+WHERE ec.organization_id = $1
+  AND (
+      (r.period_id IS NOT NULL AND r.period_id = $2)
+      OR (r.period_id IS NULL AND ec.opened_at >= $3 AND ec.opened_at < $4)
+  )
+`
+
+type SummarizePeriodExceptionsParams struct {
+	OrganizationID uuid.UUID
+	PeriodID       pgtype.UUID
+	OpenedAt       pgtype.Timestamptz
+	OpenedAt_2     pgtype.Timestamptz
+}
+
+type SummarizePeriodExceptionsRow struct {
+	OpenCritical  int
+	OpenHigh      int
+	OpenMedium    int
+	OpenLow       int
+	OpenTotal     int
+	ResolvedTotal int
+}
+
+func (q *Queries) SummarizePeriodExceptions(ctx context.Context, arg SummarizePeriodExceptionsParams) (SummarizePeriodExceptionsRow, error) {
+	row := q.db.QueryRow(ctx, summarizePeriodExceptions,
+		arg.OrganizationID,
+		arg.PeriodID,
+		arg.OpenedAt,
+		arg.OpenedAt_2,
+	)
+	var i SummarizePeriodExceptionsRow
+	err := row.Scan(
+		&i.OpenCritical,
+		&i.OpenHigh,
+		&i.OpenMedium,
+		&i.OpenLow,
+		&i.OpenTotal,
+		&i.ResolvedTotal,
 	)
 	return i, err
 }

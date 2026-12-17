@@ -316,6 +316,7 @@ value_date,booking_date,description,reference,amount_minor,direction,balance_min
 | GET    | `/v1/reconciliation-runs`              | all     |
 | GET    | `/v1/reconciliation-runs/{id}`         | all     |
 | GET    | `/v1/reconciliation-runs/{id}/summary` | all     |
+| POST   | `/v1/reconciliation-runs/{id}/rerun`   | analyst |
 
 Contoh create:
 
@@ -334,17 +335,14 @@ Response `202`:
 ```json
 {
   "run_id": "run_01H...",
-  "status": "queued"
+  "status": "queued",
+  "run_number": 1
 }
 ```
 
-Sampai Domain D tersedia, `period_id` opsional dan matching run dibatasi oleh
-`provider_account_id` + rentang tanggal. `period_id`, `run_number`, input
-snapshot, dan rerun diselesaikan di T11.5. Run tanpa rule aktif ditolak
-`422 UNPROCESSABLE`. Untuk `layer=bank`, `bank_account_id` wajib: matching
-mencocokkan `bank_credit` dengan `financial_entries` tipe `payout_debit`, dan
-`GET /v1/reconciliation-runs/{id}/summary` mengembalikan `bank_match_count`.
-Tabel payout penuh tetap Sprint 9; `bank_matches.payout_id` nullable.
+`period_id` opsional; jika diisi, periode harus ada, berstatus `open`/`reopened`, dan rentang `from`/`to` harus berada dalam periode. Setiap run menyimpan `run_number` berurutan per scope `(provider_account_id, layer, period_id)`, `rule_set_hash`, `run_rule_versions`, `input_snapshot_hash`, dan daftar `run_inputs` (expected payment/provider transaction untuk layer payment; bank entry/financial entry payout debit untuk layer bank). Run tanpa rule aktif ditolak `422 UNPROCESSABLE`. Untuk `layer=bank`, `bank_account_id` wajib: matching mencocokkan `bank_credit` dengan `financial_entries` tipe `payout_debit`, dan `GET /v1/reconciliation-runs/{id}/summary` mengembalikan `bank_match_count`.
+
+`POST /v1/reconciliation-runs/{id}/rerun` membuat run baru untuk scope, periode, dan rentang yang sama dengan run sumber, memakai rule aktif terkini dan snapshot input terkini; response `202` berisi `run_id`, `status`, `run_number`, dan `previous_run_id`. Run lama beserta hasil, exception, dan manual resolution tidak diubah; rerun tidak menggandakan allocation/financial entry.
 
 ### 4.8 Manual match
 
@@ -420,6 +418,7 @@ POST /v1/exceptions/{id}/actions
 | POST   | `/v1/periods`                     | admin              |
 | POST   | `/v1/periods/{id}/close`          | supervisor         |
 | POST   | `/v1/periods/{id}/request-reopen` | analyst/supervisor |
+| POST   | `/v1/periods/{id}/late-data`      | analyst/supervisor |
 
 `GET /v1/periods` mendukung filter `status` dan `limit` (1–200). `POST /v1/periods` menerima `start_date` dan `end_date` (`YYYY-MM-DD`, inklusif) serta `timezone` opsional yang harus `GMT+7` (default `GMT+7`). Periode harian memakai `start_date = end_date`; periode bulanan memakai tanggal pertama dan terakhir bulan. Periode baru berstatus `open`, `version=1`. Overlap dengan periode lain dalam organisasi yang sama, termasuk overlap parsial, ditolak `409` oleh exclusion constraint database. Semua operasi dibatasi `organization_id`; periode organisasi lain dibalas `404`.
 
@@ -443,7 +442,24 @@ POST /v1/periods/{id}/close
 }
 ```
 
+`POST /v1/periods/{id}/close` (supervisor) menerima body opsional `{"note":"..."}` dan menutup periode `open`/`closing`. Close ditolak `409` jika masih ada exception open severity `critical` atau `high` yang terkait periode; exception tanpa run dianggap terkait bila `opened_at` masuk rentang tanggal GMT+7 periode. Jika ada exception open `medium`/`low`, `note` wajib diisi (`400` jika kosong). Response memuat field periode + `summary` (`open_critical`, `open_high`, `open_medium`, `open_low`, `open_total`, `resolved_total`, `run_count`, `last_run_id`) dan `note`. Close berulang pada periode `closed` idempotent mengembalikan periode yang sama tanpa audit baru. Exception tidak dihapus atau diubah.
+
 Request reopen (`POST /v1/periods/{id}/request-reopen` dengan body `{"reason":"..."}`) hanya untuk periode `closed`, membuat status `pending_reopen` + approval record `entity_type = period_reopen`, dan membalas `202` dengan field periode + `approval_id`. Approve via `/v1/approvals/{id}/approve` mengubahnya ke `open` (`reopened_at`/`reopened_by` terisi); reject mengembalikan ke `closed`. Semua tercatat di audit.
+
+`POST /v1/periods/{id}/late-data` menilai data terlambat untuk periode asal `closed`. Body:
+
+```json
+{
+  "original_financial_entry_id": "fe_01H...",
+  "amount_minor": 100000,
+  "direction": "in",
+  "record_count": 1,
+  "reason": "Data provider terlambat",
+  "evidence": { "source": "provider_report" }
+}
+```
+
+`original_financial_entry_id` wajib milik periode asal. Materialitas dihitung dengan `LATE_DATA_MATERIAL_AMOUNT_MINOR`, `LATE_DATA_MATERIAL_PERCENT_BPS` (1% = `100`), dan `LATE_DATA_MATERIAL_RECORD_COUNT`; gross periode memakai `payment_credit` aktif pada currency entry asal. Di bawah threshold (`material=false`) system membuat financial entry `adjustment_credit` (`direction=in`) atau `adjustment_debit` (`direction=out`) di periode `open` terbaru beserta record `prior_period_adjustments` yang tertaut ke periode/entry asal, lalu membalas `201` dengan `classification=prior_period_adjustment` dan `adjustment`. Jika material, system membuat reopen candidate (`pending_reopen` + approval `period_reopen`) tanpa adjustment dan membalas `202` dengan `classification=reopen_candidate`, `reopen.period`, dan `reopen.approval_id`. Response selalu memuat `materiality` (`amount_threshold_met`, `percent_threshold_met`, `record_threshold_met`, `material`), `original_period_id`, dan `target_period_id`. Periode/entry asal tidak diubah.
 
 ### 4.11 Report
 

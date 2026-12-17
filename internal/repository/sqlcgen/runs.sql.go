@@ -18,7 +18,7 @@ SET status = 'completed',
     finished_at = now(),
     exception_count = $3
 WHERE id = $1 AND organization_id = $2 AND status = 'running'
-RETURNING id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at, bank_account_id
+RETURNING id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at, bank_account_id, run_number, input_snapshot_hash
 `
 
 type CompleteReconciliationRunParams struct {
@@ -49,6 +49,8 @@ func (q *Queries) CompleteReconciliationRun(ctx context.Context, arg CompleteRec
 		&i.TriggeredBy,
 		&i.CreatedAt,
 		&i.BankAccountID,
+		&i.RunNumber,
+		&i.InputSnapshotHash,
 	)
 	return i, err
 }
@@ -92,9 +94,10 @@ func (q *Queries) CountRunExceptions(ctx context.Context, arg CountRunExceptions
 const createReconciliationRun = `-- name: CreateReconciliationRun :one
 INSERT INTO reconciliation_runs (
     id, organization_id, provider_account_id, bank_account_id, period_id, layer,
-    range_from, range_to, status, rule_set_hash, expected_total_minor, triggered_by
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-RETURNING id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at, bank_account_id
+    range_from, range_to, status, rule_set_hash, expected_total_minor, triggered_by,
+    run_number, input_snapshot_hash
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+RETURNING id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at, bank_account_id, run_number, input_snapshot_hash
 `
 
 type CreateReconciliationRunParams struct {
@@ -110,6 +113,8 @@ type CreateReconciliationRunParams struct {
 	RuleSetHash        string
 	ExpectedTotalMinor int64
 	TriggeredBy        pgtype.UUID
+	RunNumber          int
+	InputSnapshotHash  string
 }
 
 func (q *Queries) CreateReconciliationRun(ctx context.Context, arg CreateReconciliationRunParams) (ReconciliationRun, error) {
@@ -126,6 +131,8 @@ func (q *Queries) CreateReconciliationRun(ctx context.Context, arg CreateReconci
 		arg.RuleSetHash,
 		arg.ExpectedTotalMinor,
 		arg.TriggeredBy,
+		arg.RunNumber,
+		arg.InputSnapshotHash,
 	)
 	var i ReconciliationRun
 	err := row.Scan(
@@ -147,6 +154,46 @@ func (q *Queries) CreateReconciliationRun(ctx context.Context, arg CreateReconci
 		&i.TriggeredBy,
 		&i.CreatedAt,
 		&i.BankAccountID,
+		&i.RunNumber,
+		&i.InputSnapshotHash,
+	)
+	return i, err
+}
+
+const createRunInput = `-- name: CreateRunInput :one
+INSERT INTO run_inputs (
+    id, organization_id, run_id, source_type, source_id, checksum
+) VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, organization_id, run_id, source_type, source_id, checksum, created_at
+`
+
+type CreateRunInputParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	RunID          uuid.UUID
+	SourceType     string
+	SourceID       uuid.UUID
+	Checksum       string
+}
+
+func (q *Queries) CreateRunInput(ctx context.Context, arg CreateRunInputParams) (RunInput, error) {
+	row := q.db.QueryRow(ctx, createRunInput,
+		arg.ID,
+		arg.OrganizationID,
+		arg.RunID,
+		arg.SourceType,
+		arg.SourceID,
+		arg.Checksum,
+	)
+	var i RunInput
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.RunID,
+		&i.SourceType,
+		&i.SourceID,
+		&i.Checksum,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -182,7 +229,7 @@ SET status = 'failed',
     finished_at = now(),
     error_message = $3
 WHERE id = $1 AND organization_id = $2 AND status IN ('queued', 'running')
-RETURNING id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at, bank_account_id
+RETURNING id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at, bank_account_id, run_number, input_snapshot_hash
 `
 
 type FailReconciliationRunParams struct {
@@ -213,12 +260,14 @@ func (q *Queries) FailReconciliationRun(ctx context.Context, arg FailReconciliat
 		&i.TriggeredBy,
 		&i.CreatedAt,
 		&i.BankAccountID,
+		&i.RunNumber,
+		&i.InputSnapshotHash,
 	)
 	return i, err
 }
 
 const getReconciliationRun = `-- name: GetReconciliationRun :one
-SELECT id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at, bank_account_id FROM reconciliation_runs
+SELECT id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at, bank_account_id, run_number, input_snapshot_hash FROM reconciliation_runs
 WHERE id = $1 AND organization_id = $2
 `
 
@@ -249,6 +298,8 @@ func (q *Queries) GetReconciliationRun(ctx context.Context, arg GetReconciliatio
 		&i.TriggeredBy,
 		&i.CreatedAt,
 		&i.BankAccountID,
+		&i.RunNumber,
+		&i.InputSnapshotHash,
 	)
 	return i, err
 }
@@ -475,7 +526,7 @@ func (q *Queries) ListProviderTransactionsForMatching(ctx context.Context, arg L
 }
 
 const listReconciliationRuns = `-- name: ListReconciliationRuns :many
-SELECT id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at, bank_account_id FROM reconciliation_runs
+SELECT id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at, bank_account_id, run_number, input_snapshot_hash FROM reconciliation_runs
 WHERE organization_id = $1
   AND ($3::uuid IS NULL OR provider_account_id = $3::uuid)
   AND ($4::text IS NULL OR status = $4::text)
@@ -523,6 +574,85 @@ func (q *Queries) ListReconciliationRuns(ctx context.Context, arg ListReconcilia
 			&i.TriggeredBy,
 			&i.CreatedAt,
 			&i.BankAccountID,
+			&i.RunNumber,
+			&i.InputSnapshotHash,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRunInputs = `-- name: ListRunInputs :many
+SELECT id, organization_id, run_id, source_type, source_id, checksum, created_at FROM run_inputs
+WHERE organization_id = $1 AND run_id = $2
+ORDER BY source_type, source_id, id
+`
+
+type ListRunInputsParams struct {
+	OrganizationID uuid.UUID
+	RunID          uuid.UUID
+}
+
+func (q *Queries) ListRunInputs(ctx context.Context, arg ListRunInputsParams) ([]RunInput, error) {
+	rows, err := q.db.Query(ctx, listRunInputs, arg.OrganizationID, arg.RunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RunInput{}
+	for rows.Next() {
+		var i RunInput
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.RunID,
+			&i.SourceType,
+			&i.SourceID,
+			&i.Checksum,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRunRuleVersions = `-- name: ListRunRuleVersions :many
+SELECT id, organization_id, run_id, rule_id, rule_version, created_at FROM run_rule_versions
+WHERE organization_id = $1 AND run_id = $2
+ORDER BY rule_id
+`
+
+type ListRunRuleVersionsParams struct {
+	OrganizationID uuid.UUID
+	RunID          uuid.UUID
+}
+
+func (q *Queries) ListRunRuleVersions(ctx context.Context, arg ListRunRuleVersionsParams) ([]RunRuleVersion, error) {
+	rows, err := q.db.Query(ctx, listRunRuleVersions, arg.OrganizationID, arg.RunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RunRuleVersion{}
+	for rows.Next() {
+		var i RunRuleVersion
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.RunID,
+			&i.RuleID,
+			&i.RuleVersion,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -586,7 +716,7 @@ const markReconciliationRunRunning = `-- name: MarkReconciliationRunRunning :one
 UPDATE reconciliation_runs
 SET status = 'running', started_at = now(), error_message = NULL
 WHERE id = $1 AND organization_id = $2 AND status = 'queued'
-RETURNING id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at, bank_account_id
+RETURNING id, organization_id, provider_account_id, period_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, match_rate, exception_count, error_message, started_at, finished_at, triggered_by, created_at, bank_account_id, run_number, input_snapshot_hash
 `
 
 type MarkReconciliationRunRunningParams struct {
@@ -616,8 +746,41 @@ func (q *Queries) MarkReconciliationRunRunning(ctx context.Context, arg MarkReco
 		&i.TriggeredBy,
 		&i.CreatedAt,
 		&i.BankAccountID,
+		&i.RunNumber,
+		&i.InputSnapshotHash,
 	)
 	return i, err
+}
+
+const nextRunNumber = `-- name: NextRunNumber :one
+SELECT (COALESCE(MAX(run_number), 0) + 1)::int AS next_number
+FROM reconciliation_runs
+WHERE organization_id = $1
+  AND provider_account_id = $2
+  AND layer = $3
+  AND (
+      ($4::uuid IS NULL AND period_id IS NULL)
+      OR period_id = $4::uuid
+  )
+`
+
+type NextRunNumberParams struct {
+	OrganizationID    uuid.UUID
+	ProviderAccountID uuid.UUID
+	Layer             string
+	PeriodID          pgtype.UUID
+}
+
+func (q *Queries) NextRunNumber(ctx context.Context, arg NextRunNumberParams) (int, error) {
+	row := q.db.QueryRow(ctx, nextRunNumber,
+		arg.OrganizationID,
+		arg.ProviderAccountID,
+		arg.Layer,
+		arg.PeriodID,
+	)
+	var next_number int
+	err := row.Scan(&next_number)
+	return next_number, err
 }
 
 const sumExpectedPaymentsForRunRange = `-- name: SumExpectedPaymentsForRunRange :one

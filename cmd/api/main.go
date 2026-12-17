@@ -125,7 +125,11 @@ func run() error {
 		VarianceToleranceMinor:            cfg.ExceptionVarianceToleranceMinor,
 		ManualMatchApprovalThresholdMinor: cfg.ManualMatchApprovalThresholdMinor,
 	})
-	periodService := period.NewService(repo)
+	periodService := period.NewService(repo, period.Config{
+		MaterialityAmountMinor: cfg.LateDataMaterialAmountMinor,
+		MaterialityPercentBps:  cfg.LateDataMaterialPercentBps,
+		MaterialityRecordCount: cfg.LateDataMaterialRecordCount,
+	})
 	approvalService := approval.NewService(repo)
 
 	addr := cfg.HTTPAddr()

@@ -187,6 +187,61 @@ func (q *Queries) CreateExceptionCaseWithDue(ctx context.Context, arg CreateExce
 	return i, err
 }
 
+const getExceptionByReason = `-- name: GetExceptionByReason :one
+SELECT id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence, resolution_reason_code, resolution_evidence FROM exception_cases
+WHERE organization_id = $1
+  AND reason_code = $2
+  AND entity_type = $3
+  AND entity_id = $4
+  AND currency = $5
+ORDER BY opened_at DESC
+LIMIT 1
+`
+
+type GetExceptionByReasonParams struct {
+	OrganizationID uuid.UUID
+	ReasonCode     string
+	EntityType     string
+	EntityID       uuid.UUID
+	Currency       string
+}
+
+func (q *Queries) GetExceptionByReason(ctx context.Context, arg GetExceptionByReasonParams) (ExceptionCase, error) {
+	row := q.db.QueryRow(ctx, getExceptionByReason,
+		arg.OrganizationID,
+		arg.ReasonCode,
+		arg.EntityType,
+		arg.EntityID,
+		arg.Currency,
+	)
+	var i ExceptionCase
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Layer,
+		&i.Type,
+		&i.ReasonCode,
+		&i.Severity,
+		&i.Status,
+		&i.EntityType,
+		&i.EntityID,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.AssigneeID,
+		&i.RunID,
+		&i.OpenedAt,
+		&i.DueAt,
+		&i.ResolvedAt,
+		&i.ClosedAt,
+		&i.ResolutionType,
+		&i.ResolutionNote,
+		&i.Evidence,
+		&i.ResolutionReasonCode,
+		&i.ResolutionEvidence,
+	)
+	return i, err
+}
+
 const getOpenExceptionByReason = `-- name: GetOpenExceptionByReason :one
 SELECT id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence, resolution_reason_code, resolution_evidence FROM exception_cases
 WHERE organization_id = $1
