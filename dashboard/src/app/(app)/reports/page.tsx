@@ -1,16 +1,41 @@
+import { HydrationBoundary } from "@tanstack/react-query";
 import type { Metadata } from "next";
 
-import { PagePlaceholder } from "@/components/layout/page-placeholder";
+import {
+  buildReportsQueryString,
+  parseReportsSearchParams,
+  reportsApiFilters,
+} from "@/features/reports/filters";
+import { ReportsView } from "@/features/reports/reports-view";
+import { requireSession } from "@/lib/auth/session";
+import { prefetchServerState } from "@/lib/query/server";
 
 export const metadata: Metadata = {
   title: "Reports",
 };
 
-export default function ReportsPage() {
+type ReportsPageProps = {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+
+export default async function ReportsPage({ searchParams }: ReportsPageProps) {
+  await requireSession();
+  const rawParams = await searchParams;
+  const query = parseReportsSearchParams(rawParams);
+  const apiFilters = reportsApiFilters(query);
+  const state = await prefetchServerState(async (queries, queryClient) => {
+    await Promise.all([
+      queryClient.prefetchQuery(queries.periodsList({ limit: 200 })),
+      queryClient.prefetchQuery(queries.providerAccounts()),
+      queryClient.prefetchQuery(queries.reportsAging(apiFilters)),
+      queryClient.prefetchQuery(queries.reportsSettlementVariance(apiFilters)),
+      queryClient.prefetchQuery(queries.reportsBankStatus(apiFilters)),
+    ]);
+  });
+
   return (
-    <PagePlaceholder
-      title="Reports"
-      description="Match rate, exception aging, settlement variance, bank status, dan export CSV akan tampil di sini."
-    />
+    <HydrationBoundary state={state}>
+      <ReportsView key={buildReportsQueryString(query)} />
+    </HydrationBoundary>
   );
 }

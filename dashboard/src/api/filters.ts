@@ -31,3 +31,24 @@ export type ApprovalListFilters = {
   status?: string | undefined;
   limit?: number | undefined;
 };
+
+export type PeriodListFilters = {
+  status?: string | undefined;
+  limit?: number | undefined;
+};
+
+export type AuditListFilters = {
+  entity_type?: string | undefined;
+  entity_id?: string | undefined;
+  actor_id?: string | undefined;
+  action?: string | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
+  limit?: number | undefined;
+  cursor?: string | undefined;
+};
+
+export type ExpectedWindowListFilters = {
+  provider_account_id?: string | undefined;
+  payment_method?: string | undefined;
+};

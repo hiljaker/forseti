@@ -9,7 +9,7 @@ type FormTextFieldProps<TFieldValues extends FieldValues> = Omit<
 > & {
   control: Control<TFieldValues>;
   name: FieldPath<TFieldValues>;
-  helperText?: string;
+  helperText?: string | undefined;
 };
 
 export function FormTextField<TFieldValues extends FieldValues>({

@@ -1,7 +1,10 @@
 import type {
   ApprovalListFilters,
+  AuditListFilters,
   ExceptionListFilters,
+  ExpectedWindowListFilters,
   ImportListFilters,
+  PeriodListFilters,
   ReportFilters,
   RunListFilters,
 } from "@/api/filters";
@@ -41,15 +44,49 @@ export const queryKeys = {
   runs: {
     all: () => ["runs"] as const,
     list: (filters: RunListFilters = {}) => ["runs", "list", normalizeFilters(filters)] as const,
+    detail: (id: string) => ["runs", "detail", id] as const,
+    summary: (id: string) => ["runs", "summary", id] as const,
   },
   imports: {
     all: () => ["imports"] as const,
     list: (filters: ImportListFilters = {}) =>
       ["imports", "list", normalizeFilters(filters)] as const,
+    detail: (id: string) => ["imports", "detail", id] as const,
+    errors: (id: string) => ["imports", "errors", id] as const,
   },
   approvals: {
     all: () => ["approvals"] as const,
     list: (filters: ApprovalListFilters = {}) =>
       ["approvals", "list", normalizeFilters(filters)] as const,
+  },
+  periods: {
+    all: () => ["periods"] as const,
+    list: (filters: PeriodListFilters = {}) =>
+      ["periods", "list", normalizeFilters(filters)] as const,
+  },
+  accounts: {
+    providerAccounts: () => ["accounts", "provider"] as const,
+    bankAccounts: () => ["accounts", "bank"] as const,
+  },
+  configuration: {
+    feeSchedules: (providerAccountID: string) =>
+      ["configuration", "fee-schedules", providerAccountID] as const,
+    reservePolicies: (providerAccountID: string) =>
+      ["configuration", "reserve-policies", providerAccountID] as const,
+    expectedWindows: (filters: ExpectedWindowListFilters = {}) =>
+      ["configuration", "expected-windows", normalizeFilters(filters)] as const,
+    matchingRules: (layer?: string) =>
+      ["configuration", "rules", layer ?? "all"] as const,
+  },
+  apiKeys: {
+    all: () => ["api-keys"] as const,
+  },
+  organization: {
+    current: () => ["organization"] as const,
+  },
+  audit: {
+    all: () => ["audit"] as const,
+    list: (filters: AuditListFilters = {}) =>
+      ["audit", "list", normalizeFilters(filters)] as const,
   },
 } as const;
