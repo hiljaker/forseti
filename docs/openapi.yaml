@@ -1603,6 +1603,31 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /v1/reconciliation-runs/{id}/rerun:
+    post:
+      tags: [Reconciliation runs]
+      operationId: rerunReconciliationRun
+      summary: Buat run baru untuk scope run yang sama
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      responses:
+        "202":
+          description: Rerun diterima dan masuk queue
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReconciliationRerun"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+
   /v1/reconciliation-runs/{id}/summary:
     get:
       tags: [Reconciliation runs]
@@ -3744,9 +3769,28 @@ components:
         status:
           type: string
           enum: [queued]
+        run_number:
+          type: integer
+          minimum: 1
+    ReconciliationRerun:
+      type: object
+      required: [run_id, status, run_number, previous_run_id]
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [queued, running, completed, failed]
+        run_number:
+          type: integer
+          minimum: 1
+        previous_run_id:
+          type: string
+          format: uuid
     ReconciliationRun:
       type: object
-      required: [id, provider_account_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, exception_count, created_at]
+      required: [id, provider_account_id, layer, range_from, range_to, status, rule_set_hash, expected_total_minor, exception_count, created_at, run_number, input_snapshot_hash]
       properties:
         id:
           type: string
@@ -3762,6 +3806,9 @@ components:
           type: string
           format: uuid
           nullable: true
+        run_number:
+          type: integer
+          minimum: 1
         layer:
           type: string
           enum: [payment, settlement, bank]
@@ -3775,6 +3822,8 @@ components:
           type: string
           enum: [queued, running, completed, failed]
         rule_set_hash:
+          type: string
+        input_snapshot_hash:
           type: string
         expected_total_minor:
           type: integer

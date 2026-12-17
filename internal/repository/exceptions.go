@@ -81,7 +81,7 @@ func (r *Repository) CreateExceptionIfAbsent(ctx context.Context, params CreateE
 	var created domain.ExceptionCase
 	var wasCreated bool
 	err := r.withTx(ctx, func(queries *sqlcgen.Queries) error {
-		existing, err := queries.GetOpenExceptionByReason(ctx, sqlcgen.GetOpenExceptionByReasonParams{
+		existing, err := queries.GetExceptionByReason(ctx, sqlcgen.GetExceptionByReasonParams{
 			OrganizationID: params.Tenant.OrganizationID(),
 			ReasonCode:     string(reason.Code),
 			EntityType:     entityType,

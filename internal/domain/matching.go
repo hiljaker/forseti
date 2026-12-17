@@ -35,11 +35,13 @@ type ReconciliationRun struct {
 	ProviderAccountID  uuid.UUID
 	BankAccountID      *uuid.UUID
 	PeriodID           *uuid.UUID
+	RunNumber          int
 	Layer              RuleLayer
 	RangeFrom          time.Time
 	RangeTo            time.Time
 	Status             ReconciliationRunStatus
 	RuleSetHash        string
+	InputSnapshotHash  string
 	ExpectedTotalMinor int64
 	ExceptionCount     int
 	ErrorMessage       *string

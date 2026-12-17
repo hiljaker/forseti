@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -15,17 +16,29 @@ import (
 )
 
 type fakeRunService struct {
-	run     domain.ReconciliationRun
-	summary domain.RunSummary
-	err     error
-	input   matching.CreateRunInput
-	called  bool
+	run         domain.ReconciliationRun
+	rerunRun    domain.ReconciliationRun
+	summary     domain.RunSummary
+	err         error
+	input       matching.CreateRunInput
+	lastRerun   uuid.UUID
+	called      bool
+	rerunCalled bool
 }
 
 func (f *fakeRunService) CreateRun(_ context.Context, _ repository.Tenant, _ matching.AuditInfo, input matching.CreateRunInput) (domain.ReconciliationRun, error) {
 	f.input = input
 	f.called = true
 	return f.run, f.err
+}
+
+func (f *fakeRunService) Rerun(_ context.Context, _ repository.Tenant, _ matching.AuditInfo, sourceRunID uuid.UUID) (domain.ReconciliationRun, error) {
+	f.lastRerun = sourceRunID
+	f.rerunCalled = true
+	if f.rerunRun.ID == uuid.Nil {
+		return f.run, f.err
+	}
+	return f.rerunRun, f.err
 }
 
 func (f *fakeRunService) List(_ context.Context, _ repository.Tenant, _ *uuid.UUID, _ string, _ int) ([]domain.ReconciliationRun, error) {
@@ -68,6 +81,56 @@ func TestRunPermissions(t *testing.T) {
 				t.Fatalf("status = %d, want %d; body=%s", response.Code, test.wantStatus, response.Body.String())
 			}
 		})
+	}
+}
+
+func TestRerunEndpoint(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	sourceID := uuid.New()
+	newRunID := uuid.New()
+	service := &fakeRunService{rerunRun: domain.ReconciliationRun{
+		ID: newRunID, Status: domain.ReconciliationRunStatusQueued, RunNumber: 2,
+	}}
+	tests := []struct {
+		name       string
+		role       domain.RoleName
+		wantStatus int
+	}{
+		{name: "analyst can rerun", role: domain.RoleAnalyst, wantStatus: http.StatusAccepted},
+		{name: "supervisor can rerun", role: domain.RoleSupervisor, wantStatus: http.StatusAccepted},
+		{name: "admin cannot rerun", role: domain.RoleAdmin, wantStatus: http.StatusForbidden},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			router := NewRouter(RouterConfig{
+				Auth: &fakeAuthService{principal: principalWithRoles(test.role)},
+				Runs: service,
+			})
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, authenticatedRequest(http.MethodPost, "/v1/reconciliation-runs/"+sourceID.String()+"/rerun", ""))
+			if response.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", response.Code, test.wantStatus, response.Body.String())
+			}
+		})
+	}
+	if !service.rerunCalled || service.lastRerun != sourceID {
+		t.Errorf("rerun call source = %s, want %s", service.lastRerun, sourceID)
+	}
+	router := NewRouter(RouterConfig{
+		Auth: &fakeAuthService{principal: principalWithRoles(domain.RoleAnalyst)},
+		Runs: service,
+	})
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, authenticatedRequest(http.MethodPost, "/v1/reconciliation-runs/"+sourceID.String()+"/rerun", ""))
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("rerun status = %d, want 202; body=%s", response.Code, response.Body.String())
+	}
+	var body reconciliationRerunResponse
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.RunID != newRunID || body.RunNumber != 2 || body.PreviousRunID != sourceID || body.Status != "queued" {
+		t.Errorf("body = %+v", body)
 	}
 }
 

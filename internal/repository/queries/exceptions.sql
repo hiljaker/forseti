@@ -19,6 +19,16 @@ WHERE organization_id = $1
 ORDER BY opened_at DESC
 LIMIT 1;
 
+-- name: GetExceptionByReason :one
+SELECT * FROM exception_cases
+WHERE organization_id = $1
+  AND reason_code = $2
+  AND entity_type = $3
+  AND entity_id = $4
+  AND currency = $5
+ORDER BY opened_at DESC
+LIMIT 1;
+
 -- name: CreateExceptionAction :one
 INSERT INTO exception_actions (
     id, organization_id, exception_id, action, actor_type, actor_id,

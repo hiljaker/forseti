@@ -572,6 +572,8 @@ type ReconciliationRun struct {
 	TriggeredBy        pgtype.UUID
 	CreatedAt          pgtype.Timestamptz
 	BankAccountID      pgtype.UUID
+	RunNumber          int
+	InputSnapshotHash  string
 }
 
 type ReserveMovement struct {
@@ -617,6 +619,16 @@ type ReservePolicy struct {
 type Role struct {
 	ID   uuid.UUID
 	Name string
+}
+
+type RunInput struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	RunID          uuid.UUID
+	SourceType     string
+	SourceID       uuid.UUID
+	Checksum       string
+	CreatedAt      pgtype.Timestamptz
 }
 
 type RunRuleVersion struct {

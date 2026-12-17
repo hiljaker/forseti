@@ -133,6 +133,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			protect(protected, http.MethodGet, "/reconciliation-runs", authz.PermissionFinancialRead, handleListRuns(cfg.Runs, logger), logger)
 			protect(protected, http.MethodGet, "/reconciliation-runs/:id", authz.PermissionFinancialRead, handleGetRun(cfg.Runs, logger), logger)
 			protect(protected, http.MethodGet, "/reconciliation-runs/:id/summary", authz.PermissionFinancialRead, handleRunSummary(cfg.Runs, logger), logger)
+			protect(protected, http.MethodPost, "/reconciliation-runs/:id/rerun", authz.PermissionFinancialWrite, handleRerun(cfg.Runs, logger), logger)
 		}
 
 		if cfg.ManualMatch != nil {

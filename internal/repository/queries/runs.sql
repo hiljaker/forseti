@@ -1,9 +1,37 @@
 -- name: CreateReconciliationRun :one
 INSERT INTO reconciliation_runs (
     id, organization_id, provider_account_id, bank_account_id, period_id, layer,
-    range_from, range_to, status, rule_set_hash, expected_total_minor, triggered_by
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+    range_from, range_to, status, rule_set_hash, expected_total_minor, triggered_by,
+    run_number, input_snapshot_hash
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING *;
+
+-- name: NextRunNumber :one
+SELECT (COALESCE(MAX(run_number), 0) + 1)::int AS next_number
+FROM reconciliation_runs
+WHERE organization_id = $1
+  AND provider_account_id = $2
+  AND layer = $3
+  AND (
+      (sqlc.narg('period_id')::uuid IS NULL AND period_id IS NULL)
+      OR period_id = sqlc.narg('period_id')::uuid
+  );
+
+-- name: CreateRunInput :one
+INSERT INTO run_inputs (
+    id, organization_id, run_id, source_type, source_id, checksum
+) VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING *;
+
+-- name: ListRunInputs :many
+SELECT * FROM run_inputs
+WHERE organization_id = $1 AND run_id = $2
+ORDER BY source_type, source_id, id;
+
+-- name: ListRunRuleVersions :many
+SELECT * FROM run_rule_versions
+WHERE organization_id = $1 AND run_id = $2
+ORDER BY rule_id;
 
 -- name: CreateRunRuleVersion :exec
 INSERT INTO run_rule_versions (

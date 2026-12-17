@@ -807,7 +807,7 @@ period.
 | layer               | TEXT         | all/payment/settlement/bank       |
 | rule_version        | INT          | versi rule utama (kompatibilitas) |
 | rule_set_hash       | TEXT         | hash set rule yang dipakai        |
-| input_snapshot_hash | TEXT         |                                   |
+| input_snapshot_hash | TEXT         | SHA-256 snapshot input; migration 000033 |
 | status              | TEXT         | queued/running/completed/failed   |
 | match_rate          | NUMERIC(5,2) |                                   |
 | exception_count     | INT          |                                   |
@@ -822,9 +822,14 @@ period.
 | id              | UUID | PK      |
 | organization_id | UUID | FK      |
 | run_id          | UUID | FK      |
-| source_type     | TEXT |         |
+| source_type     | TEXT | expected_payment/provider_transaction/bank_entry/financial_entry |
 | source_id       | UUID |         |
-| checksum        | TEXT |         |
+| checksum        | TEXT | SHA-256 baris input |
+| created_at      | TIMESTAMPTZ | ditambah migration 000033 |
+
+Catatan implementasi Sprint 11: migration `000033` menambah kolom `run_number`,
+`input_snapshot_hash`, unique index scope run, dan tabel `run_inputs` dengan FK
+run serta unique `(organization_id, run_id, source_type, source_id)`.
 
 ### run_rule_versions
 

@@ -316,6 +316,7 @@ value_date,booking_date,description,reference,amount_minor,direction,balance_min
 | GET    | `/v1/reconciliation-runs`              | all     |
 | GET    | `/v1/reconciliation-runs/{id}`         | all     |
 | GET    | `/v1/reconciliation-runs/{id}/summary` | all     |
+| POST   | `/v1/reconciliation-runs/{id}/rerun`   | analyst |
 
 Contoh create:
 
@@ -334,17 +335,14 @@ Response `202`:
 ```json
 {
   "run_id": "run_01H...",
-  "status": "queued"
+  "status": "queued",
+  "run_number": 1
 }
 ```
 
-Sampai Domain D tersedia, `period_id` opsional dan matching run dibatasi oleh
-`provider_account_id` + rentang tanggal. `period_id`, `run_number`, input
-snapshot, dan rerun diselesaikan di T11.5. Run tanpa rule aktif ditolak
-`422 UNPROCESSABLE`. Untuk `layer=bank`, `bank_account_id` wajib: matching
-mencocokkan `bank_credit` dengan `financial_entries` tipe `payout_debit`, dan
-`GET /v1/reconciliation-runs/{id}/summary` mengembalikan `bank_match_count`.
-Tabel payout penuh tetap Sprint 9; `bank_matches.payout_id` nullable.
+`period_id` opsional; jika diisi, periode harus ada, berstatus `open`/`reopened`, dan rentang `from`/`to` harus berada dalam periode. Setiap run menyimpan `run_number` berurutan per scope `(provider_account_id, layer, period_id)`, `rule_set_hash`, `run_rule_versions`, `input_snapshot_hash`, dan daftar `run_inputs` (expected payment/provider transaction untuk layer payment; bank entry/financial entry payout debit untuk layer bank). Run tanpa rule aktif ditolak `422 UNPROCESSABLE`. Untuk `layer=bank`, `bank_account_id` wajib: matching mencocokkan `bank_credit` dengan `financial_entries` tipe `payout_debit`, dan `GET /v1/reconciliation-runs/{id}/summary` mengembalikan `bank_match_count`.
+
+`POST /v1/reconciliation-runs/{id}/rerun` membuat run baru untuk scope, periode, dan rentang yang sama dengan run sumber, memakai rule aktif terkini dan snapshot input terkini; response `202` berisi `run_id`, `status`, `run_number`, dan `previous_run_id`. Run lama beserta hasil, exception, dan manual resolution tidak diubah; rerun tidak menggandakan allocation/financial entry.
 
 ### 4.8 Manual match
 

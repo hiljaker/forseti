@@ -26,6 +26,7 @@ const (
 type RunStore interface {
 	GetProviderAccount(ctx context.Context, tenant repository.Tenant, accountID uuid.UUID) (domain.ProviderAccount, error)
 	GetBankAccount(ctx context.Context, tenant repository.Tenant, accountID uuid.UUID) (domain.BankAccount, error)
+	GetPeriod(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.Period, error)
 	ListActiveMatchingRules(ctx context.Context, params repository.ListMatchingRulesParams) ([]domain.MatchingRule, error)
 	CreateReconciliationRun(ctx context.Context, params repository.CreateReconciliationRunParams) (domain.ReconciliationRun, error)
 	GetReconciliationRun(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.ReconciliationRun, error)
@@ -97,6 +98,22 @@ func (s *RunService) CreateRun(ctx context.Context, tenant repository.Tenant, au
 			fields = append(fields, FieldError{Field: "to", Message: "range must not exceed 366 days"})
 		}
 	}
+	if input.PeriodID != nil {
+		period, err := s.store.GetPeriod(ctx, tenant, *input.PeriodID)
+		switch {
+		case errors.Is(err, repository.ErrNotFound):
+			fields = append(fields, FieldError{Field: "period_id", Message: "does not exist in this organization"})
+		case err != nil:
+			return domain.ReconciliationRun{}, err
+		default:
+			if period.Status != domain.PeriodStatusOpen && period.Status != domain.PeriodStatusReopened {
+				fields = append(fields, FieldError{Field: "period_id", Message: "must be open or reopened"})
+			}
+			if !from.IsZero() && !to.IsZero() && (!domain.PeriodContainsDate(period, from) || !domain.PeriodContainsDate(period, to)) {
+				fields = append(fields, FieldError{Field: "period_id", Message: "run range must be within the period"})
+			}
+		}
+	}
 	if len(fields) > 0 {
 		return domain.ReconciliationRun{}, &ValidationError{Fields: fields}
 	}
@@ -153,6 +170,27 @@ func (s *RunService) CreateRun(ctx context.Context, tenant repository.Tenant, au
 			ActorID:   audit.ActorID,
 			RequestID: audit.RequestID,
 		},
+	})
+}
+
+// Rerun membuat run baru untuk scope yang sama dengan run sumber. Run lama,
+// hasil, exception, dan manual resolution tidak diubah; run baru mendapat
+// run_number berikutnya, snapshot input terkini, dan rule version aktif terkini.
+func (s *RunService) Rerun(ctx context.Context, tenant repository.Tenant, audit AuditInfo, sourceRunID uuid.UUID) (domain.ReconciliationRun, error) {
+	if sourceRunID == uuid.Nil {
+		return domain.ReconciliationRun{}, &ValidationError{Fields: []FieldError{{Field: "id", Message: "is required"}}}
+	}
+	source, err := s.store.GetReconciliationRun(ctx, tenant, sourceRunID)
+	if err != nil {
+		return domain.ReconciliationRun{}, err
+	}
+	return s.CreateRun(ctx, tenant, audit, CreateRunInput{
+		ProviderAccountID: source.ProviderAccountID,
+		BankAccountID:     source.BankAccountID,
+		PeriodID:          source.PeriodID,
+		Layer:             source.Layer,
+		From:              source.RangeFrom,
+		To:                source.RangeTo,
 	})
 }
 

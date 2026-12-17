@@ -196,6 +196,22 @@ Aturan:
 6. Rerun tidak boleh menggandakan financial entry.
 7. Rerun harus idempotent terhadap input yang sama.
 
+Catatan implementasi Sprint 11: migration `000033` menambah `run_number` dan
+`input_snapshot_hash` pada `reconciliation_runs` serta tabel `run_inputs`
+(`source_type`, `source_id`, `checksum`). `run_number` berurutan per
+`(organization_id, provider_account_id, layer, period_id)` dengan unique index;
+`input_snapshot_hash` adalah SHA-256 kanonik dari seluruh input yang dipakai
+(expected payment/provider transaction untuk payment; bank entry/financial entry
+payout debit untuk bank). `run_rule_versions` dan `rule_set_hash` sudah tersimpan
+per run sehingga perubahan rule version tidak mengubah run lama.
+`POST /v1/reconciliation-runs/{id}/rerun` membuat run baru untuk scope yang sama
+dengan run_number berikutnya, snapshot input terkini, dan rule aktif terkini;
+run lama beserta hasil, exception, dan manual resolution tidak diubah. Run
+dengan `period_id` hanya boleh dibuat saat periode `open`/`reopened` dan rentang
+run harus berada dalam periode. Exception `MISSING_PROVIDER_RECORD` yang sudah
+pernah ada untuk entity yang sama tidak dibuat ulang sehingga manual resolution
+tetap terjaga saat rerun.
+
 ## D.7 Perubahan rule
 
 - Rule punya versi.
