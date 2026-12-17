@@ -5306,6 +5306,7 @@ components:
         last_run:
           type: object
           nullable: true
+          required: [id, layer, status, run_number, rule_set_hash, input_snapshot_hash, range_from, range_to, created_at]
           properties:
             id:
               type: string

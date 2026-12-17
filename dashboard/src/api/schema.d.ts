@@ -2944,18 +2944,18 @@ export interface components {
             filters: components["schemas"]["ReportFilterEcho"];
             last_run?: {
                 /** Format: uuid */
-                id?: string;
-                layer?: string;
-                status?: string;
-                run_number?: number;
-                rule_set_hash?: string;
-                input_snapshot_hash?: string;
+                id: string;
+                layer: string;
+                status: string;
+                run_number: number;
+                rule_set_hash: string;
+                input_snapshot_hash: string;
                 /** Format: date */
-                range_from?: string;
+                range_from: string;
                 /** Format: date */
-                range_to?: string;
+                range_to: string;
                 /** Format: date-time */
-                created_at?: string;
+                created_at: string;
                 /** Format: date-time */
                 finished_at?: string | null;
             } | null;

@@ -1,16 +1,34 @@
+import { HydrationBoundary } from "@tanstack/react-query";
 import type { Metadata } from "next";
 
-import { PagePlaceholder } from "@/components/layout/page-placeholder";
+import { DashboardView } from "@/features/dashboard/dashboard-view";
+import { can } from "@/lib/auth/permissions";
+import { requireSession } from "@/lib/auth/session";
+import { prefetchServerState } from "@/lib/query/server";
 
 export const metadata: Metadata = {
   title: "Dashboard",
 };
 
-export default function DashboardPage() {
+export default async function DashboardPage() {
+  const session = await requireSession();
+  const canDecideApprovals = can(session.roles, "approval.decide");
+  const state = await prefetchServerState(async (queries, queryClient) => {
+    await Promise.all([
+      queryClient.prefetchQuery(queries.reportsSummary({})),
+      queryClient.prefetchQuery(queries.reportsAging({})),
+      queryClient.prefetchQuery(queries.exceptionsList({ limit: 5 })),
+      queryClient.prefetchQuery(queries.runsList({ limit: 5 })),
+      queryClient.prefetchQuery(queries.importsList({})),
+      ...(canDecideApprovals
+        ? [queryClient.prefetchQuery(queries.approvalsList({ status: "pending", limit: 100 }))]
+        : []),
+    ]);
+  });
+
   return (
-    <PagePlaceholder
-      title="Dashboard"
-      description="Ringkasan lima angka, tiga lapis rekonsiliasi, dan daftar yang perlu perhatian akan tampil di sini."
-    />
+    <HydrationBoundary state={state}>
+      <DashboardView canDecideApprovals={canDecideApprovals} />
+    </HydrationBoundary>
   );
 }

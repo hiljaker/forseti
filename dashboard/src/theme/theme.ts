@@ -87,6 +87,17 @@ export const theme = createTheme({
           color: "inherit",
           textUnderlineOffset: "3px",
         },
+        ".link-quiet": {
+          color: "inherit",
+          textDecoration: "none",
+          "&:hover": { textDecoration: "underline", textUnderlineOffset: "3px" },
+        },
+        ".link-accent": {
+          color: ledgerPalette.green,
+          textDecoration: "none",
+          fontWeight: 600,
+          "&:hover": { textDecoration: "underline", textUnderlineOffset: "3px" },
+        },
         ".mono": {
           fontFamily: fontFamilies.mono,
           fontVariantNumeric: "tabular-nums",

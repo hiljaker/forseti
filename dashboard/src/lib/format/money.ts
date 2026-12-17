@@ -40,3 +40,10 @@ export function formatPercent(value: number | null | undefined): string {
     maximumFractionDigits: 2,
   }).format(value)}%`;
 }
+
+export function formatCount(value: number | null | undefined): string {
+  if (value === null || value === undefined || Number.isNaN(value)) {
+    return "-";
+  }
+  return new Intl.NumberFormat("id-ID").format(value);
+}
