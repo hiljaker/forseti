@@ -42,12 +42,14 @@ const (
 	defaultLateDataMaterialBps     = 100
 	defaultLateDataMaterialRecords = 10
 	defaultWorkerMetricsAddr       = ":9091"
+	defaultAPIRateLimitPerMinute   = 600
 	webhookSecretPrefix            = "WEBHOOK_SECRET_"
 )
 
 type Config struct {
 	AppEnv                            AppEnv
 	HTTPPort                          int
+	RunWorker                         bool
 	LogLevel                          LogLevel
 	ShutdownTimeout                   time.Duration
 	SessionTTL                        time.Duration
@@ -57,6 +59,9 @@ type Config struct {
 	ImportMaxBytes                    int64
 	WebhookMaxBytes                   int64
 	WebhookSecrets                    map[string]string
+	AllowedOrigins                    []string
+	TrustedProxies                    []string
+	APIRateLimitPerMinute             int
 	ManualMatchApprovalThresholdMinor int64
 	ExceptionCriticalAmountMinor      int64
 	ExceptionHighAmountMinor          int64
@@ -88,6 +93,7 @@ func Load() (Config, error) {
 		ImportMaxBytes:                    defaultImportMaxBytes,
 		WebhookMaxBytes:                   defaultWebhookMaxBytes,
 		WebhookSecrets:                    make(map[string]string),
+		APIRateLimitPerMinute:             defaultAPIRateLimitPerMinute,
 		ManualMatchApprovalThresholdMinor: defaultManualMatchThreshold,
 		ExceptionCriticalAmountMinor:      defaultExceptionCriticalAmount,
 		ExceptionHighAmountMinor:          defaultExceptionHighAmount,
@@ -103,6 +109,14 @@ func Load() (Config, error) {
 	}
 	if value := strings.TrimSpace(os.Getenv("LOG_LEVEL")); value != "" {
 		cfg.LogLevel = LogLevel(strings.ToLower(value))
+	}
+
+	if value := strings.TrimSpace(os.Getenv("RUN_WORKER")); value != "" {
+		parsed, err := strconv.ParseBool(value)
+		if err != nil {
+			return Config{}, fmt.Errorf("RUN_WORKER must be a boolean: %q", value)
+		}
+		cfg.RunWorker = parsed
 	}
 
 	portValue := strings.TrimSpace(os.Getenv("PORT"))
@@ -236,6 +250,28 @@ func Load() (Config, error) {
 		cfg.WebhookSecrets[providerCode] = secret
 	}
 
+	if raw := strings.TrimSpace(os.Getenv("ALLOWED_ORIGINS")); raw != "" {
+		origins, err := parseAllowedOrigins(raw)
+		if err != nil {
+			return Config{}, err
+		}
+		cfg.AllowedOrigins = origins
+	}
+	if raw := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES")); raw != "" {
+		proxies, err := parseTrustedProxies(raw)
+		if err != nil {
+			return Config{}, err
+		}
+		cfg.TrustedProxies = proxies
+	}
+	if value := strings.TrimSpace(os.Getenv("API_RATE_LIMIT_PER_MINUTE")); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil {
+			return Config{}, fmt.Errorf("API_RATE_LIMIT_PER_MINUTE must be an integer: %q", value)
+		}
+		cfg.APIRateLimitPerMinute = parsed
+	}
+
 	cfg.RabbitMQURL = strings.TrimSpace(os.Getenv("RABBITMQ_URL"))
 	cfg.S3Endpoint = strings.TrimSpace(os.Getenv("S3_ENDPOINT"))
 	cfg.S3Bucket = strings.TrimSpace(os.Getenv("S3_BUCKET"))
@@ -296,6 +332,22 @@ func (c Config) Validate() error {
 	if c.WebhookMaxBytes < 1 {
 		return fmt.Errorf("WEBHOOK_MAX_BYTES must be greater than zero: %d", c.WebhookMaxBytes)
 	}
+	if c.APIRateLimitPerMinute < 0 {
+		return fmt.Errorf("API_RATE_LIMIT_PER_MINUTE must not be negative: %d", c.APIRateLimitPerMinute)
+	}
+	if c.AppEnv == AppEnvProduction && len(c.AllowedOrigins) == 0 {
+		return fmt.Errorf("ALLOWED_ORIGINS is required when APP_ENV=production")
+	}
+	for _, origin := range c.AllowedOrigins {
+		if _, ok := normalizeAllowedOrigin(origin); !ok {
+			return fmt.Errorf("ALLOWED_ORIGINS contains invalid origin: %q", origin)
+		}
+	}
+	for _, proxy := range c.TrustedProxies {
+		if !validTrustedProxy(proxy) {
+			return fmt.Errorf("TRUSTED_PROXIES contains invalid IP/CIDR: %q", proxy)
+		}
+	}
 	if c.ManualMatchApprovalThresholdMinor < 0 {
 		return fmt.Errorf("MANUAL_MATCH_APPROVAL_THRESHOLD_MINOR must not be negative: %d", c.ManualMatchApprovalThresholdMinor)
 	}
@@ -350,6 +402,68 @@ func (c Config) Validate() error {
 
 func (c Config) S3Configured() bool {
 	return c.S3Endpoint != "" && c.S3Bucket != "" && c.S3AccessKey != "" && c.S3SecretKey != ""
+}
+
+func parseAllowedOrigins(raw string) ([]string, error) {
+	seen := make(map[string]struct{})
+	origins := make([]string, 0)
+	for _, part := range strings.Split(raw, ",") {
+		value := strings.TrimSpace(part)
+		if value == "" {
+			continue
+		}
+		normalized, ok := normalizeAllowedOrigin(value)
+		if !ok {
+			return nil, fmt.Errorf("ALLOWED_ORIGINS contains invalid origin: %q", value)
+		}
+		if _, exists := seen[normalized]; exists {
+			continue
+		}
+		seen[normalized] = struct{}{}
+		origins = append(origins, normalized)
+	}
+	return origins, nil
+}
+
+func normalizeAllowedOrigin(raw string) (string, bool) {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", false
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return "", false
+	}
+	if parsed.Path != "" && parsed.Path != "/" {
+		return "", false
+	}
+	return strings.ToLower(parsed.Scheme + "://" + parsed.Host), true
+}
+
+func parseTrustedProxies(raw string) ([]string, error) {
+	proxies := make([]string, 0)
+	for _, part := range strings.Split(raw, ",") {
+		value := strings.TrimSpace(part)
+		if value == "" {
+			continue
+		}
+		if !validTrustedProxy(value) {
+			return nil, fmt.Errorf("TRUSTED_PROXIES contains invalid IP/CIDR: %q", value)
+		}
+		proxies = append(proxies, value)
+	}
+	return proxies, nil
+}
+
+func validTrustedProxy(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return false
+	}
+	if strings.Contains(value, "/") {
+		_, _, err := net.ParseCIDR(value)
+		return err == nil
+	}
+	return net.ParseIP(value) != nil
 }
 
 func (l LogLevel) SlogLevel() slog.Level {

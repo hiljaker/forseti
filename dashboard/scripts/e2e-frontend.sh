@@ -102,6 +102,9 @@ export S3_SECRET_KEY="${S3_SECRET_KEY:-forseti-secret}"
 export WEBHOOK_SECRET_ALPHA="${WEBHOOK_SECRET_ALPHA:-dev-alpha-webhook-secret-change-me}"
 export WEBHOOK_SECRET_BETA="${WEBHOOK_SECRET_BETA:-dev-beta-webhook-secret-change-me}"
 export WEBHOOK_MAX_BYTES="${WEBHOOK_MAX_BYTES:-1048576}"
+# Aktifkan Origin/CSRF check dengan origin dashboard lokal; proxy harus
+# meneruskan Origin dari browser agar mutasi same-origin tetap lolos.
+export ALLOWED_ORIGINS="http://localhost:${WEB_PORT}"
 export SEED_PASSWORD
 
 "$BIN_DIR/migrate" up >/dev/null
@@ -141,6 +144,15 @@ for _ in $(seq 1 60); do
 	sleep 1
 done
 curl -fsS -o /dev/null "http://localhost:${WEB_PORT}/login"
+
+echo "checking dashboard security headers"
+login_headers="$(curl -fsSI "http://localhost:${WEB_PORT}/login")"
+for header in "x-content-type-options: nosniff" "x-frame-options: deny" "referrer-policy: no-referrer" "strict-transport-security: max-age=31536000" "x-robots-tag: noindex"; do
+	if ! grep -qi "$header" <<<"$login_headers"; then
+		echo "missing security header: $header" >&2
+		exit 1
+	fi
+done
 
 echo "running Playwright"
 (

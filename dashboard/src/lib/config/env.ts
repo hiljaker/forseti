@@ -1,3 +1,5 @@
+import "server-only";
+
 export function getApiInternalUrl(): string {
   const configured = process.env.API_INTERNAL_URL?.trim();
   if (configured) {

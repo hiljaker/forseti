@@ -245,6 +245,40 @@ func TestSecureSessionCookie(t *testing.T) {
 	}
 }
 
+func TestSessionCookieHardening(t *testing.T) {
+	service := &fakeAuthService{
+		loginResult: auth.LoginResult{
+			Token:     "session-token",
+			ExpiresAt: time.Now().Add(time.Hour),
+		},
+	}
+	router := NewRouter(RouterConfig{Auth: service, SessionCookieSecure: true})
+
+	request := httptest.NewRequest(http.MethodPost, "/v1/auth/login", strings.NewReader(
+		`{"organization_slug":"nus","email":"analyst@example.test","password":"demo-password"}`,
+	))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+
+	cookie := findCookie(t, response, sessionCookieName)
+	if cookie.Domain != "" {
+		t.Errorf("cookie Domain = %q, want host-only (empty)", cookie.Domain)
+	}
+	if cookie.Path != "/" {
+		t.Errorf("cookie Path = %q, want /", cookie.Path)
+	}
+	if !cookie.HttpOnly {
+		t.Error("cookie HttpOnly = false, want true")
+	}
+	if !cookie.Secure {
+		t.Error("cookie Secure = false, want true")
+	}
+	if cookie.SameSite != http.SameSiteLaxMode {
+		t.Errorf("cookie SameSite = %v, want Lax", cookie.SameSite)
+	}
+}
+
 func findCookie(t *testing.T, response *httptest.ResponseRecorder, name string) *http.Cookie {
 	t.Helper()
 

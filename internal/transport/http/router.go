@@ -4,9 +4,11 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
+	"golang.org/x/time/rate"
 
 	"github.com/hiljaker/forseti/internal/authz"
 	"github.com/hiljaker/forseti/internal/platform/health"
@@ -14,32 +16,36 @@ import (
 )
 
 type RouterConfig struct {
-	Logger              *slog.Logger
-	Metrics             *observability.Metrics
-	Checkers            []health.Checker
-	Auth                AuthService
-	APIKeys             APIKeyService
-	Audit               AuditService
-	Configuration       ConfigurationService
-	Imports             ImportService
-	ImportMaxBytes      int64
-	Webhook             WebhookService
-	ProviderSync        ProviderSyncService
-	ExpectedPayments    ExpectedPaymentService
-	Accounts            AccountService
-	Organizations       OrganizationService
-	Runs                RunService
-	ManualMatch         ManualMatchService
-	Approvals           ApprovalService
-	Candidates          CandidateService
-	Exception           ExceptionService
-	Period              PeriodService
-	Report              ReportService
-	Reserve             ReserveService
-	Payout              PayoutService
-	Bank                BankService
-	SessionCookieSecure bool
-	loginRateLimiter    *rateLimiter
+	Logger                *slog.Logger
+	Metrics               *observability.Metrics
+	Checkers              []health.Checker
+	Auth                  AuthService
+	APIKeys               APIKeyService
+	Audit                 AuditService
+	Configuration         ConfigurationService
+	Imports               ImportService
+	ImportMaxBytes        int64
+	Webhook               WebhookService
+	ProviderSync          ProviderSyncService
+	ExpectedPayments      ExpectedPaymentService
+	Accounts              AccountService
+	Organizations         OrganizationService
+	Runs                  RunService
+	ManualMatch           ManualMatchService
+	Approvals             ApprovalService
+	Candidates            CandidateService
+	Exception             ExceptionService
+	Period                PeriodService
+	Report                ReportService
+	Reserve               ReserveService
+	Payout                PayoutService
+	Bank                  BankService
+	SessionCookieSecure   bool
+	AllowedOrigins        []string
+	TrustedProxies        []string
+	APIRateLimitPerMinute int
+	loginRateLimiter      *rateLimiter
+	apiRateLimiter        *rateLimiter
 }
 
 // NewRouter menyiapkan router HTTP. Handler bisnis akan ditambahkan bertahap
@@ -61,15 +67,32 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 	if loginRateLimiter == nil {
 		loginRateLimiter = newRateLimiter(0, 0)
 	}
+	apiRateLimiter := cfg.apiRateLimiter
+	if apiRateLimiter == nil && cfg.APIRateLimitPerMinute > 0 {
+		interval := time.Minute / time.Duration(cfg.APIRateLimitPerMinute)
+		if interval < time.Nanosecond {
+			interval = time.Nanosecond
+		}
+		burst := cfg.APIRateLimitPerMinute
+		if burst > 60 {
+			burst = 60
+		}
+		apiRateLimiter = newRateLimiter(rate.Every(interval), burst)
+	}
 
 	router := gin.New()
 	router.HandleMethodNotAllowed = true
+	if err := router.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+		logger.Error("invalid trusted proxies; forwarded headers disabled", "error", err)
+		_ = router.SetTrustedProxies([]string{})
+	}
 	router.Use(
 		requestIDMiddleware(),
 		otelgin.Middleware(observability.ServiceAPI),
 		accessLogMiddleware(logger, metrics),
 		recoveryMiddleware(logger),
 		securityHeadersMiddleware(),
+		originProtectionMiddleware(newOriginPolicy(cfg.AllowedOrigins), logger),
 		requestGuardsMiddleware(),
 	)
 
@@ -92,6 +115,9 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 
 		protected := v1.Group("")
 		protected.Use(requireAuth(cfg.Auth, cfg.APIKeys, logger))
+		if apiRateLimiter != nil {
+			protected.Use(rateLimitMiddleware(apiRateLimiter, logger))
+		}
 		protect(protected, http.MethodGet, "/me", authz.PermissionProfileRead, handleMe, logger)
 		if cfg.ProviderSync != nil {
 			protect(protected, http.MethodPost, "/provider-sync", authz.PermissionFinancialWrite, handleProviderSync(cfg.ProviderSync, logger), logger)

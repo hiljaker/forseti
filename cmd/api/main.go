@@ -136,32 +136,38 @@ func run() error {
 
 	addr := cfg.HTTPAddr()
 	server := app.NewAPI(addr, app.APIDependencies{
-		Logger:              logger,
-		Metrics:             observability.NewMetrics(),
-		Checkers:            checkers,
-		Auth:                authService,
-		APIKeys:             authService,
-		Audit:               audit.NewService(repo),
-		Configuration:       configuration.NewService(repo),
-		Imports:             ingestionService,
-		ImportMaxBytes:      cfg.ImportMaxBytes,
-		Webhook:             webhookService,
-		ProviderSync:        providerSyncService,
-		ExpectedPayments:    ingestionService,
-		Accounts:            accounts.NewService(repo),
-		Organizations:       organization.NewService(repo),
-		Runs:                runService,
-		ManualMatch:         manualMatchService,
-		Approvals:           approvalService,
-		Candidates:          candidateService,
-		Exception:           exceptionService,
-		Period:              periodService,
-		Report:              reportingService,
-		Reserve:             reserveService,
-		Payout:              payoutService,
-		Bank:                bankService,
-		SessionCookieSecure: cfg.AppEnv == config.AppEnvProduction,
+		Logger:                logger,
+		Metrics:               observability.NewMetrics(),
+		Checkers:              checkers,
+		Auth:                  authService,
+		APIKeys:               authService,
+		Audit:                 audit.NewService(repo),
+		Configuration:         configuration.NewService(repo),
+		Imports:               ingestionService,
+		ImportMaxBytes:        cfg.ImportMaxBytes,
+		Webhook:               webhookService,
+		ProviderSync:          providerSyncService,
+		ExpectedPayments:      ingestionService,
+		Accounts:              accounts.NewService(repo),
+		Organizations:         organization.NewService(repo),
+		Runs:                  runService,
+		ManualMatch:           manualMatchService,
+		Approvals:             approvalService,
+		Candidates:            candidateService,
+		Exception:             exceptionService,
+		Period:                periodService,
+		Report:                reportingService,
+		Reserve:               reserveService,
+		Payout:                payoutService,
+		Bank:                  bankService,
+		SessionCookieSecure:   cfg.AppEnv == config.AppEnvProduction,
+		AllowedOrigins:        cfg.AllowedOrigins,
+		TrustedProxies:        cfg.TrustedProxies,
+		APIRateLimitPerMinute: cfg.APIRateLimitPerMinute,
 	})
+
+	workerCtx, cancelWorker := context.WithCancel(ctx)
+	defer cancelWorker()
 
 	serverErr := make(chan error, 1)
 	go func() {
@@ -169,14 +175,34 @@ func run() error {
 		serverErr <- server.ListenAndServe()
 	}()
 
+	var workerErr <-chan error
+	if cfg.RunWorker {
+		embeddedErrors := make(chan error, 1)
+		workerErr = embeddedErrors
+		go func() {
+			logger.Info("embedded worker starting")
+			runErr := app.RunWorkerRuntime(workerCtx, cfg, pool, objectStore, logger)
+			switch {
+			case runErr != nil:
+				embeddedErrors <- fmt.Errorf("worker: %w", runErr)
+			case workerCtx.Err() == nil:
+				embeddedErrors <- errors.New("worker: stopped unexpectedly")
+			}
+		}()
+	}
+
+	var runErr error
 	select {
 	case <-ctx.Done():
 		logger.Info("api shutting down")
 	case err := <-serverErr:
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("api server: %w", err)
+			runErr = fmt.Errorf("api server: %w", err)
 		}
+	case err := <-workerErr:
+		runErr = err
 	}
+	cancelWorker()
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
@@ -185,7 +211,7 @@ func run() error {
 		logger.Error("api shutdown failed", "error", err)
 	}
 
-	return nil
+	return runErr
 }
 
 func shutdownTraces(logger *slog.Logger, shutdown func(context.Context) error) {
