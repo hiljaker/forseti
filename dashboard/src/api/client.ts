@@ -23,6 +23,11 @@ export type BankStatusReport = Schemas["BankStatusReport"];
 export type ReconciliationRun = Schemas["ReconciliationRun"];
 export type ImportBatch = Schemas["ImportBatch"];
 export type Approval = Schemas["Approval"];
+export type ExceptionAssignRequest = Schemas["ExceptionAssignRequest"];
+export type ExceptionActionRequest = Schemas["ExceptionActionRequest"];
+export type ExceptionActionResult = Schemas["ExceptionActionResult"];
+export type ExceptionReopenRequest = Schemas["ExceptionReopenRequest"];
+export type ApprovalDecisionResult = Schemas["ApprovalDecisionResult"];
 
 function listConfig(
   params: Record<string, string | number | boolean | null | undefined>,
@@ -73,6 +78,30 @@ export function createApiClient(http: AxiosInstance) {
           `/v1/exceptions/${encodeURIComponent(id)}`,
           signal ? { signal } : undefined,
         ),
+      assign: (id: string, payload: ExceptionAssignRequest) =>
+        postJson<ExceptionSummary>(
+          http,
+          `/v1/exceptions/${encodeURIComponent(id)}/assign`,
+          payload,
+        ),
+      submitAction: (id: string, payload: ExceptionActionRequest) =>
+        postJson<ExceptionActionResult>(
+          http,
+          `/v1/exceptions/${encodeURIComponent(id)}/actions`,
+          payload,
+        ),
+      requestApproval: (id: string, payload: ExceptionActionRequest) =>
+        postJson<ExceptionActionResult>(
+          http,
+          `/v1/exceptions/${encodeURIComponent(id)}/request-approval`,
+          payload,
+        ),
+      reopen: (id: string, payload: ExceptionReopenRequest) =>
+        postJson<ExceptionActionResult>(
+          http,
+          `/v1/exceptions/${encodeURIComponent(id)}/reopen`,
+          payload,
+        ),
     },
     runs: {
       list: (filters: RunListFilters = {}, signal?: AbortSignal) =>
@@ -89,6 +118,12 @@ export function createApiClient(http: AxiosInstance) {
     approvals: {
       list: (filters: ApprovalListFilters = {}, signal?: AbortSignal) =>
         getJson<Schemas["ApprovalList"]>(http, "/v1/approvals", listConfig(filters, signal)),
+      decide: (id: string, approve: boolean, note?: string) =>
+        postJson<ApprovalDecisionResult>(
+          http,
+          `/v1/approvals/${encodeURIComponent(id)}/${approve ? "approve" : "reject"}`,
+          note ? { note } : {},
+        ),
     },
   };
 }
