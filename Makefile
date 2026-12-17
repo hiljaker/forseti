@@ -62,7 +62,8 @@ gosec:
 	gosec -quiet -exclude-dir=internal/repository/sqlcgen ./...
 
 openapi-lint:
-	npx --yes @redocly/cli@$(REDOCLY_VERSION) lint docs/openapi.yaml
+	npx --yes @redocly/cli@$(REDOCLY_VERSION) lint api/openapi.yaml
+	node scripts/check-openapi-coverage.mjs
 
 lint: fmt-check vet golangci-lint test
 

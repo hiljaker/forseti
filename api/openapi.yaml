@@ -3,8 +3,11 @@ info:
   title: FORSETI API
   version: 1.0.0
   description: |
-    Kontrak API v1 untuk endpoint yang sudah diimplementasikan.
-    Sumber perilaku utama tetap docs/13-api.md; file ini adalah kontrak mesin.
+    Kontrak API v1 untuk endpoint yang sudah diimplementasikan dan dibekukan
+    untuk dashboard (FST-87). Sumber perilaku utama tetap docs/13-api.md; file
+    ini adalah kontrak mesin. Tipe TypeScript dashboard digenerate dari file ini
+    dengan `npm run api:generate`; jangan menulis ulang tipe API secara manual.
+    Contoh request/response disertakan pada schema utama.
   license:
     name: Proprietary
     url: https://github.com/hiljaker/forseti
@@ -2565,6 +2568,14 @@ components:
       properties:
         error:
           $ref: "#/components/schemas/ErrorBody"
+      example:
+        error:
+          code: VALIDATION_ERROR
+          message: amount_minor must be greater than 0
+          field_errors:
+            - field: amount_minor
+              message: must be greater than 0
+          request_id: req_01JZX8Q4T9
     ErrorBody:
       type: object
       required: [code, message, request_id]
@@ -2600,6 +2611,10 @@ components:
         password:
           type: string
           format: password
+      example:
+        organization_slug: nus
+        email: "analyst@example.test"
+        password: "forseti-demo"
 
     AuthUser:
       type: object
@@ -2638,6 +2653,18 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RoleName"
+      example:
+        auth_type: session
+        user:
+          id: "11111111-1111-4111-8111-000000000001"
+          email: "analyst@example.test"
+          name: Nusantara Analyst
+        organization:
+          id: "11111111-1111-4111-8111-000000000002"
+          slug: nus
+          name: Nusantara Demo
+        roles:
+          - analyst
     ApiKeyAuthResponse:
       type: object
       required: [auth_type, api_key, organization, roles]
@@ -2727,6 +2754,13 @@ components:
         status:
           type: string
           enum: [active, inactive]
+      example:
+        id: "11111111-1111-4111-8111-000000000003"
+        provider_code: alpha
+        name: Alpha VA
+        external_account_ref: "ALPHA-001"
+        config: {}
+        status: active
     ProviderAccountCreate:
       type: object
       required: [provider_code, name, external_account_ref]
@@ -2781,6 +2815,12 @@ components:
         status:
           type: string
           enum: [active, inactive]
+      example:
+        id: "11111111-1111-4111-8111-000000000004"
+        bank_name: Bank Demo
+        account_number_masked: "****1234"
+        currency: IDR
+        status: active
     BankAccountCreate:
       type: object
       required: [bank_name, account_number_masked, currency]
@@ -2859,6 +2899,21 @@ components:
         created_at:
           type: string
           format: date-time
+      example:
+        id: "11111111-1111-4111-8111-000000000005"
+        provider_account_id: "11111111-1111-4111-8111-000000000003"
+        version: 1
+        percentage: 0.025
+        fixed_fee_minor: 0
+        vat_rate: 0.11
+        withholding_rate: 0
+        withholding_basis: gross
+        fee_timing: at_settlement
+        fee_tolerance_minor: 100
+        effective_from: "2026-12-01"
+        effective_to: null
+        status: active
+        created_at: "2026-12-18T02:15:00Z"
     FeeScheduleCreate:
       type: object
       required: [percentage, effective_from]
@@ -2950,6 +3005,20 @@ components:
         created_at:
           type: string
           format: date-time
+      example:
+        id: "11111111-1111-4111-8111-000000000006"
+        provider_account_id: "11111111-1111-4111-8111-000000000003"
+        version: 1
+        basis: gross
+        rate: 0.05
+        release_delay_days: 90
+        release_frequency: monthly
+        minimum_balance_minor: 0
+        allowed_negative_minor: 0
+        early_release_on_refund: false
+        effective_from: "2026-12-01"
+        status: active
+        created_at: "2026-12-18T02:15:00Z"
     ReservePolicyCreate:
       type: object
       required: [rate, effective_from]
@@ -3509,6 +3578,16 @@ components:
         created_at:
           type: string
           format: date-time
+      example:
+        id: "11111111-1111-4111-8111-000000000007"
+        provider_account_id: "11111111-1111-4111-8111-000000000003"
+        payment_method: va
+        version: 1
+        window_days: 2
+        effective_from: "2026-12-01"
+        effective_to: null
+        status: active
+        created_at: "2026-12-18T02:15:00Z"
     ExpectedWindowCreate:
       type: object
       required: [provider_account_id, payment_method, window_days, effective_from]
@@ -3593,6 +3672,20 @@ components:
         created_at:
           type: string
           format: date-time
+      example:
+        id: "11111111-1111-4111-8111-000000000008"
+        layer: payment
+        name: Reference match
+        priority: 1
+        version: 1
+        conditions:
+          - field: merchant_order_ref
+            operator: eq
+            value: "ORD-1001"
+        match_type: exact
+        tolerance_minor: 0
+        status: active
+        created_at: "2026-12-18T02:15:00Z"
     MatchingRuleCreate:
       type: object
       required: [layer, name, priority, match_type]
@@ -3715,6 +3808,20 @@ components:
         created_at:
           type: string
           format: date-time
+      example:
+        id: "11111111-1111-4111-8111-000000000009"
+        actor_type: user
+        actor_id: "11111111-1111-4111-8111-000000000001"
+        action: exception.resolve
+        entity_type: exception_case
+        entity_id: "11111111-1111-4111-8111-000000000010"
+        before:
+          status: assigned
+        after:
+          status: resolved
+        reason: Bukti bank cocok
+        request_id: req_01JZX8Q4T9
+        created_at: "2026-12-18T02:15:00Z"
     AuditEventList:
       type: object
       required: [data, next_cursor]
@@ -3812,6 +3919,11 @@ components:
           type: boolean
         checksum:
           type: string
+      example:
+        import_id: "11111111-1111-4111-8111-000000000011"
+        status: received
+        duplicate: false
+        checksum: "9f86d081884c7d659a2feaa0c55ad015"
     ImportBatch:
       type: object
       required: [id, source_type, filename, checksum, status, total_rows, valid_rows, invalid_rows, raw_source_id, received_at]
@@ -3855,6 +3967,21 @@ components:
           type: string
           format: date-time
           nullable: true
+      example:
+        id: "11111111-1111-4111-8111-000000000011"
+        source_type: provider_report
+        provider_account_id: "11111111-1111-4111-8111-000000000003"
+        bank_account_id: null
+        filename: "alpha-2026-12-17.csv"
+        checksum: "9f86d081884c7d659a2feaa0c55ad015"
+        status: completed_with_errors
+        total_rows: 100
+        valid_rows: 97
+        invalid_rows: 3
+        supersedes_import_id: null
+        raw_source_id: "11111111-1111-4111-8111-000000000012"
+        received_at: "2026-12-18T02:15:00Z"
+        completed_at: "2026-12-18T02:15:00Z"
     ImportList:
       type: object
       required: [data, next_cursor]
@@ -3925,6 +4052,12 @@ components:
         to:
           type: string
           format: date
+      example:
+        provider_account_id: "11111111-1111-4111-8111-000000000003"
+        period_id: "11111111-1111-4111-8111-000000000013"
+        layer: payment
+        from: "2026-12-01"
+        to: "2026-12-07"
     ReconciliationRunAccepted:
       type: object
       required: [run_id, status]
@@ -4010,6 +4143,24 @@ components:
         created_at:
           type: string
           format: date-time
+      example:
+        id: "11111111-1111-4111-8111-000000000014"
+        provider_account_id: "11111111-1111-4111-8111-000000000003"
+        bank_account_id: null
+        period_id: "11111111-1111-4111-8111-000000000013"
+        run_number: 1
+        layer: payment
+        range_from: "2026-12-01"
+        range_to: "2026-12-07"
+        status: completed
+        rule_set_hash: "7f83b1657ff1fc53"
+        input_snapshot_hash: a3c6f1e2b4d5
+        expected_total_minor: 1500000
+        exception_count: 2
+        error_message: null
+        started_at: "2026-12-18T02:15:00Z"
+        finished_at: "2026-12-18T02:15:00Z"
+        created_at: "2026-12-18T02:15:00Z"
     ReconciliationRunList:
       type: object
       required: [data, next_cursor]
@@ -4126,6 +4277,20 @@ components:
           type: string
           format: date-time
           nullable: true
+      example:
+        id: "11111111-1111-4111-8111-000000000015"
+        entity_type: exception
+        entity_id: "11111111-1111-4111-8111-000000000010"
+        status: pending
+        requested_by_type: user
+        requested_by: "11111111-1111-4111-8111-000000000001"
+        approved_by: null
+        payload:
+          resolution_type: accept_variance
+          reason_code: BANK_FEE
+          note: Selisih biaya transfer
+        note: ""
+        decided_at: null
     ApprovalDecisionResult:
       type: object
       required: [approval]
@@ -4255,6 +4420,12 @@ components:
         evidence:
           type: object
           additionalProperties: true
+      example:
+        resolution_type: accept_variance
+        reason_code: BANK_FEE
+        note: Selisih Rp5.000 adalah biaya transfer bank
+        evidence:
+          bank_entry_id: "11111111-1111-4111-8111-000000000016"
     ExceptionActionResult:
       allOf:
         - $ref: "#/components/schemas/ExceptionSummary"
@@ -4340,6 +4511,30 @@ components:
           type: boolean
         is_escalated:
           type: boolean
+      example:
+        id: "11111111-1111-4111-8111-000000000010"
+        layer: bank
+        type: unallocated_payout
+        reason_code: UNALLOCATED_PAYOUT
+        severity: high
+        status: in_review
+        entity_type: payout
+        entity_id: "11111111-1111-4111-8111-000000000017"
+        amount_minor: 1500000
+        currency: IDR
+        assignee_id: "11111111-1111-4111-8111-000000000001"
+        run_id: "11111111-1111-4111-8111-000000000014"
+        opened_at: "2026-12-18T02:15:00Z"
+        due_at: "2026-12-21T02:15:00Z"
+        resolved_at: null
+        closed_at: null
+        resolution_type: null
+        resolution_note: null
+        resolution_reason_code: null
+        aging_days: 1
+        aging_bucket: "1-3d"
+        is_overdue: false
+        is_escalated: false
     ExceptionList:
       type: object
       required: [data, next_cursor]
@@ -4401,6 +4596,37 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/AuditEvent"
+      example:
+        id: "11111111-1111-4111-8111-000000000010"
+        layer: bank
+        type: unallocated_payout
+        reason_code: UNALLOCATED_PAYOUT
+        severity: high
+        status: in_review
+        entity_type: payout
+        entity_id: "11111111-1111-4111-8111-000000000017"
+        amount_minor: 1500000
+        currency: IDR
+        assignee_id: "11111111-1111-4111-8111-000000000001"
+        run_id: "11111111-1111-4111-8111-000000000014"
+        opened_at: "2026-12-18T02:15:00Z"
+        aging_days: 1
+        aging_bucket: "1-3d"
+        is_overdue: false
+        is_escalated: false
+        evidence:
+          payout_id: "11111111-1111-4111-8111-000000000017"
+          candidate_count: 40
+        merchant:
+          payment_attempts: []
+        provider:
+          provider_transactions: []
+        bank:
+          bank_statement_entries: []
+          bank_entries: []
+        actions: []
+        audit: []
+
     ExceptionMerchantRecord:
       type: object
       required: [payment_attempts]
@@ -4770,6 +4996,18 @@ components:
         created_at:
           type: string
           format: date-time
+      example:
+        id: "11111111-1111-4111-8111-000000000013"
+        start_date: "2026-12-01"
+        end_date: "2026-12-31"
+        timezone: GMT+7
+        status: open
+        closed_at: null
+        closed_by: null
+        reopened_at: null
+        reopened_by: null
+        version: 1
+        created_at: "2026-12-18T02:15:00Z"
     PeriodCreateRequest:
       type: object
       required: [start_date, end_date]
@@ -4827,6 +5065,8 @@ components:
         note:
           type: string
           maxLength: 1000
+      example:
+        note: Semua exception critical/high sudah resolved
     PeriodCloseSummary:
       type: object
       required: [open_critical, open_high, open_medium, open_low, open_total, resolved_total, run_count]
@@ -4859,6 +5099,26 @@ components:
               $ref: "#/components/schemas/PeriodCloseSummary"
             note:
               type: string
+      example:
+        id: "11111111-1111-4111-8111-000000000013"
+        start_date: "2026-12-01"
+        end_date: "2026-12-31"
+        timezone: GMT+7
+        status: closed
+        closed_at: "2026-12-18T02:15:00Z"
+        closed_by: "11111111-1111-4111-8111-000000000018"
+        version: 2
+        created_at: "2026-12-18T02:15:00Z"
+        summary:
+          open_critical: 0
+          open_high: 0
+          open_medium: 0
+          open_low: 0
+          open_total: 0
+          resolved_total: 12
+          run_count: 3
+          last_run_id: "11111111-1111-4111-8111-000000000014"
+        note: Semua exception critical/high sudah resolved
     PeriodLateDataRequest:
       type: object
       required: [original_financial_entry_id, amount_minor, direction, reason]
@@ -5046,6 +5306,7 @@ components:
         last_run:
           type: object
           nullable: true
+          required: [id, layer, status, run_number, rule_set_hash, input_snapshot_hash, range_from, range_to, created_at]
           properties:
             id:
               type: string
@@ -5097,6 +5358,64 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ReportLayerSummary"
+      example:
+        filters:
+          layer: payment
+        last_run:
+          id: "11111111-1111-4111-8111-000000000014"
+          layer: payment
+          status: completed
+          run_number: 1
+          rule_set_hash: "7f83b1657ff1fc53"
+          input_snapshot_hash: a3c6f1e2b4d5
+          range_from: "2026-12-01"
+          range_to: "2026-12-07"
+          created_at: "2026-12-18T02:15:00Z"
+          finished_at: "2026-12-18T02:15:00Z"
+        expected_minor: 1500000
+        matched_minor: 1000000
+        pending_minor: 500000
+        exception_count: 2
+        exception_minor: 505000
+        bank_awaiting_minor: 1000000
+        match_rate: 66.67
+        layers:
+          - layer: payment
+            expected_minor: 1500000
+            matched_minor: 1000000
+            pending_minor: 500000
+            gross_minor: 0
+            fee_minor: 0
+            tax_minor: 0
+            net_minor: 0
+            batch_count: 0
+            bank_credit_minor: 0
+            bank_awaiting_minor: 0
+            open_exception_count: 1
+          - layer: settlement
+            expected_minor: 0
+            matched_minor: 0
+            pending_minor: 0
+            gross_minor: 2000000
+            fee_minor: 55000
+            tax_minor: 0
+            net_minor: 1945000
+            batch_count: 1
+            bank_credit_minor: 0
+            bank_awaiting_minor: 0
+            open_exception_count: 1
+          - layer: bank
+            expected_minor: 0
+            matched_minor: 0
+            pending_minor: 0
+            gross_minor: 0
+            fee_minor: 0
+            tax_minor: 0
+            net_minor: 0
+            batch_count: 0
+            bank_credit_minor: 1000000
+            bank_awaiting_minor: 1000000
+            open_exception_count: 0
     ExceptionAgingReport:
       type: object
       required: [as_of, filters, total, buckets, by_severity, by_layer]

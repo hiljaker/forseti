@@ -327,4 +327,4 @@ Semua sudah accepted:
 ## 16. Open questions
 
 - Target deployment demo (laptop vs VPS).
-- Kapan `docs/openapi.yaml` ditulis (sebelum atau sesudah handler stabil).
+- Kapan `api/openapi.yaml` ditulis (sebelum atau sesudah handler stabil).
