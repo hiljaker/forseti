@@ -167,27 +167,42 @@ type CandidateMatch struct {
 	CreatedAt          pgtype.Timestamptz
 }
 
-type ExceptionCase struct {
+type ExceptionAction struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID
-	Layer          string
-	Type           string
-	ReasonCode     string
-	Severity       string
-	Status         string
-	EntityType     string
-	EntityID       uuid.UUID
-	AmountMinor    pgtype.Int8
-	Currency       string
-	AssigneeID     pgtype.UUID
-	RunID          pgtype.UUID
-	OpenedAt       pgtype.Timestamptz
-	DueAt          pgtype.Timestamptz
-	ResolvedAt     pgtype.Timestamptz
-	ClosedAt       pgtype.Timestamptz
-	ResolutionType pgtype.Text
-	ResolutionNote pgtype.Text
-	Evidence       []byte
+	ExceptionID    uuid.UUID
+	Action         string
+	ActorType      string
+	ActorID        pgtype.UUID
+	Note           string
+	Before         []byte
+	After          []byte
+	CreatedAt      pgtype.Timestamptz
+}
+
+type ExceptionCase struct {
+	ID                   uuid.UUID
+	OrganizationID       uuid.UUID
+	Layer                string
+	Type                 string
+	ReasonCode           string
+	Severity             string
+	Status               string
+	EntityType           string
+	EntityID             uuid.UUID
+	AmountMinor          pgtype.Int8
+	Currency             string
+	AssigneeID           pgtype.UUID
+	RunID                pgtype.UUID
+	OpenedAt             pgtype.Timestamptz
+	DueAt                pgtype.Timestamptz
+	ResolvedAt           pgtype.Timestamptz
+	ClosedAt             pgtype.Timestamptz
+	ResolutionType       pgtype.Text
+	ResolutionNote       pgtype.Text
+	Evidence             []byte
+	ResolutionReasonCode pgtype.Text
+	ResolutionEvidence   []byte
 }
 
 type ExpectedPayment struct {
@@ -439,6 +454,21 @@ type PayoutReturn struct {
 	Evidence       []byte
 	ActorType      string
 	ActorID        pgtype.UUID
+	CreatedAt      pgtype.Timestamptz
+}
+
+type Period struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	StartDate      pgtype.Date
+	EndDate        pgtype.Date
+	Timezone       string
+	Status         string
+	ClosedAt       pgtype.Timestamptz
+	ClosedBy       pgtype.UUID
+	ReopenedAt     pgtype.Timestamptz
+	ReopenedBy     pgtype.UUID
+	Version        int
 	CreatedAt      pgtype.Timestamptz
 }
 

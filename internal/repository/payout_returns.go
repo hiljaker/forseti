@@ -461,6 +461,8 @@ func (r *Repository) syncPayoutReturnException(ctx context.Context, queries *sql
 	if err != nil {
 		return nil, err
 	}
+	now := time.Now().UTC()
+	dueAt := domain.ExceptionDueAt(now, domain.ExceptionSeverityMedium)
 	row, err := queries.CreateExceptionCase(ctx, sqlcgen.CreateExceptionCaseParams{
 		ID:             id,
 		OrganizationID: tenant.OrganizationID(),
@@ -474,7 +476,8 @@ func (r *Repository) syncPayoutReturnException(ctx context.Context, queries *sql
 		AmountMinor:    pgtypeInt8(remaining),
 		Currency:       payout.Currency,
 		Evidence:       evidence,
-		OpenedAt:       timestamptz(time.Now().UTC()),
+		OpenedAt:       timestamptz(now),
+		DueAt:          timestamptz(dueAt),
 	})
 	if err != nil {
 		return nil, mapError(err)

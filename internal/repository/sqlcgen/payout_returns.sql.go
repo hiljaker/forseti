@@ -119,7 +119,7 @@ func (q *Queries) CreatePayoutReturn(ctx context.Context, arg CreatePayoutReturn
 }
 
 const getOpenPayoutReturnException = `-- name: GetOpenPayoutReturnException :one
-SELECT id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence FROM exception_cases
+SELECT id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence, resolution_reason_code, resolution_evidence FROM exception_cases
 WHERE organization_id = $1
   AND type = 'payout_partial_return'
   AND entity_type = 'payout'
@@ -160,6 +160,8 @@ func (q *Queries) GetOpenPayoutReturnException(ctx context.Context, arg GetOpenP
 		&i.ResolutionType,
 		&i.ResolutionNote,
 		&i.Evidence,
+		&i.ResolutionReasonCode,
+		&i.ResolutionEvidence,
 	)
 	return i, err
 }

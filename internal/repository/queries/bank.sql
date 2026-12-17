@@ -2,6 +2,27 @@
 SELECT * FROM bank_statements
 WHERE organization_id = $1 AND import_batch_id = $2;
 
+-- name: GetBankStatement :one
+SELECT * FROM bank_statements
+WHERE id = $1 AND organization_id = $2;
+
+-- name: GetBankStatementEntry :one
+SELECT * FROM bank_statement_entries
+WHERE id = $1 AND organization_id = $2;
+
+-- name: ListBankStatementEntries :many
+SELECT * FROM bank_statement_entries
+WHERE organization_id = $1 AND bank_statement_id = $2
+ORDER BY row_number;
+
+-- name: ListBankEntriesByStatement :many
+SELECT be.* FROM bank_entries be
+JOIN bank_statement_entries bse
+  ON bse.organization_id = be.organization_id
+ AND bse.id = be.statement_entry_id
+WHERE be.organization_id = $1 AND bse.bank_statement_id = $2
+ORDER BY bse.row_number, be.id;
+
 -- name: CreateBankStatementIfAbsent :one
 INSERT INTO bank_statements (
     id, organization_id, bank_account_id, statement_ref, period_start, period_end,

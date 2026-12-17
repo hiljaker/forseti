@@ -720,9 +720,16 @@ Catatan implementasi Sprint 4:
 | closed_at       | TIMESTAMPTZ | nullable                                                          |
 | resolution_type | TEXT        | nullable                                                          |
 | resolution_note | TEXT        | nullable                                                          |
-| evidence        | JSONB       |                                                                   |
+| resolution_reason_code | TEXT | nullable; ditambah migration 000030                             |
+| resolution_evidence | JSONB   | default `{}`; object; ditambah migration 000030                  |
+| evidence        | JSONB       | evidence asli exception, tidak diubah resolver                    |
 
 ### exception_actions
+
+Catatan implementasi Sprint 10: tabel dibuat di migration `000029`. Setiap
+pembuatan exception melalui service generik menulis action `create`; assignment,
+resolution, closure, approval, dan reopen menulis action berikutnya. Audit event
+tetap menjadi jejak immutable terpisah.
 
 | Kolom           | Tipe        | Catatan     |
 | --------------- | ----------- | ----------- |
@@ -770,9 +777,14 @@ Catatan implementasi Sprint 4:
 | reopened_at     | TIMESTAMPTZ | nullable                                    |
 | reopened_by     | UUID        | nullable                                    |
 | version         | INT         |                                             |
+| created_at      | TIMESTAMPTZ | ditambah migration 000031                   |
 
 Unique: `(organization_id, start_date, end_date)`.
 Exclusion: `EXCLUDE USING gist (organization_id WITH =, daterange(start_date, end_date, '[]') WITH &&)` dengan ekstensi `btree_gist`, untuk mencegah overlap parsial.
+
+Catatan implementasi Sprint 10: migration `000031` membuat tabel `periods`
+beserta constraint dan index `(organization_id, start_date DESC, id DESC)`.
+Overlap parsial ditolak database (SQLSTATE `23P01` → `ErrConflict`).
 
 ### reconciliation_runs
 

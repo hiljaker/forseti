@@ -37,6 +37,7 @@ const (
 	auditEntityPayoutReturn       = "payout_return"
 	auditEntityPayoutCarryForward = "payout_carry_forward"
 	auditEntityBankEntry          = "bank_entry"
+	auditEntityPeriod             = "period"
 
 	auditActionOrganizationCreate        = "organization.create"
 	auditActionOrganizationUpdate        = "organization.update"
@@ -78,7 +79,18 @@ const (
 	auditActionPayoutReturnCreate        = "payout_return.create"
 	auditActionPayoutCarryForwardCreate  = "payout_carry_forward.create"
 	auditActionBankEntryClassify         = "bank_entry.classify"
+	auditActionExceptionAssign           = "exception.assign"
+	auditActionExceptionRequestApproval  = "exception.request_approval"
+	auditActionExceptionEscalate         = "exception.escalate"
 	auditActionExceptionResolve          = "exception.resolve"
+	auditActionExceptionApprovalRejected = "exception.approval_rejected"
+	auditActionExceptionReopenRequest    = "exception.reopen_request"
+	auditActionExceptionReopen           = "exception.reopen"
+	auditActionExceptionReopenRejected   = "exception.reopen_rejected"
+	auditActionPeriodCreate              = "period.create"
+	auditActionPeriodReopenRequest       = "period.reopen_request"
+	auditActionPeriodReopenApproved      = "period.reopen_approved"
+	auditActionPeriodReopenRejected      = "period.reopen_rejected"
 )
 
 // AuditInfo adalah aktor yang menulis audit event.

@@ -17,6 +17,13 @@ func dateOnly(offsetDays int) time.Time {
 	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, offsetDays)
 }
 
+// gmtPlus7Date mengikuti effectiveDate repository: tanggal lokal GMT+7
+// direpresentasikan sebagai DATE UTC midnight.
+func gmtPlus7Date(value time.Time) time.Time {
+	local := value.In(time.FixedZone("GMT+7", 7*60*60))
+	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
+}
+
 func newProviderAccount(t *testing.T, repo *repository.Repository, tenant repository.Tenant) domain.ProviderAccount {
 	t.Helper()
 	account, err := repo.CreateProviderAccount(context.Background(), repository.CreateProviderAccountParams{

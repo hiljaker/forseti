@@ -14,15 +14,18 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/hiljaker/forseti/internal/accounts"
 	"github.com/hiljaker/forseti/internal/app"
+	"github.com/hiljaker/forseti/internal/approval"
 	"github.com/hiljaker/forseti/internal/audit"
 	"github.com/hiljaker/forseti/internal/auth"
 	"github.com/hiljaker/forseti/internal/bank"
 	"github.com/hiljaker/forseti/internal/configuration"
+	"github.com/hiljaker/forseti/internal/exception"
 	"github.com/hiljaker/forseti/internal/ingestion"
 	"github.com/hiljaker/forseti/internal/matching"
 	"github.com/hiljaker/forseti/internal/organization"
 	"github.com/hiljaker/forseti/internal/payment"
 	"github.com/hiljaker/forseti/internal/payout"
+	"github.com/hiljaker/forseti/internal/period"
 	"github.com/hiljaker/forseti/internal/platform/config"
 	"github.com/hiljaker/forseti/internal/platform/database"
 	"github.com/hiljaker/forseti/internal/platform/health"
@@ -118,6 +121,12 @@ func run() error {
 	reserveService := reserve.NewService(repo)
 	payoutService := payout.NewService(repo)
 	bankService := bank.NewService(repo)
+	exceptionService := exception.NewService(repo, exception.Config{
+		VarianceToleranceMinor:            cfg.ExceptionVarianceToleranceMinor,
+		ManualMatchApprovalThresholdMinor: cfg.ManualMatchApprovalThresholdMinor,
+	})
+	periodService := period.NewService(repo)
+	approvalService := approval.NewService(repo)
 
 	addr := cfg.HTTPAddr()
 	server := app.NewAPI(addr, app.APIDependencies{
@@ -137,7 +146,10 @@ func run() error {
 		Organizations:       organization.NewService(repo),
 		Runs:                runService,
 		ManualMatch:         manualMatchService,
+		Approvals:           approvalService,
 		Candidates:          candidateService,
+		Exception:           exceptionService,
+		Period:              periodService,
 		Reserve:             reserveService,
 		Payout:              payoutService,
 		Bank:                bankService,

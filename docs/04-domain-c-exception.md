@@ -86,6 +86,20 @@ Open → Assigned → In review → Pending approval → Resolved → Closed
 
 Severity harus bisa dihitung dari nominal, tipe, dan umur. SLA adalah target, bukan jaminan.
 
+Catatan implementasi Sprint 10: katalog reason code berada di
+`internal/domain/exception_catalog.go`. Severity awal dihitung dari default
+reason, override nominal (`EXCEPTION_CRITICAL_AMOUNT_MINOR` dan
+`EXCEPTION_HIGH_AMOUNT_MINOR`), dan eskalasi umur melewati SLA. `due_at`
+memakai hari kerja GMT+7 dan diisi di semua jalur pembuatan exception. Exception
+window-based tidak dibuat sebelum window berakhir (`ErrPendingWindow`); kode
+legacy tetap ada agar histori aman.
+
+Flag turunan exception: `aging_days` dan `aging_bucket`
+(`0-1d`/`1-3d`/`3-7d`/`>7d`) dihitung dari `opened_at` sampai
+`resolved_at`/`closed_at` atau waktu sekarang; `is_overdue` membandingkan
+`due_at` dengan waktu penyelesaian tersebut; `is_escalated` aktif untuk
+exception yang belum `resolved`/`closed` bila overdue atau severity `critical`.
+
 ## C.5 Assignment
 
 - Exception baru masuk antrean `open`.
@@ -93,6 +107,14 @@ Severity harus bisa dihitung dari nominal, tipe, dan umur. SLA adalah target, bu
 - Satu exception punya satu PIC aktif.
 - Reassignment dicatat di audit.
 - Analyst melihat exception unassigned + assigned ke dirinya; tidak melihat milik analyst lain. Supervisor melihat semua dalam organisasi.
+
+Catatan implementasi: `POST /v1/exceptions/{id}/assign` menerima
+`assignee_id` (opsional untuk self-assign) dan `note`. Analyst hanya boleh
+self-assign; supervisor dapat assign/reassign ke user `analyst`/`supervisor`
+aktif dalam organisasi. Assignment mengubah status ke `assigned` dan menulis
+action `assign` serta audit `exception.assign` dengan before/after. Assign ke PIC
+yang sama pada status `assigned`/`in_review` bersifat idempotent tanpa action
+atau audit baru. Exception `pending_approval`/`resolved`/`closed` ditolak `409`.
 
 ## C.6 Resolution types
 
@@ -118,6 +140,21 @@ Aturan:
 4. `Force match` yang mengubah angka tanpa jejak tidak diperbolehkan.
 5. Resolution yang butuh approval tidak bisa ditutup sebelum approval.
 
+Catatan implementasi Sprint 10: `POST /v1/exceptions/{id}/actions` menerima
+`resolution_type`, `reason_code`, `note`, dan `evidence`. Resolution type wajib
+lowercase snake_case; variasi `force_match` ditolak `422`. Reason code wajib
+terdaftar di katalog; note wajib; evidence wajib berupa object JSON non-kosong
+untuk resolution yang menutup exception. Approval matrix memakai
+`MANUAL_MATCH_APPROVAL_THRESHOLD_MINOR` (manual match di atas threshold) dan
+`EXCEPTION_VARIANCE_TOLERANCE_MINOR` (accept variance di atas toleransi); refund,
+write-off, adjustment, no-action, dan reopen period selalu butuh approval.
+Resolution yang butuh approval membuat record `approvals` (`entity_type=exception`)
+dan status `pending_approval` tanpa menutup exception. Resolution tanpa approval
+menutup exception (`resolved_at` + `closed_at`) atau `escalate` memindahkan ke
+`in_review`. Amount dan `evidence` asli tidak diubah; resolution disimpan di
+`resolution_*`, action, dan audit. Exception `pending_approval`/`resolved`/`closed`
+tidak bisa di-resolve ulang (`409`).
+
 ## C.7 Approval matrix
 
 | Tindakan                               | Approver              |
@@ -134,6 +171,15 @@ Aturan:
 Threshold dan toleransi adalah konfigurasi, bukan hardcode.
 
 Approval record memakai `entity_type`/`entity_id`, sehingga bisa menempel ke exception, manual match di atas threshold, atau period reopen.
+
+Catatan implementasi Sprint 10: endpoint `GET /v1/approvals` dan
+`GET /v1/approvals/{id}` (supervisor) membaca approval yang bisa difilter
+`entity_type`/`status`. `POST /v1/approvals/{id}/approve|reject` bersifat
+generik dan men-dispatch berdasarkan `entity_type`: `manual_match` memakai
+alur allocation yang sudah ada, `exception` menerapkan resolution atau reopen,
+dan `period_reopen` memulihkan periode. Approval yang sudah diputuskan ditolak
+`409`. Keputusan approval menulis audit `approval.decide` dan audit/action pada
+entity terkait.
 
 ## C.8 Closure
 
@@ -155,6 +201,15 @@ Exception tidak boleh ditutup hanya karena "sudah lama".
 - Status lama disimpan; reopen adalah event baru.
 - Hasil rekonsiliasi lama tidak dihapus.
 - Jika periode sudah closed, reopen periode mengikuti Domain D.
+
+Catatan implementasi: `POST /v1/exceptions/{id}/reopen` (supervisor) menerima
+`reason` dan `evidence` opsional, lalu membuat approval `entity_type=exception`
+tanpa mengubah status exception. Approve memulihkan exception ke `reopened`
+dengan `resolved_at`/`closed_at`/resolution dikosongkan; reject
+mempertahankan status resolved/closed. Before/after action dan audit lama tidak
+dihapus. `POST /v1/exceptions/{id}/request-approval` (analyst/supervisor) memakai
+payload resolution yang sama dengan `/actions` tetapi selalu membuat approval
+pending, termasuk untuk resolution yang biasanya tidak butuh approval.
 
 ## C.10 Audit
 

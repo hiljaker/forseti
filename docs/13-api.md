@@ -387,7 +387,13 @@ Kandidat matching disimpan di `candidate_matches`. `accept` membuat manual match
 | POST   | `/v1/approvals/{id}/approve`           | supervisor         |
 | POST   | `/v1/approvals/{id}/reject`            | supervisor         |
 
-Untuk role analyst, list exception difilter ke `assignee_id = current_user OR assignee_id IS NULL`; supervisor/admin melihat semua dalam organisasi. Admin hanya read-only untuk data finansial.
+Untuk role analyst, list exception difilter ke `assignee_id = current_user OR assignee_id IS NULL`; supervisor/admin melihat semua dalam organisasi. Admin hanya read-only untuk data finansial. Detail exception milik analyst lain dan exception dari organisasi lain dibalas `404`.
+
+`GET /v1/exceptions` menerima filter `layer`, `type`, `severity`, `status`, `assignee_id`, `limit` (1–200, default 50), dan `cursor`; response memakai `{ "data": [...], "next_cursor": "..." | null }`. `GET /v1/exceptions/{id}` mengembalikan field exception, `evidence`, tiga sumber data (`merchant`: expected payment/payment attempts/financial entry, `provider`: provider account/provider transactions/settlement batch/payout, `bank`: bank account/bank statement/statement entries/bank entries), `actions`, dan `audit`. Sumber yang tidak tersedia untuk tipe exception tersebut bernilai kosong. List/detail juga memuat field turunan `aging_days`, `aging_bucket` (`0-1d`, `1-3d`, `3-7d`, `>7d`), `is_overdue`, dan `is_escalated`.
+
+`POST /v1/exceptions/{id}/assign` menerima body `{"assignee_id":"...","note":"..."}`; `assignee_id` boleh kosong untuk self-assign analyst/supervisor. Analyst hanya boleh self-assign dan hanya untuk exception yang terlihat olehnya. Supervisor dapat assign/reassign ke user `analyst`/`supervisor` aktif dalam organisasi. Reassignment mengubah status ke `assigned`, menulis action `assign` dan audit `exception.assign`; assign ke PIC yang sama pada status `assigned`/`in_review` idempotent. Exception yang tidak bisa di-assign pada status saat ini dibalas `409`.
+
+`POST /v1/exceptions/{id}/request-approval` (analyst/supervisor) menerima payload resolution yang sama dengan `/actions` tetapi selalu membuat approval `entity_type=exception` dan status `pending_approval` (`202` dengan `approval_id`), termasuk untuk resolution yang biasanya tidak membutuhkan approval. `POST /v1/exceptions/{id}/reopen` (supervisor) menerima `{"reason":"...","evidence":{...}}` untuk exception `resolved`/`closed`, membuat approval pending (`202` dengan `approval_id`) tanpa mengubah status. Approve reopen memulihkan exception ke `reopened` dan menyimpan history lama di `actions`/`audit`; reject mempertahankan status semula. `POST /v1/approvals/{id}/approve|reject` bersifat generik untuk `manual_match`, `exception`, dan `period_reopen`; `GET /v1/approvals` (supervisor) bisa difilter `entity_type`, `status`, `limit`.
 
 Contoh action:
 
@@ -403,14 +409,30 @@ POST /v1/exceptions/{id}/actions
 }
 ```
 
+`resolution_type` wajib lowercase snake_case (`auto_matched`, `manual_match`, `accept_variance`, `refund`, `write_off`, `adjustment`, `no_action`, `reopen_period`, `escalate`); variasi `force_match` ditolak `422`. `reason_code` wajib dikenal katalog, `note` wajib, dan `evidence` wajib object JSON non-kosong untuk resolution yang menutup exception. Jika butuh approval menurut approval matrix (`MANUAL_MATCH_APPROVAL_THRESHOLD_MINOR`/`EXCEPTION_VARIANCE_TOLERANCE_MINOR`; refund/write-off/adjustment/no-action/reopen period selalu butuh approval), response `202` memuat `approval_id` dan status exception menjadi `pending_approval`; efek resolution ditahan sampai approval diputuskan. Resolution tanpa approval menutup exception (`status=closed`, `resolved_at`, `closed_at`) dan `escalate` memindahkan ke `in_review`. Amount dan `evidence` asli tidak berubah; reason, evidence, actor, dan timestamp resolution disimpan di `resolution_reason_code`/`resolution_evidence`, `actions`, dan `audit`.
+
 ### 4.10 Period
 
 | Method | Path                              | Role               |
 | ------ | --------------------------------- | ------------------ |
 | GET    | `/v1/periods`                     | all                |
+| GET    | `/v1/periods/{id}`                | all                |
 | POST   | `/v1/periods`                     | admin              |
 | POST   | `/v1/periods/{id}/close`          | supervisor         |
 | POST   | `/v1/periods/{id}/request-reopen` | analyst/supervisor |
+
+`GET /v1/periods` mendukung filter `status` dan `limit` (1–200). `POST /v1/periods` menerima `start_date` dan `end_date` (`YYYY-MM-DD`, inklusif) serta `timezone` opsional yang harus `GMT+7` (default `GMT+7`). Periode harian memakai `start_date = end_date`; periode bulanan memakai tanggal pertama dan terakhir bulan. Periode baru berstatus `open`, `version=1`. Overlap dengan periode lain dalam organisasi yang sama, termasuk overlap parsial, ditolak `409` oleh exclusion constraint database. Semua operasi dibatasi `organization_id`; periode organisasi lain dibalas `404`.
+
+Contoh create:
+
+```json
+POST /v1/periods
+{
+  "start_date": "2026-01-01",
+  "end_date": "2026-01-31",
+  "timezone": "GMT+7"
+}
+```
 
 Contoh close:
 
@@ -421,7 +443,7 @@ POST /v1/periods/{id}/close
 }
 ```
 
-Request reopen membuat status `pending_reopen` + approval record `entity_type = period_reopen`; approve via `/v1/approvals/{id}/approve` mengubahnya ke `open`. Semua tercatat di audit.
+Request reopen (`POST /v1/periods/{id}/request-reopen` dengan body `{"reason":"..."}`) hanya untuk periode `closed`, membuat status `pending_reopen` + approval record `entity_type = period_reopen`, dan membalas `202` dengan field periode + `approval_id`. Approve via `/v1/approvals/{id}/approve` mengubahnya ke `open` (`reopened_at`/`reopened_by` terisi); reject mengembalikan ke `closed`. Semua tercatat di audit.
 
 ### 4.11 Report
 

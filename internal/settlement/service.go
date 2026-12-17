@@ -124,5 +124,10 @@ func effectiveDate(value time.Time) time.Time {
 }
 
 func dateOnly(value time.Time) time.Time {
-	return time.Date(value.Year(), value.Month(), value.Day(), 0, 0, 0, 0, time.UTC)
+	if value.IsZero() {
+		return time.Time{}
+	}
+	jakarta := time.FixedZone("GMT+7", 7*60*60)
+	local := value.In(jakarta)
+	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
 }

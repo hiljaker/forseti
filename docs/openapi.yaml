@@ -34,6 +34,12 @@ tags:
     description: Manual match dan approval supervisor.
   - name: Candidates
     description: Candidate matching untuk review manual.
+  - name: Exceptions
+    description: Queue, filter, dan detail exception dengan tiga sumber data.
+  - name: Periods
+    description: Periode rekonsiliasi GMT+7 dengan overlap exclusion.
+  - name: Approvals
+    description: Approval generik untuk exception, manual match, dan period reopen.
   - name: Payouts
     description: Payout creation, status, dan allocation.
   - name: Bank entries
@@ -1653,9 +1659,46 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /v1/approvals:
+    get:
+      tags: [Approvals]
+      operationId: listApprovals
+      summary: Daftar approval (supervisor)
+      parameters:
+        - name: entity_type
+          in: query
+          schema:
+            type: string
+            enum: [exception, manual_match, period_reopen]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, approved, rejected]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Daftar approval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /v1/approvals/{id}:
     get:
-      tags: [Manual match]
+      tags: [Approvals]
       operationId: getApproval
       summary: Detail approval
       parameters:
@@ -1676,9 +1719,9 @@ paths:
 
   /v1/approvals/{id}/approve:
     post:
-      tags: [Manual match]
-      operationId: approveManualMatch
-      summary: Setujui manual match
+      tags: [Approvals]
+      operationId: approveApproval
+      summary: Setujui approval (manual match, exception, atau period reopen)
       parameters:
         - $ref: "#/components/parameters/PathID"
       requestBody:
@@ -1707,9 +1750,9 @@ paths:
 
   /v1/approvals/{id}/reject:
     post:
-      tags: [Manual match]
-      operationId: rejectManualMatch
-      summary: Tolak manual match
+      tags: [Approvals]
+      operationId: rejectApproval
+      summary: Tolak approval (manual match, exception, atau period reopen)
       parameters:
         - $ref: "#/components/parameters/PathID"
       requestBody:
@@ -1838,6 +1881,329 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CandidateMatch"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/exceptions:
+    get:
+      tags: [Exceptions]
+      operationId: listExceptions
+      summary: Daftar exception dengan filter
+      description: |
+        Analyst hanya melihat exception unassigned dan yang di-assign ke dirinya.
+        Supervisor dan admin melihat semua exception dalam organisasi.
+      parameters:
+        - name: layer
+          in: query
+          schema:
+            type: string
+            enum: [payment, settlement, bank]
+        - name: type
+          in: query
+          schema:
+            type: string
+        - name: severity
+          in: query
+          schema:
+            type: string
+            enum: [critical, high, medium, low]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, assigned, in_review, pending_approval, resolved, closed, reopened]
+        - name: assignee_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Daftar exception
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/exceptions/{id}:
+    get:
+      tags: [Exceptions]
+      operationId: getException
+      summary: Detail exception dengan merchant, provider, dan bank record
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      responses:
+        "200":
+          description: Detail exception
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/exceptions/{id}/assign:
+    post:
+      tags: [Exceptions]
+      operationId: assignException
+      summary: Assign atau reassign PIC exception
+      description: |
+        Analyst hanya boleh self-assign. Supervisor dapat assign/reassign ke
+        user analyst/supervisor aktif. Reassignment dicatat di action dan audit.
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExceptionAssignRequest"
+      responses:
+        "200":
+          description: Exception ter-assign
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/exceptions/{id}/actions:
+    post:
+      tags: [Exceptions]
+      operationId: submitExceptionAction
+      summary: Submit resolution atau escalation exception
+      description: |
+        Resolution yang butuh approval membuat approval dan status
+        `pending_approval` (202). Resolution tanpa approval menutup exception
+        (200); escalate memindahkan ke `in_review`. Force match ditolak 422.
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExceptionActionRequest"
+      responses:
+        "200":
+          description: Resolution atau escalation diterapkan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionActionResult"
+        "202":
+          description: Resolution menunggu approval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionActionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+
+  /v1/exceptions/{id}/request-approval:
+    post:
+      tags: [Exceptions]
+      operationId: requestExceptionApproval
+      summary: Minta approval supervisor untuk resolution exception
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExceptionActionRequest"
+      responses:
+        "202":
+          description: Approval pending dibuat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionActionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+
+  /v1/exceptions/{id}/reopen:
+    post:
+      tags: [Exceptions]
+      operationId: requestExceptionReopen
+      summary: Minta approval reopen exception resolved/closed
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExceptionReopenRequest"
+      responses:
+        "202":
+          description: Approval reopen pending dibuat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionActionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/periods:
+    get:
+      tags: [Periods]
+      operationId: listPeriods
+      summary: Daftar periode rekonsiliasi
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, closing, closed, pending_reopen, reopened]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Daftar periode
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PeriodList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Periods]
+      operationId: createPeriod
+      summary: Buat periode rekonsiliasi (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PeriodCreateRequest"
+      responses:
+        "201":
+          description: Periode dibuat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Period"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/periods/{id}:
+    get:
+      tags: [Periods]
+      operationId: getPeriod
+      summary: Detail periode
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      responses:
+        "200":
+          description: Periode
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Period"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/periods/{id}/request-reopen:
+    post:
+      tags: [Periods]
+      operationId: requestPeriodReopen
+      summary: Minta approval reopen periode closed
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PeriodReopenRequest"
+      responses:
+        "202":
+          description: Periode pending_reopen dan approval pending dibuat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PeriodReopenResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -3477,7 +3843,7 @@ components:
           nullable: true
     ApprovalDecisionResult:
       type: object
-      required: [approval, allocation]
+      required: [approval]
       properties:
         approval:
           $ref: "#/components/schemas/Approval"
@@ -3500,6 +3866,21 @@ components:
             status:
               type: string
               enum: [active, rejected]
+        exception:
+          $ref: "#/components/schemas/ExceptionSummary"
+        period:
+          $ref: "#/components/schemas/Period"
+    ApprovalList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Approval"
+        next_cursor:
+          type: string
+          nullable: true
 
     CandidateMatch:
       type: object
@@ -3565,3 +3946,593 @@ components:
         next_cursor:
           type: string
           nullable: true
+    ExceptionAssignRequest:
+      type: object
+      properties:
+        assignee_id:
+          type: string
+          format: uuid
+        note:
+          type: string
+          maxLength: 500
+    ExceptionActionRequest:
+      type: object
+      required: [resolution_type, reason_code, note]
+      properties:
+        resolution_type:
+          type: string
+          enum: [auto_matched, manual_match, accept_variance, refund, write_off, adjustment, no_action, reopen_period, escalate]
+        reason_code:
+          type: string
+        note:
+          type: string
+          maxLength: 2000
+        evidence:
+          type: object
+          additionalProperties: true
+    ExceptionActionResult:
+      allOf:
+        - $ref: "#/components/schemas/ExceptionSummary"
+        - type: object
+          properties:
+            approval_id:
+              type: string
+              format: uuid
+              nullable: true
+    ExceptionSummary:
+      type: object
+      required: [id, layer, type, reason_code, severity, status, entity_type, entity_id, currency, opened_at, aging_days, aging_bucket, is_overdue, is_escalated]
+      properties:
+        id:
+          type: string
+          format: uuid
+        layer:
+          type: string
+          enum: [payment, settlement, bank]
+        type:
+          type: string
+        reason_code:
+          type: string
+        severity:
+          type: string
+          enum: [critical, high, medium, low]
+        status:
+          type: string
+          enum: [open, assigned, in_review, pending_approval, resolved, closed, reopened]
+        entity_type:
+          type: string
+        entity_id:
+          type: string
+          format: uuid
+        amount_minor:
+          type: integer
+          format: int64
+          nullable: true
+        currency:
+          type: string
+        assignee_id:
+          type: string
+          format: uuid
+          nullable: true
+        run_id:
+          type: string
+          format: uuid
+          nullable: true
+        opened_at:
+          type: string
+          format: date-time
+        due_at:
+          type: string
+          format: date-time
+          nullable: true
+        resolved_at:
+          type: string
+          format: date-time
+          nullable: true
+        closed_at:
+          type: string
+          format: date-time
+          nullable: true
+        resolution_type:
+          type: string
+          nullable: true
+        resolution_note:
+          type: string
+          nullable: true
+        resolution_reason_code:
+          type: string
+          nullable: true
+        resolution_evidence:
+          type: object
+          additionalProperties: true
+        aging_days:
+          type: integer
+          minimum: 0
+        aging_bucket:
+          type: string
+          enum: ["0-1d", "1-3d", "3-7d", ">7d"]
+        is_overdue:
+          type: boolean
+        is_escalated:
+          type: boolean
+    ExceptionList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExceptionSummary"
+        next_cursor:
+          type: string
+          nullable: true
+    ExceptionAction:
+      type: object
+      required: [id, action, actor_type, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        action:
+          type: string
+        actor_type:
+          type: string
+          enum: [user, system]
+        actor_id:
+          type: string
+          format: uuid
+          nullable: true
+        note:
+          type: string
+        before:
+          type: object
+          additionalProperties: true
+        after:
+          type: object
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+    ExceptionDetail:
+      allOf:
+        - $ref: "#/components/schemas/ExceptionSummary"
+        - type: object
+          required: [evidence, merchant, provider, bank, actions, audit]
+          properties:
+            evidence:
+              type: object
+              additionalProperties: true
+            merchant:
+              $ref: "#/components/schemas/ExceptionMerchantRecord"
+            provider:
+              $ref: "#/components/schemas/ExceptionProviderRecord"
+            bank:
+              $ref: "#/components/schemas/ExceptionBankRecord"
+            actions:
+              type: array
+              items:
+                $ref: "#/components/schemas/ExceptionAction"
+            audit:
+              type: array
+              items:
+                $ref: "#/components/schemas/AuditEvent"
+    ExceptionMerchantRecord:
+      type: object
+      required: [payment_attempts]
+      properties:
+        expected_payment:
+          $ref: "#/components/schemas/ExpectedPaymentDetail"
+        payment_attempts:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaymentAttemptDetail"
+        financial_entry:
+          $ref: "#/components/schemas/FinancialEntryDetail"
+    ExpectedPaymentDetail:
+      type: object
+      required: [id, provider_account_id, expected_amount_minor, currency, status, reconciliation_status, amount_allocated_minor, amount_unallocated_minor, due_at, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider_account_id:
+          type: string
+          format: uuid
+        merchant_order_ref:
+          type: string
+          nullable: true
+        merchant_invoice_ref:
+          type: string
+          nullable: true
+        merchant_expected_ref:
+          type: string
+          nullable: true
+        expected_amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [open, partially_paid, paid, overpaid, void]
+        reconciliation_status:
+          type: string
+          enum: [unmatched, partially_matched, matched, exception]
+        amount_allocated_minor:
+          type: integer
+          format: int64
+        amount_unallocated_minor:
+          type: integer
+          format: int64
+        due_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    PaymentAttemptDetail:
+      type: object
+      required: [id, expected_payment_id, attempt_ref, payment_method, requested_amount_minor, currency, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        expected_payment_id:
+          type: string
+          format: uuid
+        attempt_ref:
+          type: string
+        provider_intent_ref:
+          type: string
+          nullable: true
+        payment_method:
+          type: string
+        requested_amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [initiated, pending, succeeded, failed, canceled, expired]
+        created_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+    FinancialEntryDetail:
+      type: object
+      required: [id, provider_account_id, entry_type, direction, amount_minor, currency, occurred_at, effective_date, status, source_key, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider_account_id:
+          type: string
+          format: uuid
+        provider_transaction_id:
+          type: string
+          format: uuid
+          nullable: true
+        entry_type:
+          type: string
+        direction:
+          type: string
+          enum: [in, out]
+        amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        occurred_at:
+          type: string
+          format: date-time
+        effective_date:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [active, reversed]
+        source_key:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    ExceptionProviderRecord:
+      type: object
+      required: [provider_transactions]
+      properties:
+        provider_account:
+          $ref: "#/components/schemas/ProviderAccount"
+        provider_transactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProviderTransactionDetail"
+        settlement_batch:
+          $ref: "#/components/schemas/SettlementBatchDetail"
+        payout:
+          $ref: "#/components/schemas/Payout"
+    ProviderTransactionDetail:
+      type: object
+      required: [id, provider_account_id, provider_transaction_id, type, amount_minor, currency, status_raw, authorization_status, capture_status, settlement_status, reconciliation_status, occurred_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider_account_id:
+          type: string
+          format: uuid
+        payment_attempt_id:
+          type: string
+          format: uuid
+          nullable: true
+        provider_transaction_id:
+          type: string
+        type:
+          type: string
+        amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        status_raw:
+          type: string
+        authorization_status:
+          type: string
+        capture_status:
+          type: string
+        settlement_status:
+          type: string
+        reconciliation_status:
+          type: string
+        occurred_at:
+          type: string
+          format: date-time
+        settled_at:
+          type: string
+          format: date-time
+          nullable: true
+    SettlementBatchDetail:
+      type: object
+      required: [id, provider_account_id, period_start, period_end, currency, gross_minor, fee_minor, tax_minor, net_minor, carry_forward_minor, status, occurred_at, created_at, lines]
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider_account_id:
+          type: string
+          format: uuid
+        batch_ref:
+          type: string
+          nullable: true
+        period_start:
+          type: string
+          format: date
+        period_end:
+          type: string
+          format: date
+        currency:
+          type: string
+        gross_minor:
+          type: integer
+          format: int64
+        fee_minor:
+          type: integer
+          format: int64
+        tax_minor:
+          type: integer
+          format: int64
+        net_minor:
+          type: integer
+          format: int64
+        carry_forward_minor:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum: [open, settled, reversed]
+        occurred_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettlementLineDetail"
+    SettlementLineDetail:
+      type: object
+      required: [id, financial_entry_id, amount_minor, type, direction, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        financial_entry_id:
+          type: string
+          format: uuid
+        amount_minor:
+          type: integer
+          format: int64
+        type:
+          type: string
+        direction:
+          type: string
+          enum: [in, out]
+        created_at:
+          type: string
+          format: date-time
+    ExceptionBankRecord:
+      type: object
+      required: [bank_statement_entries, bank_entries]
+      properties:
+        bank_account:
+          $ref: "#/components/schemas/BankAccount"
+        bank_statement:
+          $ref: "#/components/schemas/BankStatementDetail"
+        bank_statement_entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/BankStatementEntryDetail"
+        bank_entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/BankEntry"
+    BankStatementDetail:
+      type: object
+      required: [id, bank_account_id, statement_ref, period_start, period_end, status, imported_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bank_account_id:
+          type: string
+          format: uuid
+        statement_ref:
+          type: string
+        period_start:
+          type: string
+          format: date
+        period_end:
+          type: string
+          format: date
+        status:
+          type: string
+        imported_at:
+          type: string
+          format: date-time
+    BankStatementEntryDetail:
+      type: object
+      required: [id, bank_statement_id, row_number, effective_date, direction, amount_minor, currency, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bank_statement_id:
+          type: string
+          format: uuid
+        row_number:
+          type: integer
+        value_date:
+          type: string
+          format: date
+          nullable: true
+        booking_date:
+          type: string
+          format: date
+          nullable: true
+        effective_date:
+          type: string
+          format: date
+        direction:
+          type: string
+          enum: [in, out]
+        amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        reference:
+          type: string
+        description:
+          type: string
+        balance_minor:
+          type: integer
+          format: int64
+          nullable: true
+        status:
+          type: string
+    Period:
+      type: object
+      required: [id, start_date, end_date, timezone, status, version, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        start_date:
+          type: string
+          format: date
+        end_date:
+          type: string
+          format: date
+        timezone:
+          type: string
+          enum: ["GMT+7"]
+        status:
+          type: string
+          enum: [open, closing, closed, pending_reopen, reopened]
+        closed_at:
+          type: string
+          format: date-time
+          nullable: true
+        closed_by:
+          type: string
+          format: uuid
+          nullable: true
+        reopened_at:
+          type: string
+          format: date-time
+          nullable: true
+        reopened_by:
+          type: string
+          format: uuid
+          nullable: true
+        version:
+          type: integer
+          minimum: 1
+        created_at:
+          type: string
+          format: date-time
+    PeriodCreateRequest:
+      type: object
+      required: [start_date, end_date]
+      properties:
+        start_date:
+          type: string
+          format: date
+        end_date:
+          type: string
+          format: date
+        timezone:
+          type: string
+          enum: ["GMT+7"]
+          default: "GMT+7"
+    PeriodList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Period"
+        next_cursor:
+          type: string
+          nullable: true
+    ExceptionReopenRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          maxLength: 1000
+        evidence:
+          type: object
+          additionalProperties: true
+    PeriodReopenRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          maxLength: 1000
+    PeriodReopenResult:
+      allOf:
+        - $ref: "#/components/schemas/Period"
+        - type: object
+          required: [approval_id]
+          properties:
+            approval_id:
+              type: string
+              format: uuid

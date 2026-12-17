@@ -198,7 +198,7 @@ func TestSettlementBatchNegativeNetAndCarryForward(t *testing.T) {
 	if _, err := fixture.service.VerifyBatch(context.Background(), fixture.tenant, result.Batch.ID); err != nil {
 		t.Fatalf("VerifyBatch() error = %v", err)
 	}
-	entries, err := repo.ListFinancialEntriesByRange(context.Background(), fixture.tenant, "IDR", fixture.occurredAt, fixture.occurredAt)
+	entries, err := repo.ListFinancialEntriesByRange(context.Background(), fixture.tenant, "IDR", gmtPlus7Date(fixture.occurredAt), gmtPlus7Date(fixture.occurredAt))
 	if err != nil {
 		t.Fatalf("ListFinancialEntriesByRange() error = %v", err)
 	}

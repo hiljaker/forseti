@@ -48,6 +48,15 @@ Aturan:
 
 Aturan: satu transaksi bisa muncul di lapisan berbeda pada periode berbeda. Jangan memaksa satu tanggal untuk semua.
 
+Catatan implementasi Sprint 10: `periods` disimpan sebagai rentang tanggal
+inklusif `[start_date, end_date]` dengan timezone `GMT+7`. Periode harian memakai
+`start_date = end_date`; periode bulanan memakai tanggal pertama dan terakhir
+bulan. Overlap parsial dicegah di database dengan exclusion constraint
+`btree_gist`; pelanggaran dipetakan ke `409`. Periode baru selalu berstatus
+`open` dengan `version = 1`; status yang dikenal: `open`, `closing`, `closed`,
+`pending_reopen`, `reopened`. Pembuatan periode hanya oleh admin dan tercatat di
+audit `period.create`.
+
 ## D.2 Status periode
 
 ```
@@ -126,6 +135,13 @@ Syarat:
 - hasil lama tidak dihapus.
 
 Request reopen membuat status `pending_reopen` + approval record `entity_type = period_reopen`; approve mengubah ke `open`, reject mengembalikan ke `closed`. Semua tercatat di audit.
+
+Catatan implementasi Sprint 10: `POST /v1/periods/{id}/request-reopen` (analyst/
+supervisor) mewajibkan `reason` dan hanya berlaku untuk periode `closed`; status
+menjadi `pending_reopen` dengan `version + 1` dan approval pending. Approve
+mengubah status ke `open`, mengisi `reopened_at`/`reopened_by`, dan menghapus
+`closed_at`/`closed_by`; reject mengembalikan status ke `closed` tanpa
+menghapus metadata close. Approval yang sudah diputuskan ditolak `409`.
 
 ## D.6 Rerun
 

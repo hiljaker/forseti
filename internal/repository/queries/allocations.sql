@@ -37,8 +37,8 @@ RETURNING *;
 -- name: CreateExceptionCase :one
 INSERT INTO exception_cases (
     id, organization_id, layer, type, reason_code, severity, status,
-    entity_type, entity_id, amount_minor, currency, evidence, opened_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+    entity_type, entity_id, amount_minor, currency, evidence, opened_at, due_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING *;
 
 -- name: GetExceptionCase :one

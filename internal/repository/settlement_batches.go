@@ -235,6 +235,8 @@ func (r *Repository) CreateSettlementBatch(ctx context.Context, params CreateSet
 			if len(evidence) == 0 {
 				evidence = json.RawMessage(`{}`)
 			}
+			now := time.Now().UTC()
+			dueAt := domain.ExceptionDueAt(now, domain.ExceptionSeverityMedium)
 			exceptionRow, err := queries.CreateExceptionCase(ctx, sqlcgen.CreateExceptionCaseParams{
 				ID:             exceptionID,
 				OrganizationID: params.Tenant.OrganizationID(),
@@ -248,7 +250,8 @@ func (r *Repository) CreateSettlementBatch(ctx context.Context, params CreateSet
 				AmountMinor:    pgtype.Int8{Int64: params.Discrepancy.VarianceMinor, Valid: true},
 				Currency:       params.Currency,
 				Evidence:       evidence,
-				OpenedAt:       timestamptz(time.Now().UTC()),
+				OpenedAt:       timestamptz(now),
+				DueAt:          timestamptz(dueAt),
 			})
 			if err != nil {
 				return mapError(err)

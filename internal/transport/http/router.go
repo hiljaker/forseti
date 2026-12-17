@@ -30,7 +30,10 @@ type RouterConfig struct {
 	Organizations       OrganizationService
 	Runs                RunService
 	ManualMatch         ManualMatchService
+	Approvals           ApprovalService
 	Candidates          CandidateService
+	Exception           ExceptionService
+	Period              PeriodService
 	Reserve             ReserveService
 	Payout              PayoutService
 	Bank                BankService
@@ -134,6 +137,14 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 
 		if cfg.ManualMatch != nil {
 			protect(protected, http.MethodPost, "/matches/manual", authz.PermissionFinancialWrite, handleCreateManualMatch(cfg.ManualMatch, logger), logger)
+		}
+
+		if cfg.Approvals != nil {
+			protect(protected, http.MethodGet, "/approvals", authz.PermissionApprovalDecide, handleListApprovals(cfg.Approvals, logger), logger)
+			protect(protected, http.MethodGet, "/approvals/:id", authz.PermissionApprovalDecide, handleGetGenericApproval(cfg.Approvals, logger), logger)
+			protect(protected, http.MethodPost, "/approvals/:id/approve", authz.PermissionApprovalDecide, handleApproveGeneric(cfg.Approvals, logger), logger)
+			protect(protected, http.MethodPost, "/approvals/:id/reject", authz.PermissionApprovalDecide, handleRejectGeneric(cfg.Approvals, logger), logger)
+		} else if cfg.ManualMatch != nil {
 			protect(protected, http.MethodGet, "/approvals/:id", authz.PermissionApprovalDecide, handleGetApproval(cfg.ManualMatch, logger), logger)
 			protect(protected, http.MethodPost, "/approvals/:id/approve", authz.PermissionApprovalDecide, handleApproveManualMatch(cfg.ManualMatch, logger), logger)
 			protect(protected, http.MethodPost, "/approvals/:id/reject", authz.PermissionApprovalDecide, handleRejectManualMatch(cfg.ManualMatch, logger), logger)
@@ -144,6 +155,22 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			protect(protected, http.MethodGet, "/candidates/:id", authz.PermissionFinancialRead, handleGetCandidate(cfg.Candidates, logger), logger)
 			protect(protected, http.MethodPost, "/candidates/:id/accept", authz.PermissionFinancialWrite, handleAcceptCandidate(cfg.Candidates, logger), logger)
 			protect(protected, http.MethodPost, "/candidates/:id/reject", authz.PermissionFinancialWrite, handleRejectCandidate(cfg.Candidates, logger), logger)
+		}
+
+		if cfg.Exception != nil {
+			protect(protected, http.MethodGet, "/exceptions", authz.PermissionFinancialRead, handleListExceptions(cfg.Exception, logger), logger)
+			protect(protected, http.MethodGet, "/exceptions/:id", authz.PermissionFinancialRead, handleGetException(cfg.Exception, logger), logger)
+			protect(protected, http.MethodPost, "/exceptions/:id/assign", authz.PermissionExceptionInvestigate, handleAssignException(cfg.Exception, logger), logger)
+			protect(protected, http.MethodPost, "/exceptions/:id/actions", authz.PermissionExceptionResolve, handleExceptionAction(cfg.Exception, logger), logger)
+			protect(protected, http.MethodPost, "/exceptions/:id/request-approval", authz.PermissionExceptionResolve, handleExceptionRequestApproval(cfg.Exception, logger), logger)
+			protect(protected, http.MethodPost, "/exceptions/:id/reopen", authz.PermissionExceptionApprove, handleExceptionReopen(cfg.Exception, logger), logger)
+		}
+
+		if cfg.Period != nil {
+			protect(protected, http.MethodGet, "/periods", authz.PermissionFinancialRead, handleListPeriods(cfg.Period, logger), logger)
+			protect(protected, http.MethodGet, "/periods/:id", authz.PermissionFinancialRead, handleGetPeriod(cfg.Period, logger), logger)
+			protect(protected, http.MethodPost, "/periods", authz.PermissionPeriodWrite, handleCreatePeriod(cfg.Period, logger), logger)
+			protect(protected, http.MethodPost, "/periods/:id/request-reopen", authz.PermissionFinancialWrite, handlePeriodRequestReopen(cfg.Period, logger), logger)
 		}
 
 		if cfg.Reserve != nil {

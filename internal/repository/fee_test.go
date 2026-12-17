@@ -92,7 +92,7 @@ func TestApplyFeeAtSettlementIdempotent(t *testing.T) {
 	if err := service.ApplyFeeAtSettlement(ctx, tenant, account.ID, transaction.ID, 1_000_000, "IDR", occurredAt); err != nil {
 		t.Fatalf("second ApplyFeeAtSettlement() error = %v", err)
 	}
-	entries, err := repo.ListFinancialEntriesByRange(ctx, tenant, "IDR", occurredAt, occurredAt)
+	entries, err := repo.ListFinancialEntriesByRange(ctx, tenant, "IDR", gmtPlus7Date(occurredAt), gmtPlus7Date(occurredAt))
 	if err != nil {
 		t.Fatalf("ListFinancialEntriesByRange() error = %v", err)
 	}
@@ -132,7 +132,7 @@ func TestApplyFeeProducesNetSettlement(t *testing.T) {
 		AmountMinor:           1_000_000,
 		Currency:              "IDR",
 		OccurredAt:            occurredAt,
-		EffectiveDate:         occurredAt,
+		EffectiveDate:         gmtPlus7Date(occurredAt),
 		Source:                domain.FinancialEntrySourceProvider,
 		Status:                domain.FinancialEntryStatusActive,
 		SourceKey:             "test:gross:" + transaction.ID.String(),
@@ -212,7 +212,7 @@ func TestBetaFeeAtPayoutProducesNetSettlement(t *testing.T) {
 		AmountMinor:           1_000_000,
 		Currency:              "IDR",
 		OccurredAt:            occurredAt,
-		EffectiveDate:         occurredAt,
+		EffectiveDate:         gmtPlus7Date(occurredAt),
 		Source:                domain.FinancialEntrySourceProvider,
 		Status:                domain.FinancialEntryStatusActive,
 		SourceKey:             "test:beta-gross:" + transaction.ID.String(),
@@ -227,7 +227,7 @@ func TestBetaFeeAtPayoutProducesNetSettlement(t *testing.T) {
 		AmountMinor:       1_000_000,
 		Currency:          "IDR",
 		OccurredAt:        occurredAt,
-		EffectiveDate:     occurredAt,
+		EffectiveDate:     gmtPlus7Date(occurredAt),
 		Source:            domain.FinancialEntrySourceManual,
 		Status:            domain.FinancialEntryStatusActive,
 		SourceKey:         "test:beta-payout:" + uuid.NewString(),
@@ -280,7 +280,7 @@ func TestApplyFeeAtSettlementSkipsPayoutTiming(t *testing.T) {
 		AmountMinor:       1_000_000,
 		Currency:          "IDR",
 		OccurredAt:        occurredAt,
-		EffectiveDate:     occurredAt,
+		EffectiveDate:     gmtPlus7Date(occurredAt),
 		Source:            domain.FinancialEntrySourceManual,
 		Status:            domain.FinancialEntryStatusActive,
 		SourceKey:         "test:payout:" + uuid.NewString(),
