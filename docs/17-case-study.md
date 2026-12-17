@@ -150,6 +150,40 @@ Detail: [test strategy](14-test-strategy.md), [acceptance](15-acceptance.md).
 | Acceptance scenarios lulus     |      100% |   TBD |
 | Coverage domain                |     ≥ 85% |   TBD |
 
+### 8.1 Frontend dashboard (design QA & bundle review)
+
+Dashboard Next.js dibangun dengan arah **"ledger room"** (lihat [DESIGN.md](../DESIGN.md)): kertas hangat, ink, deep green, rust untuk exception, hairline rules tanpa shadow, IBM Plex Sans + Mono self-hosted, status dot + label, nominal rata kanan tabular.
+
+Temuan design QA yang diperbaiki sebelum selesai:
+
+- Kontras teks sekunder sidebar di bawah AA dinaikkan (alpha ≥ 0.72) dan footer `slug · GMT+7` terverifikasi AA.
+- Navigasi sidebar dibungkus `ListItem` agar struktur `ul > li > a` valid (axe rule `list`).
+- KPI strip mobile: sel terakhir (Bank awaiting) dibuat full width sehingga tidak ada sel kosong berlatar divider.
+- Nomor dekoratif 01/02/03 di panel login dihapus; copy login menyebut "slug organisasi".
+- Empty state dashboard menjelaskan langkah berikutnya (trigger run dari Runs, upload dari Ingestion); settings organisasi memakai skeleton, bukan render kosong.
+- Ditambahkan error boundary route (`error.tsx`) untuk kegagalan API/sesi.
+- Font weight 700 yang tidak terpakai dihapus dari konfigurasi `next/font`.
+
+Aksesibilitas:
+
+- Playwright + axe (WCAG 2A/AA) untuk login, dashboard, exceptions, detail, ingestion, runs, periods, reports, audit, settings (analyst), approvals + rules (supervisor), accounts + api-keys + organisasi (admin): **0 pelanggaran critical/serious**.
+- Login sukses, navigasi sidebar/queue/detail, assign, dan submit resolusi exception diuji keyboard-only; skip link dan focus ring terlihat; tidak ada page error saat scan.
+
+Review bundle (build produksi Next.js 16.5.3, Turbopack):
+
+- Root main JS: 434,6 KB raw / **130,3 KB gzip**.
+- Seluruh 36 file chunk JS: 1.531 KB raw / **475 KB gzip** (semua route, bukan hanya first load).
+- Font self-hosted WOFF2 total 238,8 KB; tidak ada request runtime ke Google Fonts; hanya icon SVG dan tidak ada library chart (chart kecil memakai CSS/SVG ringan).
+- `optimizePackageImports` aktif untuk `@mui/material`, `@mui/icons-material`, `@mui/system`; import icon/MUI dilakukan per modul.
+
+Screenshot hasil build (fixture sintetis):
+
+- [Dashboard desktop](screenshots/dashboard-desktop.png)
+- [Dashboard mobile](screenshots/dashboard-mobile.png)
+- [Detail exception](screenshots/exception-detail-desktop.png)
+- [Approval queue](screenshots/approvals-desktop.png)
+- [Login](screenshots/login-desktop.png)
+
 ## 9. Yang dipelajari
 
 > Diisi setelah implementasi.
@@ -185,6 +219,8 @@ Kandidat pelajaran:
 - [BRD](08-brd.md)
 - [PRD](09-prd.md)
 - [SRS](10-srs.md)
+- [PRODUCT.md](../PRODUCT.md)
+- [DESIGN.md](../DESIGN.md)
 
 ## 12. Disclaimer
 

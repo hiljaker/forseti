@@ -63,6 +63,9 @@ export function DashboardKpiStrip({ summary }: { summary: ReportSummary }) {
         gap: "1px",
         backgroundColor: "divider",
         overflow: "hidden",
+        "& > :last-child": {
+          gridColumn: { xs: "1 / -1", md: "auto" },
+        },
       }}
     >
       <KpiCell

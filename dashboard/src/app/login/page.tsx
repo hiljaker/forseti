@@ -98,40 +98,24 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             <Box
               key={layer.name}
               sx={{
-                display: "flex",
-                alignItems: "baseline",
-                gap: 2,
                 py: 1.75,
                 borderBottom: "1px solid rgba(255, 252, 246, 0.16)",
               }}
             >
+              <Typography component="span" sx={{ fontWeight: 600, fontSize: "0.875rem" }}>
+                {layer.name}
+              </Typography>
               <Typography
                 component="span"
                 sx={{
-                  fontFamily: fontFamilies.mono,
-                  fontSize: "0.75rem",
-                  color: "rgba(255, 252, 246, 0.6)",
-                  minWidth: 26,
+                  display: "block",
+                  mt: 0.25,
+                  fontSize: "0.78rem",
+                  color: "rgba(255, 252, 246, 0.72)",
                 }}
               >
-                {String(layers.indexOf(layer) + 1).padStart(2, "0")}
+                {layer.note}
               </Typography>
-              <Box>
-                <Typography component="span" sx={{ fontWeight: 600, fontSize: "0.875rem" }}>
-                  {layer.name}
-                </Typography>
-                <Typography
-                  component="span"
-                  sx={{
-                    display: "block",
-                    mt: 0.25,
-                    fontSize: "0.78rem",
-                    color: "rgba(255, 252, 246, 0.64)",
-                  }}
-                >
-                  {layer.note}
-                </Typography>
-              </Box>
             </Box>
           ))}
         </Stack>
@@ -172,7 +156,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
               Masuk ke workspace
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              Gunakan organisasi, email, dan password yang diberikan admin Anda.
+              Gunakan slug organisasi, email, dan password yang diberikan admin Anda.
             </Typography>
           </Stack>
           <LoginForm redirectTo={redirectTo} />

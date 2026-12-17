@@ -62,6 +62,9 @@ function KpiSkeleton() {
         gap: "1px",
         backgroundColor: "divider",
         overflow: "hidden",
+        "& > :last-child": {
+          gridColumn: { xs: "1 / -1", md: "auto" },
+        },
       }}
     >
       {Array.from({ length: 5 }, (_, index) => (

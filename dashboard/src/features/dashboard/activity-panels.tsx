@@ -70,7 +70,8 @@ export function RecentRunsPanel({ runs }: { runs: ReconciliationRun[] }) {
     <PanelShell title="Run terakhir" linkHref="/runs" linkLabel="Semua runs">
       {runs.length === 0 ? (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-          Belum ada reconciliation run.
+          Belum ada reconciliation run. Trigger run dari halaman Runs setelah data
+          provider diimpor.
         </Typography>
       ) : (
         <>
@@ -145,7 +146,8 @@ export function RecentIngestionPanel({ imports }: { imports: ImportBatch[] }) {
     <PanelShell title="Ingestion terbaru" linkHref="/ingestion" linkLabel="Lihat ingestion">
       {imports.length === 0 ? (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-          Belum ada file yang diimpor.
+          Belum ada file yang diimpor. Upload laporan provider atau mutasi bank dari
+          halaman Ingestion.
         </Typography>
       ) : (
         <Box

@@ -12,6 +12,11 @@ paths = [
   '''deploy/observability/.*''',
   '''test/.*''',
   '''docs/.*''',
+  '''dashboard/node_modules/.*''',
+  '''dashboard/\.next/.*''',
+  '''dashboard/\.e2e/.*''',
+  '''dashboard/playwright-report/.*''',
+  '''dashboard/test-results/.*''',
 ]
 regexes = [
   '''forseti-secret''',

@@ -5,6 +5,7 @@ import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Paper from "@mui/material/Paper";
+import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -122,7 +123,14 @@ export function SettingsOrganizationSection() {
   const organizationQuery = useQuery(queries.organization());
 
   if (organizationQuery.isPending) {
-    return null;
+    return (
+      <Paper sx={{ p: 2.5, maxWidth: 720 }}>
+        <Skeleton variant="text" width="30%" height={30} />
+        <Skeleton variant="rounded" height={40} sx={{ mt: 2 }} />
+        <Skeleton variant="rounded" height={40} sx={{ mt: 1.5 }} />
+        <Skeleton variant="rounded" width={150} height={36} sx={{ mt: 2 }} />
+      </Paper>
+    );
   }
   if (organizationQuery.isError) {
     return <QueryErrorNotice message="Organisasi tidak dapat dimuat." />;
