@@ -174,3 +174,176 @@ func TestPaymentRunCreatesMissingProviderExceptionOnlyAfterDue(t *testing.T) {
 		t.Errorf("run exception_count = %d, want 1", loaded.ExceptionCount)
 	}
 }
+
+func TestListExceptionsFiltersAndAnalystScope(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "List Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	tenant, _ := repository.NewTenant(org.ID)
+	otherOrg, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Other Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization(other) error = %v", err)
+	}
+	otherTenant, _ := repository.NewTenant(otherOrg.ID)
+	userA := uuid.New()
+	userB := uuid.New()
+	create := func(tnt repository.Tenant, reason string) domain.ExceptionCase {
+		t.Helper()
+		created, wasCreated, err := repo.CreateExceptionIfAbsent(ctx, repository.CreateExceptionParams{
+			Tenant:     tnt,
+			ReasonCode: reason,
+			EntityType: "expected_payment",
+			EntityID:   uuid.New(),
+			Currency:   "IDR",
+			Audit:      testAuditInfo(),
+		})
+		if err != nil || !wasCreated {
+			t.Fatalf("CreateExceptionIfAbsent(%s) created=%v err=%v", reason, wasCreated, err)
+		}
+		return created
+	}
+	base := time.Date(2026, 1, 10, 2, 0, 0, 0, time.UTC)
+	e1 := create(tenant, "MISSING_PROVIDER_RECORD")
+	e2 := create(tenant, "PAYOUT_MISMATCH")
+	e3 := create(tenant, "FEE_DISCREPANCY")
+	other := create(otherTenant, "MISSING_PROVIDER_RECORD")
+	updates := []struct {
+		id       uuid.UUID
+		assignee *uuid.UUID
+		status   domain.ExceptionStatus
+		openedAt time.Time
+	}{
+		{id: e1.ID, status: domain.ExceptionStatusOpen, openedAt: base},
+		{id: e2.ID, assignee: &userA, status: domain.ExceptionStatusAssigned, openedAt: base.Add(time.Minute)},
+		{id: e3.ID, assignee: &userB, status: domain.ExceptionStatusInReview, openedAt: base.Add(2 * time.Minute)},
+	}
+	for _, update := range updates {
+		if _, err := testPool.Exec(ctx, `UPDATE exception_cases SET assignee_id = $1, status = $2, opened_at = $3 WHERE organization_id = $4 AND id = $5`,
+			update.assignee, string(update.status), update.openedAt, tenant.OrganizationID(), update.id); err != nil {
+			t.Fatalf("update exception %s: %v", update.id, err)
+		}
+	}
+
+	listIDs := func(params repository.ListExceptionsParams) []uuid.UUID {
+		t.Helper()
+		params.Tenant = tenant
+		items, err := repo.ListExceptions(ctx, params)
+		if err != nil {
+			t.Fatalf("ListExceptions() error = %v", err)
+		}
+		ids := make([]uuid.UUID, 0, len(items))
+		for _, item := range items {
+			ids = append(ids, item.ID)
+		}
+		return ids
+	}
+	analystA := repository.ListExceptionsParams{RestrictToAssignee: true, ViewerUserID: &userA, Limit: 10}
+	if ids := listIDs(analystA); len(ids) != 2 || ids[0] != e2.ID || ids[1] != e1.ID {
+		t.Errorf("analyst A sees %v, want [%s %s]", ids, e2.ID, e1.ID)
+	}
+	layerPayment := domain.ExceptionLayerPayment
+	analystLayer := analystA
+	analystLayer.Layer = &layerPayment
+	if ids := listIDs(analystLayer); len(ids) != 1 || ids[0] != e1.ID {
+		t.Errorf("analyst A layer payment sees %v, want [%s]", ids, e1.ID)
+	}
+	supervisor := repository.ListExceptionsParams{Limit: 10}
+	if ids := listIDs(supervisor); len(ids) != 3 || ids[0] != e3.ID || ids[1] != e2.ID || ids[2] != e1.ID {
+		t.Errorf("supervisor sees %v, want [%s %s %s]", ids, e3.ID, e2.ID, e1.ID)
+	}
+	layerBank := domain.ExceptionLayerBank
+	supervisorBank := supervisor
+	supervisorBank.Layer = &layerBank
+	if ids := listIDs(supervisorBank); len(ids) != 1 || ids[0] != e2.ID {
+		t.Errorf("layer bank sees %v, want [%s]", ids, e2.ID)
+	}
+	severityMedium := domain.ExceptionSeverityMedium
+	supervisorMedium := supervisor
+	supervisorMedium.Severity = &severityMedium
+	if ids := listIDs(supervisorMedium); len(ids) != 1 || ids[0] != e3.ID {
+		t.Errorf("severity medium sees %v, want [%s]", ids, e3.ID)
+	}
+	statusAssigned := domain.ExceptionStatusAssigned
+	supervisorAssigned := supervisor
+	supervisorAssigned.Status = &statusAssigned
+	if ids := listIDs(supervisorAssigned); len(ids) != 1 || ids[0] != e2.ID {
+		t.Errorf("status assigned sees %v, want [%s]", ids, e2.ID)
+	}
+	exceptionType := "missing_provider_record"
+	supervisorType := supervisor
+	supervisorType.Type = &exceptionType
+	if ids := listIDs(supervisorType); len(ids) != 1 || ids[0] != e1.ID {
+		t.Errorf("type filter sees %v, want [%s]", ids, e1.ID)
+	}
+	assigneeB := supervisor
+	assigneeB.AssigneeID = &userB
+	if ids := listIDs(assigneeB); len(ids) != 1 || ids[0] != e3.ID {
+		t.Errorf("assignee filter sees %v, want [%s]", ids, e3.ID)
+	}
+	analystFilterB := analystA
+	analystFilterB.AssigneeID = &userB
+	if ids := listIDs(analystFilterB); len(ids) != 0 {
+		t.Errorf("analyst A filtering assignee B sees %v, want none", ids)
+	}
+	first, err := repo.ListExceptions(ctx, repository.ListExceptionsParams{
+		Tenant: tenant, Limit: 2,
+	})
+	if err != nil {
+		t.Fatalf("ListExceptions(first page) error = %v", err)
+	}
+	if len(first) != 2 || first[0].ID != e3.ID || first[1].ID != e2.ID {
+		t.Fatalf("first page = %+v", first)
+	}
+	second, err := repo.ListExceptions(ctx, repository.ListExceptionsParams{
+		Tenant:         tenant,
+		Limit:          2,
+		BeforeOpenedAt: &first[1].OpenedAt,
+		BeforeID:       &first[1].ID,
+	})
+	if err != nil {
+		t.Fatalf("ListExceptions(second page) error = %v", err)
+	}
+	if len(second) != 1 || second[0].ID != e1.ID {
+		t.Errorf("second page = %+v, want [%s]", second, e1.ID)
+	}
+	if _, err := repo.GetExceptionCase(ctx, tenant, other.ID); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("GetExceptionCase(cross-org) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestListExceptionActionsAndBankGetters(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Detail Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	tenant, _ := repository.NewTenant(org.ID)
+	created, _, err := repo.CreateExceptionIfAbsent(ctx, repository.CreateExceptionParams{
+		Tenant:     tenant,
+		ReasonCode: "MISSING_PROVIDER_RECORD",
+		EntityType: "expected_payment",
+		EntityID:   uuid.New(),
+		Currency:   "IDR",
+		Audit:      testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateExceptionIfAbsent() error = %v", err)
+	}
+	actions, err := repo.ListExceptionActions(ctx, tenant, created.ID)
+	if err != nil {
+		t.Fatalf("ListExceptionActions() error = %v", err)
+	}
+	if len(actions) != 1 || actions[0].Action != "create" {
+		t.Errorf("actions = %+v", actions)
+	}
+	if _, err := repo.GetBankStatement(ctx, tenant, uuid.New()); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("GetBankStatement(missing) error = %v, want ErrNotFound", err)
+	}
+	if _, err := repo.GetBankStatementEntry(ctx, tenant, uuid.New()); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("GetBankStatementEntry(missing) error = %v, want ErrNotFound", err)
+	}
+}

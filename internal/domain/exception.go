@@ -24,6 +24,15 @@ const (
 	ExceptionSeverityLow      ExceptionSeverity = "low"
 )
 
+func (l ExceptionLayer) Valid() bool {
+	switch l {
+	case ExceptionLayerPayment, ExceptionLayerSettlement, ExceptionLayerBank:
+		return true
+	default:
+		return false
+	}
+}
+
 type ExceptionStatus string
 
 const (
@@ -35,6 +44,30 @@ const (
 	ExceptionStatusClosed          ExceptionStatus = "closed"
 	ExceptionStatusReopened        ExceptionStatus = "reopened"
 )
+
+func (s ExceptionSeverity) Valid() bool {
+	switch s {
+	case ExceptionSeverityCritical, ExceptionSeverityHigh, ExceptionSeverityMedium, ExceptionSeverityLow:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s ExceptionStatus) Valid() bool {
+	switch s {
+	case ExceptionStatusOpen,
+		ExceptionStatusAssigned,
+		ExceptionStatusInReview,
+		ExceptionStatusPendingApproval,
+		ExceptionStatusResolved,
+		ExceptionStatusClosed,
+		ExceptionStatusReopened:
+		return true
+	default:
+		return false
+	}
+}
 
 type ExceptionCase struct {
 	ID             uuid.UUID

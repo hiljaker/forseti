@@ -1,0 +1,432 @@
+package exception
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/hiljaker/forseti/internal/domain"
+	"github.com/hiljaker/forseti/internal/repository"
+)
+
+type fakeStore struct {
+	Store
+
+	listParams repository.ListExceptionsParams
+	listItems  []domain.ExceptionCase
+	listErr    error
+
+	exception      domain.ExceptionCase
+	exceptionErr   error
+	actions        []domain.ExceptionAction
+	auditEvents    []domain.AuditEvent
+	actionsErr     error
+	auditEventsErr error
+
+	expectedPayment    domain.ExpectedPayment
+	expectedPaymentErr error
+	attempts           []domain.PaymentAttempt
+	attemptsErr        error
+	allocations        []domain.Allocation
+	allocationsErr     error
+	paymentAttempt     domain.PaymentAttempt
+	paymentAttemptErr  error
+
+	providerAccount    domain.ProviderAccount
+	providerAccountErr error
+	transactions       map[uuid.UUID]domain.ProviderTransaction
+	transactionsErr    error
+
+	financialEntry    domain.FinancialEntry
+	financialEntryErr error
+
+	bankAccount      domain.BankAccount
+	bankAccountErr   error
+	bankStatement    domain.BankStatement
+	statementErr     error
+	statementEntry   domain.BankStatementEntry
+	entryErr         error
+	statementList    []domain.BankStatementEntry
+	statementListErr error
+	bankEntries      []domain.BankEntry
+	bankEntriesErr   error
+	bankEntry        domain.BankEntry
+	bankEntryErr     error
+
+	payout             domain.Payout
+	payoutErr          error
+	settlementBatch    domain.SettlementBatchDetail
+	settlementBatchErr error
+}
+
+func (f *fakeStore) ListExceptions(_ context.Context, params repository.ListExceptionsParams) ([]domain.ExceptionCase, error) {
+	f.listParams = params
+	return f.listItems, f.listErr
+}
+
+func (f *fakeStore) GetExceptionCase(context.Context, repository.Tenant, uuid.UUID) (domain.ExceptionCase, error) {
+	return f.exception, f.exceptionErr
+}
+
+func (f *fakeStore) ListExceptionActions(context.Context, repository.Tenant, uuid.UUID) ([]domain.ExceptionAction, error) {
+	return f.actions, f.actionsErr
+}
+
+func (f *fakeStore) ListAuditEventsByEntity(context.Context, repository.Tenant, string, uuid.UUID) ([]domain.AuditEvent, error) {
+	return f.auditEvents, f.auditEventsErr
+}
+
+func (f *fakeStore) GetExpectedPayment(context.Context, repository.Tenant, uuid.UUID) (domain.ExpectedPayment, error) {
+	return f.expectedPayment, f.expectedPaymentErr
+}
+
+func (f *fakeStore) GetPaymentAttempt(context.Context, repository.Tenant, uuid.UUID) (domain.PaymentAttempt, error) {
+	return f.paymentAttempt, f.paymentAttemptErr
+}
+
+func (f *fakeStore) ListPaymentAttemptsByExpectedPayment(context.Context, repository.Tenant, uuid.UUID) ([]domain.PaymentAttempt, error) {
+	return f.attempts, f.attemptsErr
+}
+
+func (f *fakeStore) ListAllocationsByExpectedPayment(context.Context, repository.Tenant, uuid.UUID) ([]domain.Allocation, error) {
+	return f.allocations, f.allocationsErr
+}
+
+func (f *fakeStore) GetProviderAccount(context.Context, repository.Tenant, uuid.UUID) (domain.ProviderAccount, error) {
+	return f.providerAccount, f.providerAccountErr
+}
+
+func (f *fakeStore) GetProviderTransaction(_ context.Context, _ repository.Tenant, id uuid.UUID) (domain.ProviderTransaction, error) {
+	if f.transactionsErr != nil {
+		return domain.ProviderTransaction{}, f.transactionsErr
+	}
+	transaction, ok := f.transactions[id]
+	if !ok {
+		return domain.ProviderTransaction{}, repository.ErrNotFound
+	}
+	return transaction, nil
+}
+
+func (f *fakeStore) GetFinancialEntry(context.Context, repository.Tenant, uuid.UUID) (domain.FinancialEntry, error) {
+	return f.financialEntry, f.financialEntryErr
+}
+
+func (f *fakeStore) GetBankAccount(context.Context, repository.Tenant, uuid.UUID) (domain.BankAccount, error) {
+	return f.bankAccount, f.bankAccountErr
+}
+
+func (f *fakeStore) GetBankStatement(context.Context, repository.Tenant, uuid.UUID) (domain.BankStatement, error) {
+	return f.bankStatement, f.statementErr
+}
+
+func (f *fakeStore) GetBankStatementEntry(context.Context, repository.Tenant, uuid.UUID) (domain.BankStatementEntry, error) {
+	return f.statementEntry, f.entryErr
+}
+
+func (f *fakeStore) ListBankStatementEntries(context.Context, repository.Tenant, uuid.UUID) ([]domain.BankStatementEntry, error) {
+	return f.statementList, f.statementListErr
+}
+
+func (f *fakeStore) ListBankEntriesByStatement(context.Context, repository.Tenant, uuid.UUID) ([]domain.BankEntry, error) {
+	return f.bankEntries, f.bankEntriesErr
+}
+
+func (f *fakeStore) GetBankEntry(context.Context, repository.Tenant, uuid.UUID) (domain.BankEntry, error) {
+	return f.bankEntry, f.bankEntryErr
+}
+
+func (f *fakeStore) GetPayout(context.Context, repository.Tenant, uuid.UUID) (domain.Payout, error) {
+	return f.payout, f.payoutErr
+}
+
+func (f *fakeStore) GetSettlementBatch(context.Context, repository.Tenant, uuid.UUID) (domain.SettlementBatchDetail, error) {
+	return f.settlementBatch, f.settlementBatchErr
+}
+
+func testTenant(t *testing.T) repository.Tenant {
+	t.Helper()
+	tenant, err := repository.NewTenant(uuid.New())
+	if err != nil {
+		t.Fatalf("NewTenant() error = %v", err)
+	}
+	return tenant
+}
+
+func analystViewer(userID uuid.UUID) Viewer {
+	return Viewer{
+		UserID: &userID,
+		Roles:  []domain.Role{{Name: domain.RoleAnalyst}},
+	}
+}
+
+func TestListValidatesFilters(t *testing.T) {
+	store := &fakeStore{}
+	service := NewService(store)
+	tenant := testTenant(t)
+	_, err := service.List(context.Background(), tenant, analystViewer(uuid.New()), ListInput{
+		Layer:    "invalid",
+		Severity: "urgent",
+		Status:   "unknown",
+		Cursor:   "not-base64",
+		Limit:    500,
+	})
+	var validation *ValidationError
+	if !errors.As(err, &validation) {
+		t.Fatalf("List() error = %v, want ValidationError", err)
+	}
+	fields := make(map[string]bool, len(validation.Fields))
+	for _, field := range validation.Fields {
+		fields[field.Field] = true
+	}
+	for _, expected := range []string{"layer", "severity", "status", "cursor", "limit"} {
+		if !fields[expected] {
+			t.Errorf("missing validation field %q; fields=%+v", expected, validation.Fields)
+		}
+	}
+}
+
+func TestListAnalystScopeAndPagination(t *testing.T) {
+	now := time.Date(2026, 1, 10, 9, 0, 0, 0, time.UTC)
+	exceptions := []domain.ExceptionCase{
+		{ID: uuid.New(), OpenedAt: now},
+		{ID: uuid.New(), OpenedAt: now.Add(-time.Hour)},
+		{ID: uuid.New(), OpenedAt: now.Add(-2 * time.Hour)},
+	}
+	store := &fakeStore{listItems: exceptions}
+	service := NewService(store)
+	tenant := testTenant(t)
+	userID := uuid.New()
+	assigneeID := uuid.New()
+	result, err := service.List(context.Background(), tenant, analystViewer(userID), ListInput{
+		Layer:      "PAYMENT",
+		Type:       "Missing_Provider_Record",
+		Severity:   "HIGH",
+		Status:     "OPEN",
+		AssigneeID: &assigneeID,
+		Limit:      2,
+	})
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(result.Exceptions) != 2 || result.NextCursor == "" {
+		t.Fatalf("result = %+v", result)
+	}
+	if !store.listParams.RestrictToAssignee {
+		t.Error("analyst list must restrict to assignee scope")
+	}
+	if store.listParams.ViewerUserID == nil || *store.listParams.ViewerUserID != userID {
+		t.Errorf("viewer user id = %v, want %s", store.listParams.ViewerUserID, userID)
+	}
+	if store.listParams.Layer == nil || *store.listParams.Layer != domain.ExceptionLayerPayment {
+		t.Errorf("layer = %v, want payment", store.listParams.Layer)
+	}
+	if store.listParams.Type == nil || *store.listParams.Type != "missing_provider_record" {
+		t.Errorf("type = %v", store.listParams.Type)
+	}
+	if store.listParams.Severity == nil || *store.listParams.Severity != domain.ExceptionSeverityHigh {
+		t.Errorf("severity = %v", store.listParams.Severity)
+	}
+	if store.listParams.Status == nil || *store.listParams.Status != domain.ExceptionStatusOpen {
+		t.Errorf("status = %v", store.listParams.Status)
+	}
+	if store.listParams.AssigneeID == nil || *store.listParams.AssigneeID != assigneeID {
+		t.Errorf("assignee filter = %v", store.listParams.AssigneeID)
+	}
+	if store.listParams.Limit != 3 {
+		t.Errorf("limit = %d, want 3 (limit+1)", store.listParams.Limit)
+	}
+	decodedAt, decodedID, err := decodeCursor(result.NextCursor)
+	if err != nil {
+		t.Fatalf("decodeCursor() error = %v", err)
+	}
+	if !decodedAt.Equal(exceptions[1].OpenedAt) || decodedID != exceptions[1].ID {
+		t.Errorf("cursor = %s/%s, want %s/%s", decodedAt, decodedID, exceptions[1].OpenedAt, exceptions[1].ID)
+	}
+
+	store.listItems = exceptions[2:]
+	_, err = service.List(context.Background(), tenant, Viewer{
+		UserID: &userID,
+		Roles:  []domain.Role{{Name: domain.RoleSupervisor}},
+	}, ListInput{Cursor: result.NextCursor, Limit: 2})
+	if err != nil {
+		t.Fatalf("List(supervisor) error = %v", err)
+	}
+	if store.listParams.RestrictToAssignee {
+		t.Error("supervisor list must not restrict to assignee scope")
+	}
+	if store.listParams.ViewerUserID != nil {
+		t.Errorf("supervisor viewer user id = %v, want nil", store.listParams.ViewerUserID)
+	}
+	if store.listParams.BeforeOpenedAt == nil || !store.listParams.BeforeOpenedAt.Equal(exceptions[1].OpenedAt) {
+		t.Errorf("before opened at = %v", store.listParams.BeforeOpenedAt)
+	}
+	if store.listParams.BeforeID == nil || *store.listParams.BeforeID != exceptions[1].ID {
+		t.Errorf("before id = %v", store.listParams.BeforeID)
+	}
+}
+
+func TestListLimitsAnalystWithoutUserToUnassigned(t *testing.T) {
+	store := &fakeStore{}
+	service := NewService(store)
+	_, err := service.List(context.Background(), testTenant(t), Viewer{
+		Roles: []domain.Role{{Name: domain.RoleAnalyst}},
+	}, ListInput{})
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if !store.listParams.RestrictToAssignee || store.listParams.ViewerUserID != nil {
+		t.Errorf("params = %+v, want restricted with nil viewer", store.listParams)
+	}
+	if store.listParams.Limit != 51 {
+		t.Errorf("default limit = %d, want 51 (limit+1)", store.listParams.Limit)
+	}
+}
+
+func TestGetAnalystVisibility(t *testing.T) {
+	ownerID := uuid.New()
+	otherID := uuid.New()
+	store := &fakeStore{exception: domain.ExceptionCase{
+		ID:         uuid.New(),
+		AssigneeID: &ownerID,
+		EntityType: "unknown",
+	}}
+	service := NewService(store)
+	tenant := testTenant(t)
+	_, err := service.Get(context.Background(), tenant, analystViewer(otherID), store.exception.ID)
+	if !errors.Is(err, repository.ErrNotFound) {
+		t.Fatalf("Get(other analyst) error = %v, want ErrNotFound", err)
+	}
+	detail, err := service.Get(context.Background(), tenant, analystViewer(ownerID), store.exception.ID)
+	if err != nil {
+		t.Fatalf("Get(owner) error = %v", err)
+	}
+	if detail.Exception.ID != store.exception.ID {
+		t.Errorf("exception id = %s", detail.Exception.ID)
+	}
+	if _, err := service.Get(context.Background(), tenant, Viewer{
+		Roles: []domain.Role{{Name: domain.RoleSupervisor}},
+	}, store.exception.ID); err != nil {
+		t.Fatalf("Get(supervisor) error = %v", err)
+	}
+}
+
+func TestGetBuildsMerchantProviderSources(t *testing.T) {
+	ctx := context.Background()
+	providerAccountID := uuid.New()
+	expectedID := uuid.New()
+	tx1ID := uuid.New()
+	tx2ID := uuid.New()
+	attemptID := uuid.New()
+	actions := []domain.ExceptionAction{{ID: uuid.New(), Action: "create", ActorType: domain.AuditActorUser}}
+	auditEvents := []domain.AuditEvent{{ID: uuid.New(), Action: "exception.create", EntityType: "exception"}}
+	store := &fakeStore{
+		exception: domain.ExceptionCase{
+			ID:         uuid.New(),
+			EntityType: "expected_payment",
+			EntityID:   expectedID,
+			Evidence: json.RawMessage(`{
+				"provider_transaction_id":"` + tx2ID.String() + `",
+				"bank_statement_id":"` + uuid.NewString() + `"
+			}`),
+		},
+		actions:     actions,
+		auditEvents: auditEvents,
+		expectedPayment: domain.ExpectedPayment{
+			ID:                expectedID,
+			ProviderAccountID: providerAccountID,
+			Currency:          "IDR",
+		},
+		attempts: []domain.PaymentAttempt{{ID: attemptID, ExpectedPaymentID: expectedID}},
+		allocations: []domain.Allocation{
+			{ProviderTransactionID: tx1ID},
+			{ProviderTransactionID: tx2ID},
+		},
+		providerAccount: domain.ProviderAccount{ID: providerAccountID, ProviderCode: "alpha", Name: "Alpha"},
+		transactions: map[uuid.UUID]domain.ProviderTransaction{
+			tx1ID: {ID: tx1ID, ProviderAccountID: providerAccountID, ProviderTransactionID: "TRX-1"},
+			tx2ID: {ID: tx2ID, ProviderAccountID: providerAccountID, ProviderTransactionID: "TRX-2"},
+		},
+		statementErr: repository.ErrNotFound,
+	}
+	service := NewService(store)
+	detail, err := service.Get(ctx, testTenant(t), analystViewer(uuid.New()), store.exception.ID)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if detail.Merchant.ExpectedPayment == nil || detail.Merchant.ExpectedPayment.ID != expectedID {
+		t.Errorf("expected payment = %+v", detail.Merchant.ExpectedPayment)
+	}
+	if len(detail.Merchant.PaymentAttempts) != 1 || detail.Merchant.PaymentAttempts[0].ID != attemptID {
+		t.Errorf("payment attempts = %+v", detail.Merchant.PaymentAttempts)
+	}
+	if detail.Provider.ProviderAccount == nil || detail.Provider.ProviderAccount.ID != providerAccountID {
+		t.Errorf("provider account = %+v", detail.Provider.ProviderAccount)
+	}
+	if len(detail.Provider.ProviderTransactions) != 2 {
+		t.Errorf("provider transactions = %+v", detail.Provider.ProviderTransactions)
+	}
+	if len(detail.Actions) != 1 || len(detail.AuditEvents) != 1 {
+		t.Errorf("actions=%d audit=%d", len(detail.Actions), len(detail.AuditEvents))
+	}
+}
+
+func TestGetBuildsBankSources(t *testing.T) {
+	ctx := context.Background()
+	bankAccountID := uuid.New()
+	statementID := uuid.New()
+	entryID := uuid.New()
+	bankEntryID := uuid.New()
+	store := &fakeStore{
+		exception: domain.ExceptionCase{
+			ID:         uuid.New(),
+			EntityType: "bank_statement",
+			EntityID:   statementID,
+		},
+		bankAccount:   domain.BankAccount{ID: bankAccountID, BankName: "Bank Demo"},
+		bankStatement: domain.BankStatement{ID: statementID, BankAccountID: bankAccountID},
+		statementList: []domain.BankStatementEntry{{ID: entryID, BankStatementID: statementID, RowNumber: 1}},
+		bankEntries:   []domain.BankEntry{{ID: bankEntryID, BankAccountID: bankAccountID, StatementEntryID: &entryID}},
+	}
+	service := NewService(store)
+	detail, err := service.Get(ctx, testTenant(t), analystViewer(uuid.New()), store.exception.ID)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if detail.Bank.BankAccount == nil || detail.Bank.BankAccount.ID != bankAccountID {
+		t.Errorf("bank account = %+v", detail.Bank.BankAccount)
+	}
+	if detail.Bank.BankStatement == nil || detail.Bank.BankStatement.ID != statementID {
+		t.Errorf("bank statement = %+v", detail.Bank.BankStatement)
+	}
+	if len(detail.Bank.BankStatementEntries) != 1 || detail.Bank.BankStatementEntries[0].ID != entryID {
+		t.Errorf("bank statement entries = %+v", detail.Bank.BankStatementEntries)
+	}
+	if len(detail.Bank.BankEntries) != 1 || detail.Bank.BankEntries[0].ID != bankEntryID {
+		t.Errorf("bank entries = %+v", detail.Bank.BankEntries)
+	}
+}
+
+func TestGetIgnoresMissingEvidenceReference(t *testing.T) {
+	store := &fakeStore{
+		exception: domain.ExceptionCase{
+			ID:         uuid.New(),
+			EntityType: "expected_payment",
+			EntityID:   uuid.New(),
+			Evidence:   json.RawMessage(`{"provider_transaction_id":"` + uuid.NewString() + `"}`),
+		},
+		expectedPaymentErr: repository.ErrNotFound,
+		transactions:       map[uuid.UUID]domain.ProviderTransaction{},
+	}
+	service := NewService(store)
+	detail, err := service.Get(context.Background(), testTenant(t), analystViewer(uuid.New()), store.exception.ID)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if detail.Merchant.ExpectedPayment != nil || len(detail.Provider.ProviderTransactions) != 0 {
+		t.Errorf("detail = %+v", detail)
+	}
+}

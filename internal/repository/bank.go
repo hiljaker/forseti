@@ -39,6 +39,58 @@ func (r *Repository) GetBankStatementByImport(ctx context.Context, tenant Tenant
 	return bankStatementFromRow(row), nil
 }
 
+func (r *Repository) GetBankStatement(ctx context.Context, tenant Tenant, id uuid.UUID) (domain.BankStatement, error) {
+	row, err := r.queries.GetBankStatement(ctx, sqlcgen.GetBankStatementParams{
+		ID:             id,
+		OrganizationID: tenant.OrganizationID(),
+	})
+	if err != nil {
+		return domain.BankStatement{}, mapError(err)
+	}
+	return bankStatementFromRow(row), nil
+}
+
+func (r *Repository) GetBankStatementEntry(ctx context.Context, tenant Tenant, id uuid.UUID) (domain.BankStatementEntry, error) {
+	row, err := r.queries.GetBankStatementEntry(ctx, sqlcgen.GetBankStatementEntryParams{
+		ID:             id,
+		OrganizationID: tenant.OrganizationID(),
+	})
+	if err != nil {
+		return domain.BankStatementEntry{}, mapError(err)
+	}
+	return bankStatementEntryFromRow(row), nil
+}
+
+func (r *Repository) ListBankStatementEntries(ctx context.Context, tenant Tenant, bankStatementID uuid.UUID) ([]domain.BankStatementEntry, error) {
+	rows, err := r.queries.ListBankStatementEntries(ctx, sqlcgen.ListBankStatementEntriesParams{
+		OrganizationID:  tenant.OrganizationID(),
+		BankStatementID: bankStatementID,
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	items := make([]domain.BankStatementEntry, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, bankStatementEntryFromRow(row))
+	}
+	return items, nil
+}
+
+func (r *Repository) ListBankEntriesByStatement(ctx context.Context, tenant Tenant, bankStatementID uuid.UUID) ([]domain.BankEntry, error) {
+	rows, err := r.queries.ListBankEntriesByStatement(ctx, sqlcgen.ListBankEntriesByStatementParams{
+		OrganizationID:  tenant.OrganizationID(),
+		BankStatementID: bankStatementID,
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	items := make([]domain.BankEntry, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, bankEntryFromRow(row))
+	}
+	return items, nil
+}
+
 func (r *Repository) CreateBankStatementIfAbsent(ctx context.Context, params CreateBankStatementParams) (domain.BankStatement, bool, error) {
 	id, err := newID()
 	if err != nil {

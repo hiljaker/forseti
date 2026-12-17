@@ -230,3 +230,91 @@ func (q *Queries) ListExceptionActions(ctx context.Context, arg ListExceptionAct
 	}
 	return items, nil
 }
+
+const listExceptions = `-- name: ListExceptions :many
+SELECT id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence FROM exception_cases
+WHERE organization_id = $1
+  AND ($3::text IS NULL OR layer = $3::text)
+  AND ($4::text IS NULL OR type = $4::text)
+  AND ($5::text IS NULL OR severity = $5::text)
+  AND ($6::text IS NULL OR status = $6::text)
+  AND ($7::uuid IS NULL OR assignee_id = $7::uuid)
+  AND (
+      NOT $8::boolean
+      OR assignee_id IS NULL
+      OR assignee_id = $9::uuid
+  )
+  AND (
+      $10::timestamptz IS NULL
+      OR (opened_at, id) < ($10::timestamptz, $11::uuid)
+  )
+ORDER BY opened_at DESC, id DESC
+LIMIT $2
+`
+
+type ListExceptionsParams struct {
+	OrganizationID     uuid.UUID
+	Limit              int32
+	Layer              pgtype.Text
+	Type               pgtype.Text
+	Severity           pgtype.Text
+	Status             pgtype.Text
+	AssigneeID         pgtype.UUID
+	RestrictToAssignee bool
+	ViewerUserID       pgtype.UUID
+	BeforeOpenedAt     pgtype.Timestamptz
+	BeforeID           pgtype.UUID
+}
+
+func (q *Queries) ListExceptions(ctx context.Context, arg ListExceptionsParams) ([]ExceptionCase, error) {
+	rows, err := q.db.Query(ctx, listExceptions,
+		arg.OrganizationID,
+		arg.Limit,
+		arg.Layer,
+		arg.Type,
+		arg.Severity,
+		arg.Status,
+		arg.AssigneeID,
+		arg.RestrictToAssignee,
+		arg.ViewerUserID,
+		arg.BeforeOpenedAt,
+		arg.BeforeID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ExceptionCase{}
+	for rows.Next() {
+		var i ExceptionCase
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.Layer,
+			&i.Type,
+			&i.ReasonCode,
+			&i.Severity,
+			&i.Status,
+			&i.EntityType,
+			&i.EntityID,
+			&i.AmountMinor,
+			&i.Currency,
+			&i.AssigneeID,
+			&i.RunID,
+			&i.OpenedAt,
+			&i.DueAt,
+			&i.ResolvedAt,
+			&i.ClosedAt,
+			&i.ResolutionType,
+			&i.ResolutionNote,
+			&i.Evidence,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

@@ -144,6 +144,79 @@ func (r *Repository) CreateExceptionIfAbsent(ctx context.Context, params CreateE
 	return created, wasCreated, nil
 }
 
+type ListExceptionsParams struct {
+	Tenant             Tenant
+	Layer              *domain.ExceptionLayer
+	Type               *string
+	Severity           *domain.ExceptionSeverity
+	Status             *domain.ExceptionStatus
+	AssigneeID         *uuid.UUID
+	RestrictToAssignee bool
+	ViewerUserID       *uuid.UUID
+	BeforeOpenedAt     *time.Time
+	BeforeID           *uuid.UUID
+	Limit              int
+}
+
+func (r *Repository) ListExceptions(ctx context.Context, params ListExceptionsParams) ([]domain.ExceptionCase, error) {
+	limit := params.Limit
+	if limit < 1 {
+		limit = 50
+	}
+	if limit > 201 {
+		limit = 201
+	}
+	var layer, severity, status *string
+	if params.Layer != nil {
+		value := string(*params.Layer)
+		layer = &value
+	}
+	if params.Severity != nil {
+		value := string(*params.Severity)
+		severity = &value
+	}
+	if params.Status != nil {
+		value := string(*params.Status)
+		status = &value
+	}
+	rows, err := r.queries.ListExceptions(ctx, sqlcgen.ListExceptionsParams{
+		OrganizationID:     params.Tenant.OrganizationID(),
+		Limit:              int32FromInt(limit),
+		Layer:              nullableTextPtr(layer),
+		Type:               nullableTextPtr(params.Type),
+		Severity:           nullableTextPtr(severity),
+		Status:             nullableTextPtr(status),
+		AssigneeID:         nullableUUID(params.AssigneeID),
+		RestrictToAssignee: params.RestrictToAssignee,
+		ViewerUserID:       nullableUUID(params.ViewerUserID),
+		BeforeOpenedAt:     nullableTimestamptz(params.BeforeOpenedAt),
+		BeforeID:           nullableUUID(params.BeforeID),
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	items := make([]domain.ExceptionCase, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, exceptionCaseFromRow(row))
+	}
+	return items, nil
+}
+
+func (r *Repository) ListExceptionActions(ctx context.Context, tenant Tenant, exceptionID uuid.UUID) ([]domain.ExceptionAction, error) {
+	rows, err := r.queries.ListExceptionActions(ctx, sqlcgen.ListExceptionActionsParams{
+		OrganizationID: tenant.OrganizationID(),
+		ExceptionID:    exceptionID,
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	items := make([]domain.ExceptionAction, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, exceptionActionFromRow(row))
+	}
+	return items, nil
+}
+
 func insertExceptionAction(ctx context.Context, queries *sqlcgen.Queries, tenant Tenant, exceptionID uuid.UUID, action, note string, before, after json.RawMessage, audit AuditInfo) (domain.ExceptionAction, error) {
 	if len(before) == 0 {
 		before = json.RawMessage(`{}`)

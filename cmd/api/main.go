@@ -18,6 +18,7 @@ import (
 	"github.com/hiljaker/forseti/internal/auth"
 	"github.com/hiljaker/forseti/internal/bank"
 	"github.com/hiljaker/forseti/internal/configuration"
+	"github.com/hiljaker/forseti/internal/exception"
 	"github.com/hiljaker/forseti/internal/ingestion"
 	"github.com/hiljaker/forseti/internal/matching"
 	"github.com/hiljaker/forseti/internal/organization"
@@ -118,6 +119,7 @@ func run() error {
 	reserveService := reserve.NewService(repo)
 	payoutService := payout.NewService(repo)
 	bankService := bank.NewService(repo)
+	exceptionService := exception.NewService(repo)
 
 	addr := cfg.HTTPAddr()
 	server := app.NewAPI(addr, app.APIDependencies{
@@ -138,6 +140,7 @@ func run() error {
 		Runs:                runService,
 		ManualMatch:         manualMatchService,
 		Candidates:          candidateService,
+		Exception:           exceptionService,
 		Reserve:             reserveService,
 		Payout:              payoutService,
 		Bank:                bankService,

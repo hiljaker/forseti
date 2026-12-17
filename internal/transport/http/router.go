@@ -31,6 +31,7 @@ type RouterConfig struct {
 	Runs                RunService
 	ManualMatch         ManualMatchService
 	Candidates          CandidateService
+	Exception           ExceptionService
 	Reserve             ReserveService
 	Payout              PayoutService
 	Bank                BankService
@@ -144,6 +145,11 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			protect(protected, http.MethodGet, "/candidates/:id", authz.PermissionFinancialRead, handleGetCandidate(cfg.Candidates, logger), logger)
 			protect(protected, http.MethodPost, "/candidates/:id/accept", authz.PermissionFinancialWrite, handleAcceptCandidate(cfg.Candidates, logger), logger)
 			protect(protected, http.MethodPost, "/candidates/:id/reject", authz.PermissionFinancialWrite, handleRejectCandidate(cfg.Candidates, logger), logger)
+		}
+
+		if cfg.Exception != nil {
+			protect(protected, http.MethodGet, "/exceptions", authz.PermissionFinancialRead, handleListExceptions(cfg.Exception, logger), logger)
+			protect(protected, http.MethodGet, "/exceptions/:id", authz.PermissionFinancialRead, handleGetException(cfg.Exception, logger), logger)
 		}
 
 		if cfg.Reserve != nil {

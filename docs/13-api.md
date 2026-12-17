@@ -387,7 +387,9 @@ Kandidat matching disimpan di `candidate_matches`. `accept` membuat manual match
 | POST   | `/v1/approvals/{id}/approve`           | supervisor         |
 | POST   | `/v1/approvals/{id}/reject`            | supervisor         |
 
-Untuk role analyst, list exception difilter ke `assignee_id = current_user OR assignee_id IS NULL`; supervisor/admin melihat semua dalam organisasi. Admin hanya read-only untuk data finansial.
+Untuk role analyst, list exception difilter ke `assignee_id = current_user OR assignee_id IS NULL`; supervisor/admin melihat semua dalam organisasi. Admin hanya read-only untuk data finansial. Detail exception milik analyst lain dan exception dari organisasi lain dibalas `404`.
+
+`GET /v1/exceptions` menerima filter `layer`, `type`, `severity`, `status`, `assignee_id`, `limit` (1–200, default 50), dan `cursor`; response memakai `{ "data": [...], "next_cursor": "..." | null }`. `GET /v1/exceptions/{id}` mengembalikan field exception, `evidence`, tiga sumber data (`merchant`: expected payment/payment attempts/financial entry, `provider`: provider account/provider transactions/settlement batch/payout, `bank`: bank account/bank statement/statement entries/bank entries), `actions`, dan `audit`. Sumber yang tidak tersedia untuk tipe exception tersebut bernilai kosong.
 
 Contoh action:
 
