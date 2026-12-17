@@ -24,6 +24,7 @@ import (
 	"github.com/hiljaker/forseti/internal/organization"
 	"github.com/hiljaker/forseti/internal/payment"
 	"github.com/hiljaker/forseti/internal/payout"
+	"github.com/hiljaker/forseti/internal/period"
 	"github.com/hiljaker/forseti/internal/platform/config"
 	"github.com/hiljaker/forseti/internal/platform/database"
 	"github.com/hiljaker/forseti/internal/platform/health"
@@ -123,6 +124,7 @@ func run() error {
 		VarianceToleranceMinor:            cfg.ExceptionVarianceToleranceMinor,
 		ManualMatchApprovalThresholdMinor: cfg.ManualMatchApprovalThresholdMinor,
 	})
+	periodService := period.NewService(repo)
 
 	addr := cfg.HTTPAddr()
 	server := app.NewAPI(addr, app.APIDependencies{
@@ -144,6 +146,7 @@ func run() error {
 		ManualMatch:         manualMatchService,
 		Candidates:          candidateService,
 		Exception:           exceptionService,
+		Period:              periodService,
 		Reserve:             reserveService,
 		Payout:              payoutService,
 		Bank:                bankService,

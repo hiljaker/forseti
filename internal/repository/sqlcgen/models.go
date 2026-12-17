@@ -457,6 +457,21 @@ type PayoutReturn struct {
 	CreatedAt      pgtype.Timestamptz
 }
 
+type Period struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	StartDate      pgtype.Date
+	EndDate        pgtype.Date
+	Timezone       string
+	Status         string
+	ClosedAt       pgtype.Timestamptz
+	ClosedBy       pgtype.UUID
+	ReopenedAt     pgtype.Timestamptz
+	ReopenedBy     pgtype.UUID
+	Version        int
+	CreatedAt      pgtype.Timestamptz
+}
+
 type ProviderAccount struct {
 	ID                 uuid.UUID
 	OrganizationID     uuid.UUID

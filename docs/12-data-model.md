@@ -777,9 +777,14 @@ tetap menjadi jejak immutable terpisah.
 | reopened_at     | TIMESTAMPTZ | nullable                                    |
 | reopened_by     | UUID        | nullable                                    |
 | version         | INT         |                                             |
+| created_at      | TIMESTAMPTZ | ditambah migration 000031                   |
 
 Unique: `(organization_id, start_date, end_date)`.
 Exclusion: `EXCLUDE USING gist (organization_id WITH =, daterange(start_date, end_date, '[]') WITH &&)` dengan ekstensi `btree_gist`, untuk mencegah overlap parsial.
+
+Catatan implementasi Sprint 10: migration `000031` membuat tabel `periods`
+beserta constraint dan index `(organization_id, start_date DESC, id DESC)`.
+Overlap parsial ditolak database (SQLSTATE `23P01` → `ErrConflict`).
 
 ### reconciliation_runs
 

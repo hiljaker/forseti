@@ -32,6 +32,7 @@ type RouterConfig struct {
 	ManualMatch         ManualMatchService
 	Candidates          CandidateService
 	Exception           ExceptionService
+	Period              PeriodService
 	Reserve             ReserveService
 	Payout              PayoutService
 	Bank                BankService
@@ -152,6 +153,12 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			protect(protected, http.MethodGet, "/exceptions/:id", authz.PermissionFinancialRead, handleGetException(cfg.Exception, logger), logger)
 			protect(protected, http.MethodPost, "/exceptions/:id/assign", authz.PermissionExceptionInvestigate, handleAssignException(cfg.Exception, logger), logger)
 			protect(protected, http.MethodPost, "/exceptions/:id/actions", authz.PermissionExceptionResolve, handleExceptionAction(cfg.Exception, logger), logger)
+		}
+
+		if cfg.Period != nil {
+			protect(protected, http.MethodGet, "/periods", authz.PermissionFinancialRead, handleListPeriods(cfg.Period, logger), logger)
+			protect(protected, http.MethodGet, "/periods/:id", authz.PermissionFinancialRead, handleGetPeriod(cfg.Period, logger), logger)
+			protect(protected, http.MethodPost, "/periods", authz.PermissionPeriodWrite, handleCreatePeriod(cfg.Period, logger), logger)
 		}
 
 		if cfg.Reserve != nil {

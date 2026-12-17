@@ -36,6 +36,8 @@ tags:
     description: Candidate matching untuk review manual.
   - name: Exceptions
     description: Queue, filter, dan detail exception dengan tiga sumber data.
+  - name: Periods
+    description: Periode rekonsiliasi GMT+7 dengan overlap exclusion.
   - name: Payouts
     description: Payout creation, status, dan allocation.
   - name: Bank entries
@@ -2002,6 +2004,80 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/Unprocessable"
+
+  /v1/periods:
+    get:
+      tags: [Periods]
+      operationId: listPeriods
+      summary: Daftar periode rekonsiliasi
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, closing, closed, pending_reopen, reopened]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Daftar periode
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PeriodList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Periods]
+      operationId: createPeriod
+      summary: Buat periode rekonsiliasi (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PeriodCreateRequest"
+      responses:
+        "201":
+          description: Periode dibuat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Period"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/periods/{id}:
+    get:
+      tags: [Periods]
+      operationId: getPeriod
+      summary: Detail periode
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      responses:
+        "200":
+          description: Periode
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Period"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
 components:
   securitySchemes:
@@ -4219,3 +4295,69 @@ components:
           nullable: true
         status:
           type: string
+    Period:
+      type: object
+      required: [id, start_date, end_date, timezone, status, version, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        start_date:
+          type: string
+          format: date
+        end_date:
+          type: string
+          format: date
+        timezone:
+          type: string
+          enum: ["GMT+7"]
+        status:
+          type: string
+          enum: [open, closing, closed, pending_reopen, reopened]
+        closed_at:
+          type: string
+          format: date-time
+          nullable: true
+        closed_by:
+          type: string
+          format: uuid
+          nullable: true
+        reopened_at:
+          type: string
+          format: date-time
+          nullable: true
+        reopened_by:
+          type: string
+          format: uuid
+          nullable: true
+        version:
+          type: integer
+          minimum: 1
+        created_at:
+          type: string
+          format: date-time
+    PeriodCreateRequest:
+      type: object
+      required: [start_date, end_date]
+      properties:
+        start_date:
+          type: string
+          format: date
+        end_date:
+          type: string
+          format: date
+        timezone:
+          type: string
+          enum: ["GMT+7"]
+          default: "GMT+7"
+    PeriodList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Period"
+        next_cursor:
+          type: string
+          nullable: true

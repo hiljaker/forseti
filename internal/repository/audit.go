@@ -37,6 +37,7 @@ const (
 	auditEntityPayoutReturn       = "payout_return"
 	auditEntityPayoutCarryForward = "payout_carry_forward"
 	auditEntityBankEntry          = "bank_entry"
+	auditEntityPeriod             = "period"
 
 	auditActionOrganizationCreate        = "organization.create"
 	auditActionOrganizationUpdate        = "organization.update"
@@ -82,6 +83,7 @@ const (
 	auditActionExceptionRequestApproval  = "exception.request_approval"
 	auditActionExceptionEscalate         = "exception.escalate"
 	auditActionExceptionResolve          = "exception.resolve"
+	auditActionPeriodCreate              = "period.create"
 )
 
 // AuditInfo adalah aktor yang menulis audit event.

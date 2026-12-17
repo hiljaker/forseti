@@ -414,9 +414,23 @@ POST /v1/exceptions/{id}/actions
 | Method | Path                              | Role               |
 | ------ | --------------------------------- | ------------------ |
 | GET    | `/v1/periods`                     | all                |
+| GET    | `/v1/periods/{id}`                | all                |
 | POST   | `/v1/periods`                     | admin              |
 | POST   | `/v1/periods/{id}/close`          | supervisor         |
 | POST   | `/v1/periods/{id}/request-reopen` | analyst/supervisor |
+
+`GET /v1/periods` mendukung filter `status` dan `limit` (1–200). `POST /v1/periods` menerima `start_date` dan `end_date` (`YYYY-MM-DD`, inklusif) serta `timezone` opsional yang harus `GMT+7` (default `GMT+7`). Periode harian memakai `start_date = end_date`; periode bulanan memakai tanggal pertama dan terakhir bulan. Periode baru berstatus `open`, `version=1`. Overlap dengan periode lain dalam organisasi yang sama, termasuk overlap parsial, ditolak `409` oleh exclusion constraint database. Semua operasi dibatasi `organization_id`; periode organisasi lain dibalas `404`.
+
+Contoh create:
+
+```json
+POST /v1/periods
+{
+  "start_date": "2026-01-01",
+  "end_date": "2026-01-31",
+  "timezone": "GMT+7"
+}
+```
 
 Contoh close:
 

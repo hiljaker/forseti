@@ -29,6 +29,7 @@ type APIDependencies struct {
 	ManualMatch         transport.ManualMatchService
 	Candidates          transport.CandidateService
 	Exception           transport.ExceptionService
+	Period              transport.PeriodService
 	Reserve             transport.ReserveService
 	Payout              transport.PayoutService
 	Bank                transport.BankService
@@ -59,6 +60,7 @@ func NewAPI(addr string, deps APIDependencies) *http.Server {
 			ManualMatch:         deps.ManualMatch,
 			Candidates:          deps.Candidates,
 			Exception:           deps.Exception,
+			Period:              deps.Period,
 			Reserve:             deps.Reserve,
 			Payout:              deps.Payout,
 			Bank:                deps.Bank,

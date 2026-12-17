@@ -17,6 +17,7 @@ const (
 	PermissionExceptionApprove     Permission = "exception.approve"
 	PermissionApprovalDecide       Permission = "approval.decide"
 	PermissionPeriodClose          Permission = "period.close"
+	PermissionPeriodWrite          Permission = "period.write"
 	PermissionOrganizationRead     Permission = "organization.read"
 	PermissionOrganizationWrite    Permission = "organization.write"
 	PermissionConfigRead           Permission = "config.read"
@@ -68,6 +69,7 @@ var rolePermissions = map[domain.RoleName]map[Permission]struct{}{
 		PermissionConfigProviderWrite,
 		PermissionConfigBankWrite,
 		PermissionConfigUserWrite,
+		PermissionPeriodWrite,
 		PermissionAPIKeyWrite,
 		PermissionAuditRead,
 		PermissionReportExport,
