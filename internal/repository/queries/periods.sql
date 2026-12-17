@@ -90,3 +90,28 @@ FROM reconciliation_runs
 WHERE organization_id = $1 AND period_id = $2
 ORDER BY created_at DESC, id DESC
 LIMIT 1;
+
+-- name: GetOpenPeriodForLateData :one
+SELECT * FROM periods
+WHERE organization_id = $1 AND status = 'open'
+ORDER BY start_date DESC, id DESC
+LIMIT 1
+FOR UPDATE;
+
+-- name: SumPeriodGrossMinor :one
+SELECT COALESCE(SUM(amount_minor), 0)::bigint AS total
+FROM financial_entries
+WHERE organization_id = $1
+  AND currency = $2
+  AND status = 'active'
+  AND entry_type = 'payment_credit'
+  AND effective_date >= $3
+  AND effective_date <= $4;
+
+-- name: CreatePriorPeriodAdjustment :one
+INSERT INTO prior_period_adjustments (
+    id, organization_id, original_period_id, target_period_id,
+    original_financial_entry_id, financial_entry_id, provider_account_id,
+    amount_minor, currency, direction, reason, evidence, created_by
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+RETURNING *;

@@ -472,6 +472,23 @@ type Period struct {
 	CreatedAt      pgtype.Timestamptz
 }
 
+type PriorPeriodAdjustment struct {
+	ID                       uuid.UUID
+	OrganizationID           uuid.UUID
+	OriginalPeriodID         uuid.UUID
+	TargetPeriodID           uuid.UUID
+	OriginalFinancialEntryID uuid.UUID
+	FinancialEntryID         uuid.UUID
+	ProviderAccountID        uuid.UUID
+	AmountMinor              int64
+	Currency                 string
+	Direction                string
+	Reason                   string
+	Evidence                 []byte
+	CreatedBy                pgtype.UUID
+	CreatedAt                pgtype.Timestamptz
+}
+
 type ProviderAccount struct {
 	ID                 uuid.UUID
 	OrganizationID     uuid.UUID

@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -23,6 +24,7 @@ type PeriodService interface {
 	List(ctx context.Context, tenant repository.Tenant, input period.ListInput) ([]domain.Period, error)
 	RequestReopen(ctx context.Context, tenant repository.Tenant, audit repository.AuditInfo, id uuid.UUID, input period.ReopenInput) (period.ReopenResult, error)
 	Close(ctx context.Context, tenant repository.Tenant, audit repository.AuditInfo, id uuid.UUID, input period.CloseInput) (period.CloseResult, error)
+	ClassifyLateData(ctx context.Context, tenant repository.Tenant, audit repository.AuditInfo, originalPeriodID uuid.UUID, input period.LateDataInput) (period.LateDataResult, error)
 }
 
 type periodCreateRequest struct {
@@ -43,6 +45,45 @@ type periodCloseResponse struct {
 	periodResponse
 	Summary domain.PeriodCloseSummary `json:"summary"`
 	Note    string                    `json:"note,omitempty"`
+}
+
+type periodLateDataRequest struct {
+	OriginalFinancialEntryID string          `json:"original_financial_entry_id"`
+	AmountMinor              int64           `json:"amount_minor"`
+	Direction                string          `json:"direction"`
+	RecordCount              int             `json:"record_count"`
+	Reason                   string          `json:"reason"`
+	Evidence                 json.RawMessage `json:"evidence"`
+}
+
+type priorPeriodAdjustmentResponse struct {
+	ID                       uuid.UUID       `json:"id"`
+	OriginalPeriodID         uuid.UUID       `json:"original_period_id"`
+	TargetPeriodID           uuid.UUID       `json:"target_period_id"`
+	OriginalFinancialEntryID uuid.UUID       `json:"original_financial_entry_id"`
+	FinancialEntryID         uuid.UUID       `json:"financial_entry_id"`
+	ProviderAccountID        uuid.UUID       `json:"provider_account_id"`
+	AmountMinor              int64           `json:"amount_minor"`
+	Currency                 string          `json:"currency"`
+	Direction                string          `json:"direction"`
+	Reason                   string          `json:"reason"`
+	Evidence                 json.RawMessage `json:"evidence"`
+	CreatedBy                *uuid.UUID      `json:"created_by,omitempty"`
+	CreatedAt                time.Time       `json:"created_at"`
+}
+
+type periodLateDataReopenResponse struct {
+	Period     periodResponse `json:"period"`
+	ApprovalID uuid.UUID      `json:"approval_id"`
+}
+
+type periodLateDataResponse struct {
+	Classification   string                         `json:"classification"`
+	Materiality      domain.LateDataMateriality     `json:"materiality"`
+	OriginalPeriodID uuid.UUID                      `json:"original_period_id"`
+	TargetPeriodID   uuid.UUID                      `json:"target_period_id"`
+	Adjustment       *priorPeriodAdjustmentResponse `json:"adjustment,omitempty"`
+	Reopen           *periodLateDataReopenResponse  `json:"reopen,omitempty"`
 }
 
 type periodReopenResponse struct {
@@ -133,6 +174,80 @@ func handleCreatePeriod(service PeriodService, logger *slog.Logger) gin.HandlerF
 			return
 		}
 		c.JSON(stdhttp.StatusCreated, periodResponseFrom(item))
+	}
+}
+
+func handlePeriodLateData(service PeriodService, logger *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenant, audit, ok := periodRequestContext(c)
+		if !ok {
+			return
+		}
+		periodID, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			AbortValidation(c, []FieldError{{Field: "id", Message: "must be a valid UUID"}})
+			return
+		}
+		var request periodLateDataRequest
+		if err := c.ShouldBindJSON(&request); err != nil {
+			AbortValidation(c, []FieldError{{Field: "body", Message: "must be valid JSON"}})
+			return
+		}
+		originalEntryID, err := uuid.Parse(strings.TrimSpace(request.OriginalFinancialEntryID))
+		if err != nil {
+			AbortValidation(c, []FieldError{{Field: "original_financial_entry_id", Message: "must be a valid UUID"}})
+			return
+		}
+		result, err := service.ClassifyLateData(c.Request.Context(), tenant, audit, periodID, period.LateDataInput{
+			OriginalFinancialEntryID: originalEntryID,
+			AmountMinor:              request.AmountMinor,
+			Direction:                request.Direction,
+			RecordCount:              request.RecordCount,
+			Reason:                   request.Reason,
+			Evidence:                 request.Evidence,
+		})
+		if err != nil {
+			handlePeriodError(c, logger, "classify late data failed", err)
+			return
+		}
+		response := periodLateDataResponse{
+			Classification:   string(result.Classification),
+			Materiality:      result.Materiality,
+			OriginalPeriodID: result.OriginalPeriod.ID,
+			TargetPeriodID:   result.TargetPeriod.ID,
+		}
+		if result.Adjustment != nil {
+			response.Adjustment = priorPeriodAdjustmentResponseFrom(*result.Adjustment)
+		}
+		if result.ReopenPeriod != nil && result.Approval != nil {
+			response.Reopen = &periodLateDataReopenResponse{
+				Period:     periodResponseFrom(*result.ReopenPeriod),
+				ApprovalID: result.Approval.ID,
+			}
+		}
+		if response.Adjustment != nil {
+			c.JSON(stdhttp.StatusCreated, response)
+			return
+		}
+		c.JSON(stdhttp.StatusAccepted, response)
+	}
+}
+
+func priorPeriodAdjustmentResponseFrom(adjustment domain.PriorPeriodAdjustment) *priorPeriodAdjustmentResponse {
+	return &priorPeriodAdjustmentResponse{
+		ID:                       adjustment.ID,
+		OriginalPeriodID:         adjustment.OriginalPeriodID,
+		TargetPeriodID:           adjustment.TargetPeriodID,
+		OriginalFinancialEntryID: adjustment.OriginalFinancialEntryID,
+		FinancialEntryID:         adjustment.FinancialEntryID,
+		ProviderAccountID:        adjustment.ProviderAccountID,
+		AmountMinor:              adjustment.AmountMinor,
+		Currency:                 adjustment.Currency,
+		Direction:                string(adjustment.Direction),
+		Reason:                   adjustment.Reason,
+		Evidence:                 adjustment.Evidence,
+		CreatedBy:                adjustment.CreatedBy,
+		CreatedAt:                adjustment.CreatedAt,
 	}
 }
 
@@ -229,6 +344,12 @@ func handlePeriodError(c *gin.Context, logger *slog.Logger, action string, err e
 		AbortStateConflict(c, "period cannot be closed in its current status")
 	case errors.Is(err, repository.ErrPeriodReopenNotAllowed):
 		AbortStateConflict(c, "period cannot request reopen in its current status")
+	case errors.Is(err, repository.ErrPeriodLateDataNotAllowed):
+		AbortStateConflict(c, "late data requires a closed original period")
+	case errors.Is(err, repository.ErrNoOpenPeriodForLateData):
+		AbortStateConflict(c, "no open period available for late data adjustment")
+	case errors.Is(err, repository.ErrInvalidReference):
+		AbortUnprocessable(c, "late data reference is invalid for the original period")
 	case errors.Is(err, repository.ErrConflict):
 		AbortDuplicate(c)
 	default:

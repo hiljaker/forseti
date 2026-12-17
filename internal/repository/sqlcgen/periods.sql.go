@@ -117,6 +117,67 @@ func (q *Queries) CreatePeriod(ctx context.Context, arg CreatePeriodParams) (Per
 	return i, err
 }
 
+const createPriorPeriodAdjustment = `-- name: CreatePriorPeriodAdjustment :one
+INSERT INTO prior_period_adjustments (
+    id, organization_id, original_period_id, target_period_id,
+    original_financial_entry_id, financial_entry_id, provider_account_id,
+    amount_minor, currency, direction, reason, evidence, created_by
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+RETURNING id, organization_id, original_period_id, target_period_id, original_financial_entry_id, financial_entry_id, provider_account_id, amount_minor, currency, direction, reason, evidence, created_by, created_at
+`
+
+type CreatePriorPeriodAdjustmentParams struct {
+	ID                       uuid.UUID
+	OrganizationID           uuid.UUID
+	OriginalPeriodID         uuid.UUID
+	TargetPeriodID           uuid.UUID
+	OriginalFinancialEntryID uuid.UUID
+	FinancialEntryID         uuid.UUID
+	ProviderAccountID        uuid.UUID
+	AmountMinor              int64
+	Currency                 string
+	Direction                string
+	Reason                   string
+	Evidence                 []byte
+	CreatedBy                pgtype.UUID
+}
+
+func (q *Queries) CreatePriorPeriodAdjustment(ctx context.Context, arg CreatePriorPeriodAdjustmentParams) (PriorPeriodAdjustment, error) {
+	row := q.db.QueryRow(ctx, createPriorPeriodAdjustment,
+		arg.ID,
+		arg.OrganizationID,
+		arg.OriginalPeriodID,
+		arg.TargetPeriodID,
+		arg.OriginalFinancialEntryID,
+		arg.FinancialEntryID,
+		arg.ProviderAccountID,
+		arg.AmountMinor,
+		arg.Currency,
+		arg.Direction,
+		arg.Reason,
+		arg.Evidence,
+		arg.CreatedBy,
+	)
+	var i PriorPeriodAdjustment
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.OriginalPeriodID,
+		&i.TargetPeriodID,
+		&i.OriginalFinancialEntryID,
+		&i.FinancialEntryID,
+		&i.ProviderAccountID,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.Direction,
+		&i.Reason,
+		&i.Evidence,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const decidePeriodReopen = `-- name: DecidePeriodReopen :one
 UPDATE periods
 SET status = $3,
@@ -149,6 +210,34 @@ func (q *Queries) DecidePeriodReopen(ctx context.Context, arg DecidePeriodReopen
 		arg.ReopenedAt,
 		arg.ReopenedBy,
 	)
+	var i Period
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.StartDate,
+		&i.EndDate,
+		&i.Timezone,
+		&i.Status,
+		&i.ClosedAt,
+		&i.ClosedBy,
+		&i.ReopenedAt,
+		&i.ReopenedBy,
+		&i.Version,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getOpenPeriodForLateData = `-- name: GetOpenPeriodForLateData :one
+SELECT id, organization_id, start_date, end_date, timezone, status, closed_at, closed_by, reopened_at, reopened_by, version, created_at FROM periods
+WHERE organization_id = $1 AND status = 'open'
+ORDER BY start_date DESC, id DESC
+LIMIT 1
+FOR UPDATE
+`
+
+func (q *Queries) GetOpenPeriodForLateData(ctx context.Context, organizationID uuid.UUID) (Period, error) {
+	row := q.db.QueryRow(ctx, getOpenPeriodForLateData, organizationID)
 	var i Period
 	err := row.Scan(
 		&i.ID,
@@ -326,6 +415,36 @@ func (q *Queries) SetPeriodPendingReopen(ctx context.Context, arg SetPeriodPendi
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const sumPeriodGrossMinor = `-- name: SumPeriodGrossMinor :one
+SELECT COALESCE(SUM(amount_minor), 0)::bigint AS total
+FROM financial_entries
+WHERE organization_id = $1
+  AND currency = $2
+  AND status = 'active'
+  AND entry_type = 'payment_credit'
+  AND effective_date >= $3
+  AND effective_date <= $4
+`
+
+type SumPeriodGrossMinorParams struct {
+	OrganizationID  uuid.UUID
+	Currency        string
+	EffectiveDate   pgtype.Date
+	EffectiveDate_2 pgtype.Date
+}
+
+func (q *Queries) SumPeriodGrossMinor(ctx context.Context, arg SumPeriodGrossMinorParams) (int64, error) {
+	row := q.db.QueryRow(ctx, sumPeriodGrossMinor,
+		arg.OrganizationID,
+		arg.Currency,
+		arg.EffectiveDate,
+		arg.EffectiveDate_2,
+	)
+	var total int64
+	err := row.Scan(&total)
+	return total, err
 }
 
 const summarizePeriodExceptions = `-- name: SummarizePeriodExceptions :one

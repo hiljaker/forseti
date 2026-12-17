@@ -17,23 +17,26 @@ import (
 )
 
 type fakePeriodService struct {
-	created      domain.Period
-	listItems    []domain.Period
-	period       domain.Period
-	err          error
-	reopenResult period.ReopenResult
-	closeResult  period.CloseResult
-	lastInput    period.CreateInput
-	lastList     period.ListInput
-	lastReopen   period.ReopenInput
-	lastClose    period.CloseInput
-	lastAudit    repository.AuditInfo
-	lastTenant   repository.Tenant
-	lastID       uuid.UUID
-	createCalled bool
-	listCalled   bool
-	reopenCalled bool
-	closeCalled  bool
+	created        domain.Period
+	listItems      []domain.Period
+	period         domain.Period
+	err            error
+	reopenResult   period.ReopenResult
+	closeResult    period.CloseResult
+	lateDataResult period.LateDataResult
+	lastInput      period.CreateInput
+	lastList       period.ListInput
+	lastReopen     period.ReopenInput
+	lastClose      period.CloseInput
+	lastLateData   period.LateDataInput
+	lastAudit      repository.AuditInfo
+	lastTenant     repository.Tenant
+	lastID         uuid.UUID
+	createCalled   bool
+	listCalled     bool
+	reopenCalled   bool
+	closeCalled    bool
+	lateDataCalled bool
 }
 
 func (f *fakePeriodService) Create(_ context.Context, tenant repository.Tenant, audit repository.AuditInfo, input period.CreateInput) (domain.Period, error) {
@@ -73,6 +76,15 @@ func (f *fakePeriodService) Close(_ context.Context, tenant repository.Tenant, a
 	f.lastClose = input
 	f.closeCalled = true
 	return f.closeResult, f.err
+}
+
+func (f *fakePeriodService) ClassifyLateData(_ context.Context, tenant repository.Tenant, audit repository.AuditInfo, originalPeriodID uuid.UUID, input period.LateDataInput) (period.LateDataResult, error) {
+	f.lastTenant = tenant
+	f.lastAudit = audit
+	f.lastID = originalPeriodID
+	f.lastLateData = input
+	f.lateDataCalled = true
+	return f.lateDataResult, f.err
 }
 
 func TestPeriodRoutesPermissions(t *testing.T) {
@@ -171,6 +183,116 @@ func TestListPeriodsForwardsFilterAndResponse(t *testing.T) {
 	router.ServeHTTP(invalid, authenticatedRequest(http.MethodGet, "/v1/periods?limit=500", ""))
 	if invalid.Code != http.StatusBadRequest {
 		t.Errorf("invalid limit status = %d, want 400", invalid.Code)
+	}
+}
+
+func TestPeriodLateDataEndpoint(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	periodID := uuid.New()
+	targetPeriodID := uuid.New()
+	entryID := uuid.New()
+	adjustmentID := uuid.New()
+	now := time.Date(2026, 2, 10, 0, 0, 0, 0, time.UTC)
+	service := &fakePeriodService{lateDataResult: period.LateDataResult{
+		Classification: domain.LateDataClassificationPriorPeriodAdjustment,
+		Materiality:    domain.LateDataMateriality{AmountMinor: 100_000, RecordCount: 1, PeriodGrossMinor: 50_000_000, Material: false},
+		OriginalPeriod: domain.Period{ID: periodID},
+		TargetPeriod:   domain.Period{ID: targetPeriodID},
+		Adjustment: &domain.PriorPeriodAdjustment{
+			ID: adjustmentID, OriginalPeriodID: periodID, TargetPeriodID: targetPeriodID,
+			OriginalFinancialEntryID: entryID, FinancialEntryID: uuid.New(),
+			ProviderAccountID: uuid.New(), AmountMinor: 100_000, Currency: "IDR",
+			Direction: domain.FinancialDirectionIn, Reason: "data terlambat", Evidence: json.RawMessage(`{"ref":"1"}`),
+			CreatedAt: now,
+		},
+	}}
+	tests := []struct {
+		name       string
+		role       domain.RoleName
+		wantStatus int
+	}{
+		{name: "analyst allowed", role: domain.RoleAnalyst, wantStatus: http.StatusCreated},
+		{name: "supervisor allowed", role: domain.RoleSupervisor, wantStatus: http.StatusCreated},
+		{name: "admin forbidden", role: domain.RoleAdmin, wantStatus: http.StatusForbidden},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			router := NewRouter(RouterConfig{
+				Auth:   &fakeAuthService{principal: principalWithRoles(test.role)},
+				Period: service,
+			})
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, authenticatedRequest(http.MethodPost, "/v1/periods/"+periodID.String()+"/late-data",
+				`{"original_financial_entry_id":"`+entryID.String()+`","amount_minor":100000,"direction":"in","record_count":1,"reason":"data terlambat","evidence":{"ref":"1"}}`))
+			if response.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", response.Code, test.wantStatus, response.Body.String())
+			}
+		})
+	}
+	if !service.lateDataCalled || service.lastID != periodID || service.lastLateData.OriginalFinancialEntryID != entryID ||
+		service.lastLateData.AmountMinor != 100_000 || service.lastLateData.Direction != "in" {
+		t.Errorf("late data call = %+v id=%s", service.lastLateData, service.lastID)
+	}
+	router := NewRouter(RouterConfig{
+		Auth:   &fakeAuthService{principal: principalWithRoles(domain.RoleAnalyst)},
+		Period: service,
+	})
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, authenticatedRequest(http.MethodPost, "/v1/periods/"+periodID.String()+"/late-data",
+		`{"original_financial_entry_id":"`+entryID.String()+`","amount_minor":100000,"direction":"in","record_count":1,"reason":"data terlambat","evidence":{"ref":"1"}}`))
+	var body periodLateDataResponse
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.Classification != "prior_period_adjustment" || body.Adjustment == nil || body.Adjustment.ID != adjustmentID ||
+		body.OriginalPeriodID != periodID || body.TargetPeriodID != targetPeriodID {
+		t.Errorf("body = %+v", body)
+	}
+
+	approvalID := uuid.New()
+	service.lateDataResult = period.LateDataResult{
+		Classification: domain.LateDataClassificationReopenCandidate,
+		Materiality:    domain.LateDataMateriality{AmountMinor: 10_000_000, Material: true},
+		OriginalPeriod: domain.Period{ID: periodID},
+		TargetPeriod:   domain.Period{ID: targetPeriodID},
+		ReopenPeriod:   &domain.Period{ID: periodID, Status: domain.PeriodStatusPendingReopen},
+		Approval:       &domain.Approval{ID: approvalID, Status: domain.ApprovalStatusPending},
+	}
+	reopenResponse := httptest.NewRecorder()
+	router.ServeHTTP(reopenResponse, authenticatedRequest(http.MethodPost, "/v1/periods/"+periodID.String()+"/late-data",
+		`{"original_financial_entry_id":"`+entryID.String()+`","amount_minor":10000000,"direction":"in","reason":"data material"}`))
+	if reopenResponse.Code != http.StatusAccepted {
+		t.Fatalf("reopen candidate status = %d, want 202; body=%s", reopenResponse.Code, reopenResponse.Body.String())
+	}
+	var reopenBody periodLateDataResponse
+	if err := json.NewDecoder(reopenResponse.Body).Decode(&reopenBody); err != nil {
+		t.Fatalf("decode reopen response: %v", err)
+	}
+	if reopenBody.Classification != "reopen_candidate" || reopenBody.Reopen == nil ||
+		reopenBody.Reopen.ApprovalID != approvalID || reopenBody.Reopen.Period.Status != "pending_reopen" {
+		t.Errorf("reopen body = %+v", reopenBody)
+	}
+
+	service.err = repository.ErrPeriodLateDataNotAllowed
+	blocked := httptest.NewRecorder()
+	router.ServeHTTP(blocked, authenticatedRequest(http.MethodPost, "/v1/periods/"+periodID.String()+"/late-data",
+		`{"original_financial_entry_id":"`+entryID.String()+`","amount_minor":100000,"direction":"in","reason":"x"}`))
+	if blocked.Code != http.StatusConflict {
+		t.Fatalf("blocked status = %d, want 409; body=%s", blocked.Code, blocked.Body.String())
+	}
+	service.err = repository.ErrInvalidReference
+	invalid := httptest.NewRecorder()
+	router.ServeHTTP(invalid, authenticatedRequest(http.MethodPost, "/v1/periods/"+periodID.String()+"/late-data",
+		`{"original_financial_entry_id":"`+entryID.String()+`","amount_minor":100000,"direction":"in","reason":"x"}`))
+	if invalid.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid reference status = %d, want 422; body=%s", invalid.Code, invalid.Body.String())
+	}
+	service.err = &period.ValidationError{Fields: []period.FieldError{{Field: "amount_minor", Message: "must be greater than 0"}}}
+	validation := httptest.NewRecorder()
+	router.ServeHTTP(validation, authenticatedRequest(http.MethodPost, "/v1/periods/"+periodID.String()+"/late-data",
+		`{"original_financial_entry_id":"`+entryID.String()+`","amount_minor":0,"direction":"in","reason":"x"}`))
+	if validation.Code != http.StatusBadRequest {
+		t.Fatalf("validation status = %d, want 400; body=%s", validation.Code, validation.Body.String())
 	}
 }
 

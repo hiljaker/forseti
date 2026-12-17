@@ -2213,6 +2213,45 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /v1/periods/{id}/late-data:
+    post:
+      tags: [Periods]
+      operationId: classifyPeriodLateData
+      summary: Klasifikasikan late data dan buat adjustment atau reopen candidate
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PeriodLateDataRequest"
+      responses:
+        "201":
+          description: Prior-period adjustment dibuat di periode berjalan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PeriodLateDataResult"
+        "202":
+          description: Data material menjadi reopen candidate + approval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PeriodLateDataResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+
   /v1/periods/{id}/request-reopen:
     post:
       tags: [Periods]
@@ -4605,3 +4644,125 @@ components:
               $ref: "#/components/schemas/PeriodCloseSummary"
             note:
               type: string
+    PeriodLateDataRequest:
+      type: object
+      required: [original_financial_entry_id, amount_minor, direction, reason]
+      properties:
+        original_financial_entry_id:
+          type: string
+          format: uuid
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 1
+        direction:
+          type: string
+          enum: [in, out]
+        record_count:
+          type: integer
+          minimum: 1
+          default: 1
+        reason:
+          type: string
+          maxLength: 1000
+        evidence:
+          type: object
+          additionalProperties: true
+    LateDataMateriality:
+      type: object
+      required: [amount_minor, record_count, period_gross_minor, amount_threshold_minor, percent_bps, record_threshold, amount_threshold_met, percent_threshold_met, record_threshold_met, material]
+      properties:
+        amount_minor:
+          type: integer
+          format: int64
+        record_count:
+          type: integer
+        period_gross_minor:
+          type: integer
+          format: int64
+        amount_threshold_minor:
+          type: integer
+          format: int64
+        percent_bps:
+          type: integer
+          format: int64
+        record_threshold:
+          type: integer
+        amount_threshold_met:
+          type: boolean
+        percent_threshold_met:
+          type: boolean
+        record_threshold_met:
+          type: boolean
+        material:
+          type: boolean
+    PriorPeriodAdjustment:
+      type: object
+      required: [id, original_period_id, target_period_id, original_financial_entry_id, financial_entry_id, provider_account_id, amount_minor, currency, direction, reason, evidence, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        original_period_id:
+          type: string
+          format: uuid
+        target_period_id:
+          type: string
+          format: uuid
+        original_financial_entry_id:
+          type: string
+          format: uuid
+        financial_entry_id:
+          type: string
+          format: uuid
+        provider_account_id:
+          type: string
+          format: uuid
+        amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        direction:
+          type: string
+          enum: [in, out]
+        reason:
+          type: string
+        evidence:
+          type: object
+          additionalProperties: true
+        created_by:
+          type: string
+          format: uuid
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+    PeriodLateDataReopen:
+      type: object
+      required: [period, approval_id]
+      properties:
+        period:
+          $ref: "#/components/schemas/Period"
+        approval_id:
+          type: string
+          format: uuid
+    PeriodLateDataResult:
+      type: object
+      required: [classification, materiality, original_period_id, target_period_id]
+      properties:
+        classification:
+          type: string
+          enum: [prior_period_adjustment, reopen_candidate]
+        materiality:
+          $ref: "#/components/schemas/LateDataMateriality"
+        original_period_id:
+          type: string
+          format: uuid
+        target_period_id:
+          type: string
+          format: uuid
+        adjustment:
+          $ref: "#/components/schemas/PriorPeriodAdjustment"
+        reopen:
+          $ref: "#/components/schemas/PeriodLateDataReopen"

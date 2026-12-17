@@ -38,6 +38,9 @@ const (
 	defaultExceptionCriticalAmount = 100_000_000
 	defaultExceptionHighAmount     = 10_000_000
 	defaultExceptionVarianceTol    = 0
+	defaultLateDataMaterialAmount  = 10_000_000
+	defaultLateDataMaterialBps     = 100
+	defaultLateDataMaterialRecords = 10
 	defaultWorkerMetricsAddr       = ":9091"
 	webhookSecretPrefix            = "WEBHOOK_SECRET_"
 )
@@ -58,6 +61,9 @@ type Config struct {
 	ExceptionCriticalAmountMinor      int64
 	ExceptionHighAmountMinor          int64
 	ExceptionVarianceToleranceMinor   int64
+	LateDataMaterialAmountMinor       int64
+	LateDataMaterialPercentBps        int64
+	LateDataMaterialRecordCount       int
 	WorkerMetricsAddr                 string
 	RabbitMQURL                       string
 	S3Endpoint                        string
@@ -86,6 +92,9 @@ func Load() (Config, error) {
 		ExceptionCriticalAmountMinor:      defaultExceptionCriticalAmount,
 		ExceptionHighAmountMinor:          defaultExceptionHighAmount,
 		ExceptionVarianceToleranceMinor:   defaultExceptionVarianceTol,
+		LateDataMaterialAmountMinor:       defaultLateDataMaterialAmount,
+		LateDataMaterialPercentBps:        defaultLateDataMaterialBps,
+		LateDataMaterialRecordCount:       defaultLateDataMaterialRecords,
 		WorkerMetricsAddr:                 defaultWorkerMetricsAddr,
 	}
 
@@ -193,6 +202,27 @@ func Load() (Config, error) {
 		}
 		cfg.ExceptionVarianceToleranceMinor = threshold
 	}
+	if value := strings.TrimSpace(os.Getenv("LATE_DATA_MATERIAL_AMOUNT_MINOR")); value != "" {
+		threshold, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || threshold < 0 {
+			return Config{}, fmt.Errorf("LATE_DATA_MATERIAL_AMOUNT_MINOR must be a non-negative integer: %q", value)
+		}
+		cfg.LateDataMaterialAmountMinor = threshold
+	}
+	if value := strings.TrimSpace(os.Getenv("LATE_DATA_MATERIAL_PERCENT_BPS")); value != "" {
+		threshold, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || threshold < 0 {
+			return Config{}, fmt.Errorf("LATE_DATA_MATERIAL_PERCENT_BPS must be a non-negative integer: %q", value)
+		}
+		cfg.LateDataMaterialPercentBps = threshold
+	}
+	if value := strings.TrimSpace(os.Getenv("LATE_DATA_MATERIAL_RECORD_COUNT")); value != "" {
+		threshold, err := strconv.Atoi(value)
+		if err != nil || threshold < 1 {
+			return Config{}, fmt.Errorf("LATE_DATA_MATERIAL_RECORD_COUNT must be a positive integer: %q", value)
+		}
+		cfg.LateDataMaterialRecordCount = threshold
+	}
 	for _, entry := range os.Environ() {
 		key, value, ok := strings.Cut(entry, "=")
 		if !ok || !strings.HasPrefix(key, webhookSecretPrefix) {
@@ -268,6 +298,9 @@ func (c Config) Validate() error {
 	}
 	if c.ManualMatchApprovalThresholdMinor < 0 {
 		return fmt.Errorf("MANUAL_MATCH_APPROVAL_THRESHOLD_MINOR must not be negative: %d", c.ManualMatchApprovalThresholdMinor)
+	}
+	if c.LateDataMaterialAmountMinor < 0 || c.LateDataMaterialPercentBps < 0 || c.LateDataMaterialRecordCount < 1 {
+		return fmt.Errorf("late data materiality thresholds are invalid")
 	}
 	for providerCode, secret := range c.WebhookSecrets {
 		if len(secret) < 32 {

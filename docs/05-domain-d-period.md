@@ -119,6 +119,19 @@ Materialitas default (configurable):
 
 Jika salah satu terpenuhi → reopen. Di bawah ambang → prior-period adjustment.
 
+Catatan implementasi Sprint 11: `POST /v1/periods/{id}/late-data` (periode asal
+`closed`) menerima `original_financial_entry_id`, `amount_minor`, `direction`
+(`in`/`out`), `record_count` opsional, `reason`, dan `evidence`. Threshold
+dibaca dari `LATE_DATA_MATERIAL_AMOUNT_MINOR` (default `10000000`),
+`LATE_DATA_MATERIAL_PERCENT_BPS` (default `100` = 1%), dan
+`LATE_DATA_MATERIAL_RECORD_COUNT` (default `10`). Gross periode dihitung dari
+`payment_credit` aktif pada currency entry asal. Data tidak material membuat
+financial entry `adjustment_credit`/`adjustment_debit` baru di periode `open`
+terbaru beserta record `prior_period_adjustments` yang menautkan periode asal,
+periode target, entry asal, dan entry adjustment; data material memakai alur
+`request-reopen` (`pending_reopen` + approval `period_reopen`) tanpa membuat
+adjustment. Periode asal dan entry asli tidak diubah; setiap keputusan diaudit.
+
 Aturan:
 
 1. Jangan mengubah hasil periode closed secara diam-diam.

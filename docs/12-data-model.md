@@ -786,6 +786,16 @@ Catatan implementasi Sprint 10: migration `000031` membuat tabel `periods`
 beserta constraint dan index `(organization_id, start_date DESC, id DESC)`.
 Overlap parsial ditolak database (SQLSTATE `23P01` → `ErrConflict`).
 
+### prior_period_adjustments
+
+Migration `000032` menambah tabel `prior_period_adjustments` untuk late data tidak
+material: `id`, `organization_id`, `original_period_id`, `target_period_id`,
+`original_financial_entry_id`, `financial_entry_id`, `provider_account_id`,
+`amount_minor`, `currency`, `direction`, `reason`, `evidence`, `created_by`,
+`created_at`. Record dan financial entry adjustment dibuat atomik; keduanya
+tertaut ke periode dan entry asal. Index tersedia per target dan original
+period.
+
 ### reconciliation_runs
 
 | Kolom               | Tipe         | Catatan                           |

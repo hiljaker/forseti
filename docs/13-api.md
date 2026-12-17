@@ -420,6 +420,7 @@ POST /v1/exceptions/{id}/actions
 | POST   | `/v1/periods`                     | admin              |
 | POST   | `/v1/periods/{id}/close`          | supervisor         |
 | POST   | `/v1/periods/{id}/request-reopen` | analyst/supervisor |
+| POST   | `/v1/periods/{id}/late-data`      | analyst/supervisor |
 
 `GET /v1/periods` mendukung filter `status` dan `limit` (1–200). `POST /v1/periods` menerima `start_date` dan `end_date` (`YYYY-MM-DD`, inklusif) serta `timezone` opsional yang harus `GMT+7` (default `GMT+7`). Periode harian memakai `start_date = end_date`; periode bulanan memakai tanggal pertama dan terakhir bulan. Periode baru berstatus `open`, `version=1`. Overlap dengan periode lain dalam organisasi yang sama, termasuk overlap parsial, ditolak `409` oleh exclusion constraint database. Semua operasi dibatasi `organization_id`; periode organisasi lain dibalas `404`.
 
@@ -446,6 +447,21 @@ POST /v1/periods/{id}/close
 `POST /v1/periods/{id}/close` (supervisor) menerima body opsional `{"note":"..."}` dan menutup periode `open`/`closing`. Close ditolak `409` jika masih ada exception open severity `critical` atau `high` yang terkait periode; exception tanpa run dianggap terkait bila `opened_at` masuk rentang tanggal GMT+7 periode. Jika ada exception open `medium`/`low`, `note` wajib diisi (`400` jika kosong). Response memuat field periode + `summary` (`open_critical`, `open_high`, `open_medium`, `open_low`, `open_total`, `resolved_total`, `run_count`, `last_run_id`) dan `note`. Close berulang pada periode `closed` idempotent mengembalikan periode yang sama tanpa audit baru. Exception tidak dihapus atau diubah.
 
 Request reopen (`POST /v1/periods/{id}/request-reopen` dengan body `{"reason":"..."}`) hanya untuk periode `closed`, membuat status `pending_reopen` + approval record `entity_type = period_reopen`, dan membalas `202` dengan field periode + `approval_id`. Approve via `/v1/approvals/{id}/approve` mengubahnya ke `open` (`reopened_at`/`reopened_by` terisi); reject mengembalikan ke `closed`. Semua tercatat di audit.
+
+`POST /v1/periods/{id}/late-data` menilai data terlambat untuk periode asal `closed`. Body:
+
+```json
+{
+  "original_financial_entry_id": "fe_01H...",
+  "amount_minor": 100000,
+  "direction": "in",
+  "record_count": 1,
+  "reason": "Data provider terlambat",
+  "evidence": { "source": "provider_report" }
+}
+```
+
+`original_financial_entry_id` wajib milik periode asal. Materialitas dihitung dengan `LATE_DATA_MATERIAL_AMOUNT_MINOR`, `LATE_DATA_MATERIAL_PERCENT_BPS` (1% = `100`), dan `LATE_DATA_MATERIAL_RECORD_COUNT`; gross periode memakai `payment_credit` aktif pada currency entry asal. Di bawah threshold (`material=false`) system membuat financial entry `adjustment_credit` (`direction=in`) atau `adjustment_debit` (`direction=out`) di periode `open` terbaru beserta record `prior_period_adjustments` yang tertaut ke periode/entry asal, lalu membalas `201` dengan `classification=prior_period_adjustment` dan `adjustment`. Jika material, system membuat reopen candidate (`pending_reopen` + approval `period_reopen`) tanpa adjustment dan membalas `202` dengan `classification=reopen_candidate`, `reopen.period`, dan `reopen.approval_id`. Response selalu memuat `materiality` (`amount_threshold_met`, `percent_threshold_met`, `record_threshold_met`, `material`), `original_period_id`, dan `target_period_id`. Periode/entry asal tidak diubah.
 
 ### 4.11 Report
 
