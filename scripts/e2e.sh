@@ -93,6 +93,8 @@ go build -o .e2e/bin/worker ./cmd/worker
 
 ./.e2e/bin/migrate up
 ./.e2e/bin/seed
+# Seed harus idempotent; run kedua tidak boleh menggandakan data demo.
+./.e2e/bin/seed
 
 ./.e2e/bin/api >e2e-api.log 2>&1 &
 API_PID=$!

@@ -52,15 +52,27 @@ func run() error {
 		plainPassword = seed.DefaultPassword
 	}
 
-	result, err := seed.Run(ctx, repository.New(pool), plainPassword)
+	repo := repository.New(pool)
+	result, err := seed.Run(ctx, repo, plainPassword)
 	if err != nil {
 		return fmt.Errorf("seed: %w", err)
+	}
+	demo, err := seed.RunDemo(ctx, repo)
+	if err != nil {
+		return fmt.Errorf("seed demo: %w", err)
 	}
 
 	logger.Info("seed complete",
 		"organizations_created", result.OrganizationsCreated,
 		"users_created", result.UsersCreated,
 		"existing_users", result.ExistingUsers,
+		"demo_provider_accounts", demo.ProviderAccounts,
+		"demo_bank_accounts", demo.BankAccounts,
+		"demo_expected_payments", demo.ExpectedPayments,
+		"demo_provider_transactions", demo.ProviderTransactions,
+		"demo_bank_entries", demo.BankEntries,
+		"demo_runs_completed", demo.RunsCompleted,
+		"demo_exceptions", demo.Exceptions,
 	)
 	return nil
 }

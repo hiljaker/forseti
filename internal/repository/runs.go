@@ -858,6 +858,15 @@ func (r *Repository) CreateMatchGroupWithAllocations(ctx context.Context, params
 				return mapError(err)
 			}
 			created = append(created, allocationFromRow(row))
+			// Expire open candidate untuk pasangan yang sudah match di dalam
+			// transaksi yang sama agar tidak ada commit tambahan per allocation.
+			if err := queries.ExpireOpenCandidateByPair(ctx, sqlcgen.ExpireOpenCandidateByPairParams{
+				OrganizationID: params.Tenant.OrganizationID(),
+				LeftEntityID:   params.ExpectedPaymentID,
+				RightEntityID:  allocation.ProviderTransactionID,
+			}); err != nil {
+				return mapError(err)
+			}
 		}
 
 		expectedRow, err = queries.UpdateExpectedPaymentAllocation(ctx, sqlcgen.UpdateExpectedPaymentAllocationParams{

@@ -39,7 +39,6 @@ type RunStore interface {
 	ListProviderTransactionsForMatching(ctx context.Context, tenant repository.Tenant, providerAccountID uuid.UUID, from, to time.Time) ([]repository.MatchingTransaction, error)
 	CreateMatchGroupWithAllocations(ctx context.Context, params repository.CreateMatchGroupWithAllocationsParams) (repository.CreateMatchGroupResult, error)
 	CreateCandidate(ctx context.Context, params repository.CreateCandidateParams) (domain.CandidateMatch, error)
-	ExpireOpenCandidateByPair(ctx context.Context, tenant repository.Tenant, expectedPaymentID, providerTransactionID uuid.UUID) error
 	ListBankCreditsForMatching(ctx context.Context, tenant repository.Tenant, bankAccountID uuid.UUID, from, to time.Time) ([]repository.MatchingBankCredit, error)
 	ListPayoutDebitsForMatching(ctx context.Context, tenant repository.Tenant, providerAccountID uuid.UUID, from, to time.Time) ([]repository.MatchingPayoutEntry, error)
 	CreateBankMatchGroup(ctx context.Context, params repository.CreateBankMatchGroupParams) (repository.CreateBankMatchGroupResult, error)
@@ -340,9 +339,6 @@ func (s *RunService) executePaymentRun(ctx context.Context, tenant repository.Te
 		for _, allocation := range plan.Allocations {
 			expectedRemaining[plan.ExpectedPaymentID] -= allocation.AmountMinor
 			transactionRemaining[allocation.ProviderTransactionID] -= allocation.AmountMinor
-			if err := s.store.ExpireOpenCandidateByPair(ctx, tenant, plan.ExpectedPaymentID, allocation.ProviderTransactionID); err != nil {
-				return fmt.Errorf("expire candidate: %w", err)
-			}
 		}
 	}
 
