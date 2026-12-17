@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -57,9 +58,12 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("seed: %w", err)
 	}
-	demo, err := seed.RunDemo(ctx, repo)
-	if err != nil {
-		return fmt.Errorf("seed demo: %w", err)
+	var demo seed.DemoResult
+	if shouldSeedDemoData() {
+		demo, err = seed.RunDemo(ctx, repo)
+		if err != nil {
+			return fmt.Errorf("seed demo: %w", err)
+		}
 	}
 
 	logger.Info("seed complete",
@@ -75,6 +79,20 @@ func run() error {
 		"demo_exceptions", demo.Exceptions,
 	)
 	return nil
+}
+
+// shouldSeedDemoData memungkinkan harness yang hanya membutuhkan identity
+// (misalnya UI E2E dengan fixture sendiri) menonaktifkan dataset demo.
+func shouldSeedDemoData() bool {
+	raw := strings.TrimSpace(os.Getenv("SEED_DEMO_DATA"))
+	if raw == "" {
+		return true
+	}
+	parsed, err := strconv.ParseBool(raw)
+	if err != nil {
+		return true
+	}
+	return parsed
 }
 
 // validateSeedEnvironment prevents the demo seed, which creates known

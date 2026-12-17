@@ -105,7 +105,8 @@ export WEBHOOK_MAX_BYTES="${WEBHOOK_MAX_BYTES:-1048576}"
 export SEED_PASSWORD
 
 "$BIN_DIR/migrate" up >/dev/null
-"$BIN_DIR/seed" >/dev/null
+# UI E2E memakai fixture SQL sendiri; jangan campur dataset demo nus.
+SEED_DEMO_DATA=false "$BIN_DIR/seed" >/dev/null
 
 echo "applying UI fixture"
 docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$UI_E2E_DB" <"$ROOT/dashboard/e2e/fixtures.sql" >/dev/null

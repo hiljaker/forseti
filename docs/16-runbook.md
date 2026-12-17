@@ -164,7 +164,7 @@ Seed membuat:
 - identity untuk organisasi `nus` dan `acme`: user `analyst@example.test`, `supervisor@example.test`, `admin@example.test`, role Analyst/Supervisor/Admin;
 - dataset domain sintetis untuk `nus`: provider account Alpha/Beta demo, bank account, fee schedule Alpha (at settlement) dan Beta (at payout), reserve policy Beta 5%, rule payment exact + bank reference, period Januari 2026, 20 expected payment (18 matched/90%, 2 overdue menjadi missing-provider exception), 18 provider transaction, financial entry fee/tax Alpha, 2 completed run payment, dan 3 bank entry (2 credit, 1 fee).
 
-Password default `forseti-demo`, override dengan `SEED_PASSWORD`. Seed idempotent: menjalankan ulang tidak menggandakan data dan tidak menimpa password user yang sudah ada (diverifikasi di E2E dengan dua kali `seed`). Email sama di dua organisasi dipakai untuk menguji login multi-org. Dataset sintetis tidak mengandung PII nyata. Saat `APP_ENV=production`, seed demo ditolak kecuali `ALLOW_DEMO_SEED=true` dan `SEED_PASSWORD` diisi.
+Password default `forseti-demo`, override dengan `SEED_PASSWORD`. Seed idempotent: menjalankan ulang tidak menggandakan data dan tidak menimpa password user yang sudah ada (diverifikasi di E2E dengan dua kali `seed`). Email sama di dua organisasi dipakai untuk menguji login multi-org. Dataset sintetis tidak mengandung PII nyata. `SEED_DEMO_DATA=false` membuat seed hanya mengisi identity (dipakai UI E2E yang memakai fixture SQL sendiri). Saat `APP_ENV=production`, seed demo ditolak kecuali `ALLOW_DEMO_SEED=true` dan `SEED_PASSWORD` diisi.
 
 ### 7.1 Auth smoke test
 
