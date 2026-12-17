@@ -34,6 +34,7 @@ type RouterConfig struct {
 	Candidates          CandidateService
 	Exception           ExceptionService
 	Period              PeriodService
+	Report              ReportService
 	Reserve             ReserveService
 	Payout              PayoutService
 	Bank                BankService
@@ -174,6 +175,14 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			protect(protected, http.MethodPost, "/periods/:id/close", authz.PermissionPeriodClose, handleClosePeriod(cfg.Period, logger), logger)
 			protect(protected, http.MethodPost, "/periods/:id/request-reopen", authz.PermissionFinancialWrite, handlePeriodRequestReopen(cfg.Period, logger), logger)
 			protect(protected, http.MethodPost, "/periods/:id/late-data", authz.PermissionFinancialWrite, handlePeriodLateData(cfg.Period, logger), logger)
+		}
+
+		if cfg.Report != nil {
+			protect(protected, http.MethodGet, "/reports/summary", authz.PermissionFinancialRead, handleReportSummary(cfg.Report, logger), logger)
+			protect(protected, http.MethodGet, "/reports/exceptions/aging", authz.PermissionFinancialRead, handleExceptionAgingReport(cfg.Report, logger), logger)
+			protect(protected, http.MethodGet, "/reports/settlement-variance", authz.PermissionFinancialRead, handleSettlementVarianceReport(cfg.Report, logger), logger)
+			protect(protected, http.MethodGet, "/reports/bank-status", authz.PermissionFinancialRead, handleBankStatusReport(cfg.Report, logger), logger)
+			protect(protected, http.MethodGet, "/reports/export", authz.PermissionReportExport, handleReportExport(cfg.Report, logger), logger)
 		}
 
 		if cfg.Reserve != nil {

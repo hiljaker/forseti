@@ -31,6 +31,7 @@ import (
 	"github.com/hiljaker/forseti/internal/platform/health"
 	"github.com/hiljaker/forseti/internal/platform/observability"
 	"github.com/hiljaker/forseti/internal/platform/storage"
+	"github.com/hiljaker/forseti/internal/reporting"
 	"github.com/hiljaker/forseti/internal/repository"
 	"github.com/hiljaker/forseti/internal/reserve"
 )
@@ -131,6 +132,7 @@ func run() error {
 		MaterialityRecordCount: cfg.LateDataMaterialRecordCount,
 	})
 	approvalService := approval.NewService(repo)
+	reportingService := reporting.NewService(repo)
 
 	addr := cfg.HTTPAddr()
 	server := app.NewAPI(addr, app.APIDependencies{
@@ -154,6 +156,7 @@ func run() error {
 		Candidates:          candidateService,
 		Exception:           exceptionService,
 		Period:              periodService,
+		Report:              reportingService,
 		Reserve:             reserveService,
 		Payout:              payoutService,
 		Bank:                bankService,
