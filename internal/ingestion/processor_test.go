@@ -77,6 +77,10 @@ func (s *fakeProcessorStore) UpdateBankStatementStatus(_ context.Context, _ repo
 	return s.bankStatement, nil
 }
 
+func (s *fakeProcessorStore) CheckBankStatementBalances(_ context.Context, _ repository.Tenant, _ uuid.UUID) (*domain.ExceptionCase, error) {
+	return nil, nil
+}
+
 func (s *fakeProcessorStore) CreateBankStatementEntryIfAbsent(_ context.Context, params repository.CreateBankStatementEntryParams) (domain.BankStatementEntry, bool, error) {
 	if entry, ok := s.bankStatementEntry[params.RowNumber]; ok {
 		return entry, false, nil
@@ -106,14 +110,18 @@ func (s *fakeProcessorStore) CreateBankStatementEntryIfAbsent(_ context.Context,
 }
 
 func (s *fakeProcessorStore) CreateBankEntryIfAbsent(_ context.Context, params repository.CreateBankEntryParams) (domain.BankEntry, bool, error) {
-	if entry, ok := s.bankEntries[params.StatementEntryID]; ok {
+	key := uuid.Nil
+	if params.StatementEntryID != nil {
+		key = *params.StatementEntryID
+	}
+	if entry, ok := s.bankEntries[key]; ok {
 		return entry, false, nil
 	}
 	entry := domain.BankEntry{
 		ID:               uuid.New(),
 		OrganizationID:   params.Tenant.OrganizationID(),
 		BankAccountID:    params.BankAccountID,
-		StatementEntryID: &params.StatementEntryID,
+		StatementEntryID: params.StatementEntryID,
 		EntryType:        params.EntryType,
 		Direction:        params.Direction,
 		AmountMinor:      params.AmountMinor,
@@ -126,7 +134,7 @@ func (s *fakeProcessorStore) CreateBankEntryIfAbsent(_ context.Context, params r
 		Provenance:       params.Provenance,
 		Status:           params.Status,
 	}
-	s.bankEntries[params.StatementEntryID] = entry
+	s.bankEntries[key] = entry
 	return entry, true, nil
 }
 

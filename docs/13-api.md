@@ -514,13 +514,20 @@ List dan revoke tidak pernah mengembalikan `key` atau `key_hash`. Revoke idempot
 | Method | Path                          | Role               |
 | ------ | ----------------------------- | ------------------ |
 | GET    | `/v1/payouts`                 | all                |
+| POST   | `/v1/payouts`                 | analyst            |
 | GET    | `/v1/payouts/{id}`            | all                |
+| PATCH  | `/v1/payouts/{id}/status`     | analyst            |
 | POST   | `/v1/payouts/{id}/allocate`   | analyst            |
+| POST   | `/v1/payouts/{id}/return`     | analyst            |
 | GET    | `/v1/settlement-batches`      | all                |
 | GET    | `/v1/settlement-batches/{id}` | all                |
 | GET    | `/v1/bank-statements`         | all                |
 | GET    | `/v1/bank-statements/{id}`    | all                |
 | GET    | `/v1/bank-statement-entries`  | all                |
+| GET    | `/v1/bank-entries`            | all                |
+| GET    | `/v1/bank-entries/{id}`       | all                |
+| PATCH  | `/v1/bank-entries/{id}`       | analyst            |
+| GET    | `/v1/bank-accounts/{id}/bank-summary` | all        |
 | GET    | `/v1/reserve-balances`        | all                |
 | GET    | `/v1/reserve-movements`       | all                |
 | POST   | `/v1/reserve-reconciliations` | analyst/supervisor |
@@ -541,6 +548,37 @@ List dan revoke tidak pernah mengembalikan `key` atau `key_hash`. Revoke idempot
 Catatan: endpoint ini adalah read/write model untuk dashboard dan admin. Resource worker-only tidak diekspos langsung. `/v1/approvals` bisa difilter `entity_type` (`exception`/`manual_match`/`period_reopen`) dan `status`.
 
 `GET /v1/reserve-balances` mengembalikan saldo kumulatif reserve per provider account dan currency sampai `as_of`. `GET /v1/reserve-movements` menampilkan ledger movement dengan traceability ke financial entry, source entry (chargeback/refund), dan hold yang dipakai release/application. `POST /v1/reserve-reconciliations` membandingkan saldo internal dengan saldo laporan provider; selisih membuat exception `reserve_mismatch`.
+
+### 4.15 Payout
+
+`POST /v1/payouts` membuat payout Alpha dari `settlement_batch_id` atau payout Beta tanpa batch dengan `amount_minor` eksplisit. `Idempotency-Key` wajib. Payout Alpha memakai formula net settlement dikurangi reserve hold, ditambah release/application dan carry-forward. Setiap payout membuat satu `financial_entries` tipe `payout_debit` dan menautkan reserve movement batch ke `payout_id`. `PATCH /v1/payouts/{id}/status` memakai transisi kamus status; `paid_at` diisi otomatis saat status menjadi `paid_out`.
+
+```json
+POST /v1/payouts
+{
+  "provider_account_id": "pa_01H...",
+  "bank_account_id": "ba_01H...",
+  "settlement_batch_id": "sb_01H...",
+  "payout_ref": "PO-2026-01-001",
+  "currency": "IDR",
+  "occurred_at": "2026-01-31T00:00:00Z",
+  "source": "report"
+}
+```
+
+Payout Beta memakai bentuk yang sama tanpa `settlement_batch_id` dan wajib membawa `amount_minor`. Formula yang menghasilkan nominal tidak positif ditolak `422`; nilai tersebut dicatat sebagai carry-forward, bukan payout negatif.
+
+Payout Alpha otomatis dialokasikan penuh ke batch-nya. Payout Beta dimulai `unallocated` dan membuka exception `unallocated_payout`. `POST /v1/payouts/{id}/allocate` menerima `target_type` (`provider_transaction` atau `settlement_batch`), `target_id`, `amount_minor`, dan `reason`. Alokasi parsial diperbolehkan selama total alokasi aktif tidak melebihi nominal payout; alokasi ke provider transaction juga dibatasi nominal transaksi. Saat alokasi penuh, exception suspense ditutup. `GET /v1/payouts/{id}` mengembalikan payout beserta daftar alokasinya.
+
+`POST /v1/payouts/{id}/return` mencatat payout yang dikembalikan bank. Jika `bank_entry_id` tidak dikirim, sistem membuat `bank_return_debit` manual. Payout asal tidak dihapus. Return penuh mengubah status menjadi `returned`, me-reverse bank match aktif, dan membuka kembali statement entry. Return parsial membuka exception `payout_partial_return`. Return menambah carry-forward positif karena provider masih berutang kepada merchant. `Idempotency-Key` wajib.
+
+Carry-forward disimpan sebagai ledger movement signed per provider account dan currency. Payout berikutnya menyerap saldo secara otomatis. Formula yang tidak positif dicatat sebagai carry-forward negatif dan tidak membuat payout atau bank credit negatif.
+
+`GET /v1/bank-entries` menampilkan ledger bank-side dengan filter rekening, tipe, status, dan tanggal efektif. `GET /v1/bank-accounts/{id}/bank-summary` menghitung `bank_credit`, `bank_fee_debit`, `bank_return_debit`, dan adjustment dalam rentang tanggal, lalu mengembalikan `net_bank_credit`. Matching bank baru menulis `bank_matches.payout_id`; match lama berbasis `financial_entry_id` tetap dihitung sebagai sisa payout agar tidak double match.
+
+`PATCH /v1/bank-entries/{id}` mengklasifikasikan entry keluar menjadi `bank_fee_debit`, `bank_return_debit`, atau adjustment. Tipe wajib cocok dengan arah entry, entry yang sudah matched tidak boleh direklasifikasi, dan reklasifikasi menjadi `bank_return_debit` wajib membawa `payout_id` yang valid. Reklasifikasi return memanggil alur payout return sehingga status payout, bank match, dan carry-forward ikut berubah. Alasan perubahan dicatat di audit.
+
+Saat import bank, sistem membandingkan `balance_minor` berurutan. Selisih membuat exception `bank_balance_mismatch` sekali per statement dan currency tanpa mengubah data. `effective_date` tetap memakai `value_date`, fallback `booking_date`; keduanya disimpan.
 
 ```json
 POST /v1/reserve-reconciliations

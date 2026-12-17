@@ -3,11 +3,13 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/hiljaker/forseti/internal/domain"
@@ -167,6 +169,7 @@ func (r *Repository) CreateBankMatchGroup(ctx context.Context, params CreateBank
 		}
 
 		var total int64
+		matchPayoutID := make([]*uuid.UUID, 0, len(matches))
 		for _, match := range matches {
 			if match.AmountMinor <= 0 {
 				return ErrOverAllocation
@@ -196,7 +199,53 @@ func (r *Repository) CreateBankMatchGroup(ctx context.Context, params CreateBank
 			if entryTotal+match.AmountMinor > entry.AmountMinor {
 				return ErrOverAllocation
 			}
+
+			var payoutID *uuid.UUID
+			payoutRow, err := queries.GetPayoutByFinancialEntry(ctx, sqlcgen.GetPayoutByFinancialEntryParams{
+				OrganizationID:   params.Tenant.OrganizationID(),
+				FinancialEntryID: entry.ID,
+			})
+			switch {
+			case err == nil:
+				lockedRow, err := queries.LockPayout(ctx, sqlcgen.LockPayoutParams{
+					ID:             payoutRow.ID,
+					OrganizationID: params.Tenant.OrganizationID(),
+				})
+				if err != nil {
+					return mapError(err)
+				}
+				payout := payoutFromRow(lockedRow)
+				if payout.Status == domain.PayoutStatusReturned ||
+					payout.ProviderAccountID != params.ProviderAccountID ||
+					payout.Currency != bankEntry.Currency {
+					return ErrOverAllocation
+				}
+				payoutMatched, err := queries.SumActiveBankMatchesForPayout(ctx, sqlcgen.SumActiveBankMatchesForPayoutParams{
+					OrganizationID: params.Tenant.OrganizationID(),
+					PayoutID:       nullableUUID(&payout.ID),
+				})
+				if err != nil {
+					return mapError(err)
+				}
+				legacyMatched, err := queries.SumActiveBankMatchesForFinancialEntry(ctx, sqlcgen.SumActiveBankMatchesForFinancialEntryParams{
+					OrganizationID:   params.Tenant.OrganizationID(),
+					FinancialEntryID: nullableUUID(&entry.ID),
+				})
+				if err != nil {
+					return mapError(err)
+				}
+				if payoutMatched+legacyMatched+match.AmountMinor > payout.AmountMinor {
+					return ErrOverAllocation
+				}
+				payoutID = &payout.ID
+			case errors.Is(err, pgx.ErrNoRows):
+				// Legacy match tanpa payout record tetap memakai financial entry.
+			default:
+				return mapError(err)
+			}
+
 			total += match.AmountMinor
+			matchPayoutID = append(matchPayoutID, payoutID)
 		}
 		if total > bankRemaining {
 			return ErrOverAllocation
@@ -222,7 +271,7 @@ func (r *Repository) CreateBankMatchGroup(ctx context.Context, params CreateBank
 		group := matchGroupFromRow(groupRow)
 
 		created := make([]domain.BankMatch, 0, len(matches))
-		for _, match := range matches {
+		for index, match := range matches {
 			id, err := newID()
 			if err != nil {
 				return err
@@ -231,12 +280,17 @@ func (r *Repository) CreateBankMatchGroup(ctx context.Context, params CreateBank
 			if len(evidence) == 0 {
 				evidence = groupEvidence
 			}
+			financialEntryID := &match.FinancialEntryID
+			payoutID := matchPayoutID[index]
+			if payoutID != nil {
+				financialEntryID = nil
+			}
 			row, err := queries.CreateBankMatch(ctx, sqlcgen.CreateBankMatchParams{
 				ID:               id,
 				OrganizationID:   params.Tenant.OrganizationID(),
 				BankEntryID:      bankEntry.ID,
-				FinancialEntryID: nullableUUID(&match.FinancialEntryID),
-				PayoutID:         pgtype.UUID{},
+				FinancialEntryID: nullableUUID(financialEntryID),
+				PayoutID:         nullableUUID(payoutID),
 				AmountMinor:      match.AmountMinor,
 				RunID:            nullableUUID(&params.RunID),
 				MatchGroupID:     nullableUUID(&groupID),

@@ -234,9 +234,13 @@ const listPayoutDebitsForMatching = `-- name: ListPayoutDebitsForMatching :many
 SELECT f.id, f.organization_id, f.provider_account_id, f.provider_transaction_id, f.modification_id, f.entry_type, f.direction, f.amount_minor, f.currency, f.occurred_at, f.effective_date, f.source, f.provenance, f.status, f.source_key, f.created_at,
        COALESCE(SUM(m.amount_minor) FILTER (WHERE m.status = 'active'), 0)::bigint AS matched_minor
 FROM financial_entries f
+LEFT JOIN payouts p
+  ON p.organization_id = f.organization_id
+ AND p.financial_entry_id = f.id
 LEFT JOIN bank_matches m
   ON m.organization_id = f.organization_id
- AND m.financial_entry_id = f.id
+ AND m.status = 'active'
+ AND (m.financial_entry_id = f.id OR m.payout_id = p.id)
 WHERE f.organization_id = $1
   AND f.provider_account_id = $2
   AND f.entry_type = 'payout_debit'
@@ -244,7 +248,7 @@ WHERE f.organization_id = $1
   AND f.status = 'active'
   AND f.effective_date >= $3
   AND f.effective_date <= $4
-GROUP BY f.id
+GROUP BY f.id, p.id
 ORDER BY f.effective_date, f.id
 LIMIT 5001
 `
@@ -420,6 +424,24 @@ type SumActiveBankMatchesForFinancialEntryParams struct {
 
 func (q *Queries) SumActiveBankMatchesForFinancialEntry(ctx context.Context, arg SumActiveBankMatchesForFinancialEntryParams) (int64, error) {
 	row := q.db.QueryRow(ctx, sumActiveBankMatchesForFinancialEntry, arg.OrganizationID, arg.FinancialEntryID)
+	var total int64
+	err := row.Scan(&total)
+	return total, err
+}
+
+const sumActiveBankMatchesForPayout = `-- name: SumActiveBankMatchesForPayout :one
+SELECT COALESCE(SUM(amount_minor), 0)::bigint AS total
+FROM bank_matches
+WHERE organization_id = $1 AND payout_id = $2 AND status = 'active'
+`
+
+type SumActiveBankMatchesForPayoutParams struct {
+	OrganizationID uuid.UUID
+	PayoutID       pgtype.UUID
+}
+
+func (q *Queries) SumActiveBankMatchesForPayout(ctx context.Context, arg SumActiveBankMatchesForPayoutParams) (int64, error) {
+	row := q.db.QueryRow(ctx, sumActiveBankMatchesForPayout, arg.OrganizationID, arg.PayoutID)
 	var total int64
 	err := row.Scan(&total)
 	return total, err

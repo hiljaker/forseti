@@ -375,6 +375,73 @@ type PaymentAttempt struct {
 	CompletedAt          pgtype.Timestamptz
 }
 
+type Payout struct {
+	ID                     uuid.UUID
+	OrganizationID         uuid.UUID
+	ProviderAccountID      uuid.UUID
+	BankAccountID          uuid.UUID
+	SettlementBatchID      pgtype.UUID
+	FinancialEntryID       uuid.UUID
+	PayoutRef              string
+	AmountMinor            int64
+	CarryForwardMinor      int64
+	Currency               string
+	Status                 string
+	AllocationStatus       string
+	PaidAt                 pgtype.Timestamptz
+	AllocatedAmountMinor   int64
+	UnallocatedAmountMinor int64
+	RawSourceID            pgtype.UUID
+	CreatedAt              pgtype.Timestamptz
+}
+
+type PayoutAllocation struct {
+	ID                    uuid.UUID
+	OrganizationID        uuid.UUID
+	PayoutID              uuid.UUID
+	ProviderTransactionID pgtype.UUID
+	SettlementBatchID     pgtype.UUID
+	AmountMinor           int64
+	RunID                 pgtype.UUID
+	MatchGroupID          pgtype.UUID
+	RuleID                pgtype.UUID
+	RuleVersion           pgtype.Int4
+	Evidence              []byte
+	ActorType             string
+	ActorID               pgtype.UUID
+	Status                string
+	CreatedAt             pgtype.Timestamptz
+}
+
+type PayoutCarryForward struct {
+	ID                uuid.UUID
+	OrganizationID    uuid.UUID
+	ProviderAccountID uuid.UUID
+	Currency          string
+	AmountMinor       int64
+	SourceType        string
+	SourceRef         string
+	Evidence          []byte
+	ActorType         string
+	ActorID           pgtype.UUID
+	CreatedAt         pgtype.Timestamptz
+}
+
+type PayoutReturn struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	PayoutID       uuid.UUID
+	BankEntryID    uuid.UUID
+	AmountMinor    int64
+	Currency       string
+	EffectiveDate  pgtype.Date
+	Status         string
+	Evidence       []byte
+	ActorType      string
+	ActorID        pgtype.UUID
+	CreatedAt      pgtype.Timestamptz
+}
+
 type ProviderAccount struct {
 	ID                 uuid.UUID
 	OrganizationID     uuid.UUID

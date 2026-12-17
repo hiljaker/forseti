@@ -208,6 +208,40 @@ func (q *Queries) CreateBankStatementIfAbsent(ctx context.Context, arg CreateBan
 	return i, err
 }
 
+const getBankEntry = `-- name: GetBankEntry :one
+SELECT id, organization_id, bank_account_id, statement_entry_id, entry_type, direction, amount_minor, currency, effective_date, reference, raw_source_id, import_batch_id, raw_row_id, provenance, status, created_at FROM bank_entries
+WHERE id = $1 AND organization_id = $2
+`
+
+type GetBankEntryParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+}
+
+func (q *Queries) GetBankEntry(ctx context.Context, arg GetBankEntryParams) (BankEntry, error) {
+	row := q.db.QueryRow(ctx, getBankEntry, arg.ID, arg.OrganizationID)
+	var i BankEntry
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.BankAccountID,
+		&i.StatementEntryID,
+		&i.EntryType,
+		&i.Direction,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.EffectiveDate,
+		&i.Reference,
+		&i.RawSourceID,
+		&i.ImportBatchID,
+		&i.RawRowID,
+		&i.Provenance,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getBankEntryByStatementEntry = `-- name: GetBankEntryByStatementEntry :one
 SELECT id, organization_id, bank_account_id, statement_entry_id, entry_type, direction, amount_minor, currency, effective_date, reference, raw_source_id, import_batch_id, raw_row_id, provenance, status, created_at FROM bank_entries
 WHERE organization_id = $1 AND statement_entry_id = $2
@@ -304,6 +338,385 @@ func (q *Queries) GetBankStatementEntryByRow(ctx context.Context, arg GetBankSta
 		&i.ImportBatchID,
 		&i.RawRowID,
 		&i.Status,
+	)
+	return i, err
+}
+
+const getOpenBankStatementException = `-- name: GetOpenBankStatementException :one
+SELECT id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence FROM exception_cases
+WHERE organization_id = $1
+  AND type = 'bank_balance_mismatch'
+  AND entity_type = 'bank_statement'
+  AND entity_id = $2
+  AND currency = $3
+  AND status IN ('open', 'assigned', 'in_review', 'pending_approval', 'reopened')
+ORDER BY opened_at DESC
+LIMIT 1
+`
+
+type GetOpenBankStatementExceptionParams struct {
+	OrganizationID uuid.UUID
+	EntityID       uuid.UUID
+	Currency       string
+}
+
+func (q *Queries) GetOpenBankStatementException(ctx context.Context, arg GetOpenBankStatementExceptionParams) (ExceptionCase, error) {
+	row := q.db.QueryRow(ctx, getOpenBankStatementException, arg.OrganizationID, arg.EntityID, arg.Currency)
+	var i ExceptionCase
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Layer,
+		&i.Type,
+		&i.ReasonCode,
+		&i.Severity,
+		&i.Status,
+		&i.EntityType,
+		&i.EntityID,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.AssigneeID,
+		&i.RunID,
+		&i.OpenedAt,
+		&i.DueAt,
+		&i.ResolvedAt,
+		&i.ClosedAt,
+		&i.ResolutionType,
+		&i.ResolutionNote,
+		&i.Evidence,
+	)
+	return i, err
+}
+
+const getPayoutReturnByBankEntry = `-- name: GetPayoutReturnByBankEntry :one
+SELECT id, organization_id, payout_id, bank_entry_id, amount_minor, currency, effective_date, status, evidence, actor_type, actor_id, created_at FROM payout_returns
+WHERE organization_id = $1 AND bank_entry_id = $2
+`
+
+type GetPayoutReturnByBankEntryParams struct {
+	OrganizationID uuid.UUID
+	BankEntryID    uuid.UUID
+}
+
+func (q *Queries) GetPayoutReturnByBankEntry(ctx context.Context, arg GetPayoutReturnByBankEntryParams) (PayoutReturn, error) {
+	row := q.db.QueryRow(ctx, getPayoutReturnByBankEntry, arg.OrganizationID, arg.BankEntryID)
+	var i PayoutReturn
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.PayoutID,
+		&i.BankEntryID,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.EffectiveDate,
+		&i.Status,
+		&i.Evidence,
+		&i.ActorType,
+		&i.ActorID,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const listBankEntries = `-- name: ListBankEntries :many
+SELECT id, organization_id, bank_account_id, statement_entry_id, entry_type, direction, amount_minor, currency, effective_date, reference, raw_source_id, import_batch_id, raw_row_id, provenance, status, created_at FROM bank_entries
+WHERE organization_id = $1
+  AND ($3::uuid IS NULL OR bank_account_id = $3::uuid)
+  AND ($4::text IS NULL OR entry_type = $4::text)
+  AND ($5::text IS NULL OR status = $5::text)
+  AND ($6::date IS NULL OR effective_date >= $6::date)
+  AND ($7::date IS NULL OR effective_date <= $7::date)
+ORDER BY effective_date DESC, created_at DESC, id DESC
+LIMIT $2
+`
+
+type ListBankEntriesParams struct {
+	OrganizationID uuid.UUID
+	Limit          int32
+	BankAccountID  pgtype.UUID
+	EntryType      pgtype.Text
+	Status         pgtype.Text
+	FromDate       pgtype.Date
+	ToDate         pgtype.Date
+}
+
+func (q *Queries) ListBankEntries(ctx context.Context, arg ListBankEntriesParams) ([]BankEntry, error) {
+	rows, err := q.db.Query(ctx, listBankEntries,
+		arg.OrganizationID,
+		arg.Limit,
+		arg.BankAccountID,
+		arg.EntryType,
+		arg.Status,
+		arg.FromDate,
+		arg.ToDate,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BankEntry{}
+	for rows.Next() {
+		var i BankEntry
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.BankAccountID,
+			&i.StatementEntryID,
+			&i.EntryType,
+			&i.Direction,
+			&i.AmountMinor,
+			&i.Currency,
+			&i.EffectiveDate,
+			&i.Reference,
+			&i.RawSourceID,
+			&i.ImportBatchID,
+			&i.RawRowID,
+			&i.Provenance,
+			&i.Status,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBankStatementEntriesWithBalance = `-- name: ListBankStatementEntriesWithBalance :many
+SELECT id, organization_id, bank_statement_id, row_number, value_date, booking_date, effective_date, direction, amount_minor, currency, reference, description, balance_minor, row_hash, raw_source_id, import_batch_id, raw_row_id, status FROM bank_statement_entries
+WHERE organization_id = $1
+  AND bank_statement_id = $2
+  AND balance_minor IS NOT NULL
+ORDER BY row_number
+`
+
+type ListBankStatementEntriesWithBalanceParams struct {
+	OrganizationID  uuid.UUID
+	BankStatementID uuid.UUID
+}
+
+func (q *Queries) ListBankStatementEntriesWithBalance(ctx context.Context, arg ListBankStatementEntriesWithBalanceParams) ([]BankStatementEntry, error) {
+	rows, err := q.db.Query(ctx, listBankStatementEntriesWithBalance, arg.OrganizationID, arg.BankStatementID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BankStatementEntry{}
+	for rows.Next() {
+		var i BankStatementEntry
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.BankStatementID,
+			&i.RowNumber,
+			&i.ValueDate,
+			&i.BookingDate,
+			&i.EffectiveDate,
+			&i.Direction,
+			&i.AmountMinor,
+			&i.Currency,
+			&i.Reference,
+			&i.Description,
+			&i.BalanceMinor,
+			&i.RowHash,
+			&i.RawSourceID,
+			&i.ImportBatchID,
+			&i.RawRowID,
+			&i.Status,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const resolveBankStatementException = `-- name: ResolveBankStatementException :one
+UPDATE exception_cases
+SET status = 'resolved',
+    resolved_at = now(),
+    resolution_type = $3,
+    resolution_note = $4
+WHERE id = $1 AND organization_id = $2
+RETURNING id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence
+`
+
+type ResolveBankStatementExceptionParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	ResolutionType pgtype.Text
+	ResolutionNote pgtype.Text
+}
+
+func (q *Queries) ResolveBankStatementException(ctx context.Context, arg ResolveBankStatementExceptionParams) (ExceptionCase, error) {
+	row := q.db.QueryRow(ctx, resolveBankStatementException,
+		arg.ID,
+		arg.OrganizationID,
+		arg.ResolutionType,
+		arg.ResolutionNote,
+	)
+	var i ExceptionCase
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Layer,
+		&i.Type,
+		&i.ReasonCode,
+		&i.Severity,
+		&i.Status,
+		&i.EntityType,
+		&i.EntityID,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.AssigneeID,
+		&i.RunID,
+		&i.OpenedAt,
+		&i.DueAt,
+		&i.ResolvedAt,
+		&i.ClosedAt,
+		&i.ResolutionType,
+		&i.ResolutionNote,
+		&i.Evidence,
+	)
+	return i, err
+}
+
+const sumBankEntriesByType = `-- name: SumBankEntriesByType :many
+SELECT entry_type, direction, COALESCE(SUM(amount_minor), 0)::bigint AS total
+FROM bank_entries
+WHERE organization_id = $1
+  AND bank_account_id = $2
+  AND status = 'active'
+  AND effective_date >= $3
+  AND effective_date <= $4
+GROUP BY entry_type, direction
+`
+
+type SumBankEntriesByTypeParams struct {
+	OrganizationID  uuid.UUID
+	BankAccountID   uuid.UUID
+	EffectiveDate   pgtype.Date
+	EffectiveDate_2 pgtype.Date
+}
+
+type SumBankEntriesByTypeRow struct {
+	EntryType string
+	Direction string
+	Total     int64
+}
+
+func (q *Queries) SumBankEntriesByType(ctx context.Context, arg SumBankEntriesByTypeParams) ([]SumBankEntriesByTypeRow, error) {
+	rows, err := q.db.Query(ctx, sumBankEntriesByType,
+		arg.OrganizationID,
+		arg.BankAccountID,
+		arg.EffectiveDate,
+		arg.EffectiveDate_2,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SumBankEntriesByTypeRow{}
+	for rows.Next() {
+		var i SumBankEntriesByTypeRow
+		if err := rows.Scan(&i.EntryType, &i.Direction, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const updateBankEntryType = `-- name: UpdateBankEntryType :one
+UPDATE bank_entries
+SET entry_type = $3
+WHERE id = $1 AND organization_id = $2 AND status = 'active'
+RETURNING id, organization_id, bank_account_id, statement_entry_id, entry_type, direction, amount_minor, currency, effective_date, reference, raw_source_id, import_batch_id, raw_row_id, provenance, status, created_at
+`
+
+type UpdateBankEntryTypeParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	EntryType      string
+}
+
+func (q *Queries) UpdateBankEntryType(ctx context.Context, arg UpdateBankEntryTypeParams) (BankEntry, error) {
+	row := q.db.QueryRow(ctx, updateBankEntryType, arg.ID, arg.OrganizationID, arg.EntryType)
+	var i BankEntry
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.BankAccountID,
+		&i.StatementEntryID,
+		&i.EntryType,
+		&i.Direction,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.EffectiveDate,
+		&i.Reference,
+		&i.RawSourceID,
+		&i.ImportBatchID,
+		&i.RawRowID,
+		&i.Provenance,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const updateBankStatementException = `-- name: UpdateBankStatementException :one
+UPDATE exception_cases
+SET amount_minor = $3,
+    evidence = $4
+WHERE id = $1 AND organization_id = $2
+RETURNING id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence
+`
+
+type UpdateBankStatementExceptionParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	AmountMinor    pgtype.Int8
+	Evidence       []byte
+}
+
+func (q *Queries) UpdateBankStatementException(ctx context.Context, arg UpdateBankStatementExceptionParams) (ExceptionCase, error) {
+	row := q.db.QueryRow(ctx, updateBankStatementException,
+		arg.ID,
+		arg.OrganizationID,
+		arg.AmountMinor,
+		arg.Evidence,
+	)
+	var i ExceptionCase
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Layer,
+		&i.Type,
+		&i.ReasonCode,
+		&i.Severity,
+		&i.Status,
+		&i.EntityType,
+		&i.EntityID,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.AssigneeID,
+		&i.RunID,
+		&i.OpenedAt,
+		&i.DueAt,
+		&i.ResolvedAt,
+		&i.ClosedAt,
+		&i.ResolutionType,
+		&i.ResolutionNote,
+		&i.Evidence,
 	)
 	return i, err
 }
