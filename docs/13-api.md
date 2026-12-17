@@ -735,11 +735,14 @@ Operator conditions yang didukung: `eq`, `neq`, `in`, `contains`, `starts_with`,
 - TTL 24 jam (contoh).
 - Webhook memakai event ID provider, bukan idempotency key API.
 
-## 7. Rate limit
+## 7. Rate limit, CORS, dan CSRF
 
-- 100 request/menit per API key (contoh).
-- 429 dengan `Retry-After`.
-- Upload file punya limit terpisah.
+- Login: 5 percobaan/menit per IP+akun; `429 RATE_LIMITED` dengan `Retry-After`.
+- Request API terautentikasi: default 600 request/menit per user atau API key (`API_RATE_LIMIT_PER_MINUTE`, 0 menonaktifkan), burst dibatasi; `429` dengan `Retry-After`.
+- Upload file punya batas ukuran terpisah (`IMPORT_MAX_BYTES`).
+- Direct API hanya mengizinkan origin di `ALLOWED_ORIGINS` (CORS allowlist + credentials); production mewajibkan `ALLOWED_ORIGINS`.
+- Mutasi (`POST`/`PUT`/`PATCH`/`DELETE`) dengan Origin di luar allowlist ditolak `403`; mutasi cookie-session tanpa header `Origin` ditolak `403` (CSRF). Request tanpa cookie (mis. login/curl/webhook bertanda tangan) atau bearer API key tidak wajib Origin.
+- `TRUSTED_PROXIES` berisi IP/CIDR proxy yang dipercaya untuk `X-Forwarded-For`/`X-Real-IP`; jika kosong, forwarded headers diabaikan dan `ClientIP` memakai remote address.
 
 ## 8. OpenAPI
 

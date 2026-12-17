@@ -15,7 +15,7 @@ func clearEnv(t *testing.T) {
 		"WEBHOOK_SECRET_ALPHA", "WEBHOOK_SECRET_BETA", "WORKER_METRICS_ADDR",
 		"MIGRATE_DATABASE_URL",
 		"LATE_DATA_MATERIAL_AMOUNT_MINOR", "LATE_DATA_MATERIAL_PERCENT_BPS", "LATE_DATA_MATERIAL_RECORD_COUNT",
-		"RABBITMQ_URL",
+		"RABBITMQ_URL", "ALLOWED_ORIGINS", "TRUSTED_PROXIES", "API_RATE_LIMIT_PER_MINUTE",
 		"S3_ENDPOINT", "S3_BUCKET", "S3_REGION", "S3_ACCESS_KEY", "S3_SECRET_KEY",
 		"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS",
 	} {
@@ -73,6 +73,12 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.S3Configured() {
 		t.Error("S3Configured() = true, want false")
 	}
+	if len(cfg.AllowedOrigins) != 0 || len(cfg.TrustedProxies) != 0 {
+		t.Errorf("AllowedOrigins = %v, TrustedProxies = %v, want empty", cfg.AllowedOrigins, cfg.TrustedProxies)
+	}
+	if cfg.APIRateLimitPerMinute != defaultAPIRateLimitPerMinute {
+		t.Errorf("APIRateLimitPerMinute = %d, want %d", cfg.APIRateLimitPerMinute, defaultAPIRateLimitPerMinute)
+	}
 	if cfg.RabbitMQURL != "" {
 		t.Errorf("RabbitMQURL = %q, want empty", cfg.RabbitMQURL)
 	}
@@ -98,6 +104,9 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("WEBHOOK_SECRET_BETA", "beta-secret-with-at-least-32-chars")
 	t.Setenv("WORKER_METRICS_ADDR", ":9191")
 	t.Setenv("RABBITMQ_URL", "amqps://user:pass@rabbit.example.test/vhost")
+	t.Setenv("ALLOWED_ORIGINS", "https://Dashboard.Example.Test/,https://preview.example.test,https://dashboard.example.test")
+	t.Setenv("TRUSTED_PROXIES", "10.0.0.0/8,192.168.1.10")
+	t.Setenv("API_RATE_LIMIT_PER_MINUTE", "120")
 	t.Setenv("S3_ENDPOINT", "https://account.r2.cloudflarestorage.com")
 	t.Setenv("S3_BUCKET", "forseti-raw")
 	t.Setenv("S3_REGION", "auto")
@@ -155,6 +164,15 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.RabbitMQURL != "amqps://user:pass@rabbit.example.test/vhost" {
 		t.Errorf("RabbitMQURL = %q, want override", cfg.RabbitMQURL)
+	}
+	if len(cfg.AllowedOrigins) != 2 || cfg.AllowedOrigins[0] != "https://dashboard.example.test" || cfg.AllowedOrigins[1] != "https://preview.example.test" {
+		t.Errorf("AllowedOrigins = %v, want normalized unique origins", cfg.AllowedOrigins)
+	}
+	if len(cfg.TrustedProxies) != 2 || cfg.TrustedProxies[0] != "10.0.0.0/8" || cfg.TrustedProxies[1] != "192.168.1.10" {
+		t.Errorf("TrustedProxies = %v", cfg.TrustedProxies)
+	}
+	if cfg.APIRateLimitPerMinute != 120 {
+		t.Errorf("APIRateLimitPerMinute = %d, want 120", cfg.APIRateLimitPerMinute)
 	}
 	if !cfg.S3Configured() {
 		t.Error("S3Configured() = false, want true")
@@ -225,6 +243,11 @@ func TestLoadInvalid(t *testing.T) {
 		{name: "webhook secret too short", key: "WEBHOOK_SECRET_ALPHA", value: "short"},
 		{name: "worker metrics addr", key: "WORKER_METRICS_ADDR", value: "not-a-port"},
 		{name: "rabbitmq scheme", key: "RABBITMQ_URL", value: "http://rabbit.example.test"},
+		{name: "allowed origins invalid", key: "ALLOWED_ORIGINS", value: "not-an-origin"},
+		{name: "allowed origins path", key: "ALLOWED_ORIGINS", value: "https://dashboard.example.test/path"},
+		{name: "trusted proxies invalid", key: "TRUSTED_PROXIES", value: "not-an-ip"},
+		{name: "api rate limit not number", key: "API_RATE_LIMIT_PER_MINUTE", value: "abc"},
+		{name: "api rate limit negative", key: "API_RATE_LIMIT_PER_MINUTE", value: "-1"},
 		{name: "s3 endpoint invalid", key: "S3_ENDPOINT", value: "not-a-url"},
 		{name: "otel endpoint invalid", key: "OTEL_EXPORTER_OTLP_ENDPOINT", value: "not-a-url"},
 	}
@@ -260,6 +283,16 @@ func TestLoadProductionRequiresDatabaseURL(t *testing.T) {
 
 	if _, err := Load(); err == nil {
 		t.Fatal("Load() error = nil, want error")
+	}
+}
+
+func TestLoadProductionRequiresAllowedOrigins(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("DATABASE_URL", "postgres://user:pass@db:5432/forseti?sslmode=require")
+
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() error = nil, want error for missing ALLOWED_ORIGINS")
 	}
 }
 

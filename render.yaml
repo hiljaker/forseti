@@ -47,5 +47,11 @@ services:
         value: "1048576"
       - key: IMPORT_MAX_BYTES
         value: "104857600"
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: TRUSTED_PROXIES
+        value: ""
+      - key: API_RATE_LIMIT_PER_MINUTE
+        value: "600"
       - key: WORKER_METRICS_ADDR
         value: ":9091"

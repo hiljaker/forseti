@@ -1,9 +1,11 @@
 package httpserver
 
 import (
+	"log/slog"
 	"sync"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"golang.org/x/time/rate"
 )
 
@@ -83,5 +85,32 @@ func (l *rateLimiter) cleanupLocked(now time.Time) {
 		if entry.lastSeen.Before(cutoff) {
 			delete(l.entries, key)
 		}
+	}
+}
+
+// rateLimitMiddleware membatasi request terautentikasi per user atau API key.
+func rateLimitMiddleware(limiter *rateLimiter, logger *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if limiter == nil {
+			c.Next()
+			return
+		}
+		principal, ok := principalFrom(c)
+		if !ok {
+			AbortUnauthorized(c)
+			return
+		}
+		key := "user:" + principal.Organization.ID.String() + ":" + principal.User.ID.String()
+		if principal.APIKey != nil {
+			key = "api_key:" + principal.APIKey.ID.String()
+		}
+		if !limiter.Allow(key) {
+			if logger != nil {
+				logger.Warn("api rate limit exceeded", "request_id", RequestID(c), "path", c.FullPath())
+			}
+			AbortRateLimited(c)
+			return
+		}
+		c.Next()
 	}
 }

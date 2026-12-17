@@ -174,6 +174,10 @@ Aksi API key tercatat di audit sebagai actor `system`. Audit event immutable dan
 | `APP_ENV`                     | `development`                           | `development`, `test`, `production`       |
 | `PORT`                        | `8080`                                  | 1–65535                                   |
 | `API_PORT`                    | —                                       | Fallback jika `PORT` kosong               |
+| `RUN_WORKER`                  | `false`                                 | `true` = API + embedded worker (Render free profile) |
+| `ALLOWED_ORIGINS`             | —                                       | Origin browser dipisah koma; wajib di `production` (CORS/CSRF) |
+| `TRUSTED_PROXIES`             | —                                       | IP/CIDR proxy dipisah koma untuk forwarded headers |
+| `API_RATE_LIMIT_PER_MINUTE`   | `600`                                   | Rate limit request terautentikasi per user/API key; `0` nonaktif |
 | `LOG_LEVEL`                   | `info`                                  | `debug`, `info`, `warn`, `error`          |
 | `SHUTDOWN_TIMEOUT`            | `10s`                                   | Duration > 0                              |
 | `SESSION_TTL`                 | `24h`                                   | Duration > 0                              |

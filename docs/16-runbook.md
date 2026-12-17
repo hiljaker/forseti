@@ -403,11 +403,12 @@ Prasyarat akun: Vercel, Render, Neon, CloudAMQP, Cloudflare, UptimeRobot, opsion
 1. Buat Neon Postgres; simpan `DATABASE_URL` pooled dan `MIGRATE_DATABASE_URL` direct dengan `sslmode=require`.
 2. Buat CloudAMQP RabbitMQ; simpan `RABBITMQ_URL` (`amqps`).
 3. Buat bucket R2; aktifkan CORS untuk origin Vercel; simpan endpoint/key.
-4. Deploy Render web service memakai Blueprint [`render.yaml`](../render.yaml): image `deploy/docker/Dockerfile`, region `singapore`, plan free, health check `/healthz`, `preDeployCommand: /app/migrate up`, dan `RUN_WORKER=true` (API + worker dalam satu proses). Isi env `sync: false` mengikuti `.env.render.example`; readiness `/readyz`.
+4. Deploy Render web service memakai Blueprint [`render.yaml`](../render.yaml): image `deploy/docker/Dockerfile`, region `singapore`, plan free, health check `/healthz`, `preDeployCommand: /app/migrate up`, dan `RUN_WORKER=true` (API + worker dalam satu proses). Isi env `sync: false` mengikuti `.env.render.example`, termasuk `ALLOWED_ORIGINS` = origin Vercel (wajib di production); `TRUSTED_PROXIES` opsional untuk `X-Forwarded-For`; readiness `/readyz`.
 5. Deploy Vercel dari folder `dashboard` dengan `API_INTERNAL_URL` ke URL Render. `dashboard/vercel.json` memakai region `sin1`; route `/api/proxy` berjalan same-origin (`preferredRegion = sin1`, `maxDuration = 30`), meneruskan `Origin`/`Set-Cookie`, menghapus atribut `Domain` (cookie host-only, `HttpOnly`, `Secure`, `SameSite=Lax`), dan `next.config.ts` memasang security headers (nosniff, frame DENY, referrer no-referrer, HSTS, permissions policy).
 6. Pasang UptimeRobot ping `/healthz` tiap 5–10 menit.
-7. Smoke test: login → import → run → exception → approval → close.
-8. Opsional: OTel ke Grafana Cloud.
+7. Aktifkan Vercel Deployment Protection untuk Preview Deployment. Preview hanya boleh memakai backend demo/sintetis terpisah (jangan `API_INTERNAL_URL`/secret Neon/Render production); build non-production otomatis mengirim `X-Robots-Tag: noindex, nofollow`.
+8. Smoke test: login → import → run → exception → approval → close.
+9. Opsional: OTel ke Grafana Cloud.
 
 Catatan free:
 
@@ -438,18 +439,22 @@ Catatan free:
 | `S3_BUCKET`                       | API/worker |                        |
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | API/worker | Secret                 |
 | `WEBHOOK_SECRET_ALPHA/BETA`       | API        | Secret 32+ karakter    |
-| `API_INTERNAL_URL`                | Dashboard  | URL Render             |
-| `ALLOWED_ORIGINS`                 | API        | Hanya jika direct API  |
+| `API_INTERNAL_URL`                | Dashboard  | URL Render (server-only) |
+| `ALLOWED_ORIGINS`                 | API        | Wajib production; origin dashboard Vercel |
+| `TRUSTED_PROXIES`                 | API        | Opsional IP/CIDR proxy untuk forwarded headers |
+| `API_RATE_LIMIT_PER_MINUTE`       | API        | Default 600 per user/API key |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`     | API/worker | Opsional               |
 
-Jangan simpan secret di repo atau client bundle. Konfigurasi deployment final (Render/Vercel) dilengkapi bersama task DEP.
+Jangan simpan secret di repo atau client bundle. `render.yaml`/`dashboard/vercel.json` adalah konfigurasi deployment; nilai secret dan origin diisi di dashboard Render/Vercel. Preview deployment wajib dilindungi Deployment Protection dan memakai data sintetis backend terpisah.
 
 ## 13. Security
 
 - Ganti secret default (`WEBHOOK_SECRET_*`, password seed, kredensial DB).
 - Jangan expose Postgres/RabbitMQ/S3Mock ke publik.
 - Aktifkan TLS di production; cookie sesi `Secure` saat `APP_ENV=production`.
-- Login dibatasi rate limit; admin bersifat read-only untuk data finansial; analyst hanya melihat exception unassigned/assigned ke dirinya.
+- Login dibatasi rate limit (5/menit per IP+akun); API terautentikasi default 600 request/menit per user/API key; admin bersifat read-only untuk data finansial; analyst hanya melihat exception unassigned/assigned ke dirinya.
+- `ALLOWED_ORIGINS` mengaktifkan CORS allowlist dan Origin/CSRF check untuk mutasi cookie-session; production mewajibkan nilainya. `TRUSTED_PROXIES` membatasi header forwarded yang dipercaya.
+- Preview Vercel dilindungi Deployment Protection, memakai data sintetis non-production, dan mengirim `X-Robots-Tag: noindex`.
 - Raw payload webhook diredaksi field PII-nya sebelum disimpan; raw source, provider event, dan audit immutable.
 - Jalankan `make security` (gitleaks, gosec, govulncheck) dan `make openapi-lint`.
 - Review audit event berkala.
