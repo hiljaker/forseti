@@ -1,22 +1,26 @@
 # Runbook — FORSETI v1
 
-> Status: draft
+> Status: reviewed (terverifikasi pada implementasi v1)
 > Depends on: architecture, SRS
 > Feeds: operations, demo
 
 ## 1. Tujuan
 
-Panduan menjalankan, memantau, dan memulihkan FORSETI di environment demo/dev.
+Panduan menjalankan, memantau, menguji, dan memulihkan FORSETI di environment demo/dev.
 
 ## 2. Prasyarat
 
 - Docker + Docker Compose.
-- Go 1.26+.
-- Node.js 20+ (dashboard).
-- `make`, `psql`, `curl`.
-- Port bebas: 8080 (API), 3000 (dashboard), 5432 (Postgres; pakai 5433 jika bentrok dengan Postgres native), 5672/15672 (RabbitMQ), 9000 (S3Mock), 4317/4318 (OTel), 9090 (Prometheus), 3001 (Grafana).
+- Go 1.26.12+ (lihat `go.mod`).
+- Node.js 20+ untuk dashboard Next.js dan `make openapi-lint`.
+- `make`, `curl`, `jq`.
+- `psql` opsional (debug database).
+- `golangci-lint`, `gitleaks`, `gosec` untuk gate lokal (`make install-*`).
+- Port bebas: 8080 (API), 3000 (dashboard lokal), 5432/5433 (Postgres), 5672/15672 (RabbitMQ), 9000 (S3Mock), 4317/4318 (OTel), 9090 (Prometheus), 3001 (Grafana), 9091 (worker metrics).
 
 ## 3. Environment variable
+
+File referensi lengkap ada di [`.env.example`](../.env.example). Variabel utama:
 
 ```env
 APP_ENV=development
@@ -26,19 +30,30 @@ SHUTDOWN_TIMEOUT=10s
 SESSION_TTL=24h
 
 DATABASE_URL=postgres://forseti:forseti@localhost:5432/forseti?sslmode=disable
+MIGRATE_DATABASE_URL=
 DB_MAX_CONNS=10
-WORKER_METRICS_ADDR=:9091
+IMPORT_MAX_BYTES=104857600
 
 # Webhook signature (HMAC-SHA256), minimal 32 karakter.
 WEBHOOK_SECRET_ALPHA=dev-alpha-webhook-secret-change-me
 WEBHOOK_SECRET_BETA=dev-beta-webhook-secret-change-me
 WEBHOOK_MAX_BYTES=1048576
 
-# Opsional; kosong = DATABASE_URL. Isi direct URL Neon untuk migration.
-MIGRATE_DATABASE_URL=
+# Threshold bisnis (opsional; default di .env.example).
+MANUAL_MATCH_APPROVAL_THRESHOLD_MINOR=0
+EXCEPTION_CRITICAL_AMOUNT_MINOR=100000000
+EXCEPTION_HIGH_AMOUNT_MINOR=10000000
+EXCEPTION_VARIANCE_TOLERANCE_MINOR=0
+LATE_DATA_MATERIAL_AMOUNT_MINOR=10000000
+LATE_DATA_MATERIAL_PERCENT_BPS=100
+LATE_DATA_MATERIAL_RECORD_COUNT=10
+
+# Seed dan load generator.
+SEED_PASSWORD=forseti-demo
+ALLOW_DEMO_SEED=false
+ALLOW_LOADGEN=false
 
 RABBITMQ_URL=amqp://forseti:forseti@localhost:5672/
-
 S3_ENDPOINT=http://localhost:9000
 S3_BUCKET=forseti-raw
 S3_REGION=us-east-1
@@ -52,30 +67,15 @@ POSTGRES_USER=forseti
 POSTGRES_PASSWORD=forseti
 POSTGRES_DB=forseti
 POSTGRES_PORT=5432
+WORKER_METRICS_ADDR=:9091
 
-RABBITMQ_DEFAULT_USER=forseti
-RABBITMQ_DEFAULT_PASS=forseti
-RABBITMQ_PORT=5672
-RABBITMQ_MANAGEMENT_PORT=15672
-
-S3_HOST_PORT=9000
-
-API_HOST_PORT=8080
-
-PROMETHEUS_PORT=9090
-GRAFANA_PORT=3001
-GRAFANA_ADMIN_USER=admin
-GRAFANA_ADMIN_PASSWORD=admin
-OTEL_GRPC_PORT=4317
-OTEL_HTTP_PORT=4318
-
-# Opsional untuk test integrasi repository.
+# Opsional untuk test integrasi dan load test.
 TEST_DATABASE_URL=postgres://forseti:forseti@localhost:5432/forseti_test?sslmode=disable
 ```
 
-Config aplikasi membaca `APP_ENV`, `PORT`/`API_PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`, `SESSION_TTL`, `DATABASE_URL`, `DB_MAX_CONNS`, `IMPORT_MAX_BYTES`, `WEBHOOK_MAX_BYTES`, `WEBHOOK_SECRET_*`, `RABBITMQ_URL`, `S3_*`, dan `OTEL_EXPORTER_OTLP_*`. `cmd/migrate` memakai `MIGRATE_DATABASE_URL`, dengan fallback ke `DATABASE_URL`. Variabel infra dipakai Docker Compose. Di luar `production`, `DATABASE_URL` kosong memakai DSN lokal default; di `production` variabel itu wajib. Jangan commit secret asli.
+Config aplikasi membaca `APP_ENV`, `PORT`/`API_PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`, `SESSION_TTL`, `DATABASE_URL`, `DB_MAX_CONNS`, `IMPORT_MAX_BYTES`, `WEBHOOK_MAX_BYTES`, `WEBHOOK_SECRET_*`, threshold exception/late-data/manual-match, `RABBITMQ_URL`, `S3_*`, dan `OTEL_EXPORTER_OTLP_*`. `cmd/migrate` memakai `MIGRATE_DATABASE_URL`, fallback ke `DATABASE_URL`. Di luar `production`, `DATABASE_URL` kosong memakai DSN lokal default; di `production` variabel itu wajib. `cmd/seed` dan `cmd/loadgen` membaca environment proses, bukan file `.env`; muat dulu dengan `set -a; . ./.env; set +a`. Jangan commit secret asli.
 
-Object storage lokal memakai S3Mock, bukan MinIO: image MinIO sudah tidak dipublikasikan dan repo-nya diarsipkan. S3Mock membuat bucket dari `S3_BUCKET` saat start, menerima kredensial dummy, dan menyimpan data secara sementara. Untuk production tetap gunakan R2/S3.
+Object storage lokal memakai S3Mock, bukan MinIO: S3Mock membuat bucket dari `S3_BUCKET` saat start, menerima kredensial dummy, dan menyimpan data sementara. Production tetap memakai R2/S3.
 
 ## 4. Services
 
@@ -91,7 +91,7 @@ prometheus
 grafana
 ```
 
-Dashboard frontend belum masuk Compose; menyusul di Sprint 12.
+Dashboard Next.js tidak masuk Docker Compose; jalankan lokal dengan Node.js (`dashboard/`) atau deploy ke Vercel. Lihat bagian 7.3.
 
 ## 5. First-time setup
 
@@ -102,6 +102,8 @@ make ps
 make logs
 ```
 
+`make up` membangun image `migrate`, `api`, `worker`, menjalankan migration, lalu menyalakan API/worker setelah dependency sehat.
+
 Health:
 
 ```bash
@@ -109,9 +111,15 @@ curl localhost:8080/healthz
 curl localhost:8080/readyz
 ```
 
-Seed demo belum tersedia; rencana di FST-13.
+Seed demo (environment host harus dimuat karena `cmd/seed` tidak membaca `.env` otomatis):
 
-Catatan dashboard: folder `dashboard/` belum ada. Frontend menyusul di Sprint 12.
+```bash
+set -a; . ./.env; set +a
+make seed-demo
+make demo
+```
+
+Catatan port: jika `POSTGRES_PORT` diubah (mis. `5433` karena bentrok Postgres native), sesuaikan juga port pada `DATABASE_URL` dan `TEST_DATABASE_URL`.
 
 ## 6. Migration
 
@@ -121,13 +129,13 @@ make migrate-down      # rollback satu migration
 make migrate-status
 ```
 
-Untuk rollback lebih dari satu langkah:
+Rollback lebih dari satu langkah:
 
 ```bash
 go run ./cmd/migrate down 2
 ```
 
-`cmd/migrate` memakai `MIGRATE_DATABASE_URL` jika diisi. Kalau kosong, nilainya fallback ke `DATABASE_URL`.
+`cmd/migrate` memakai `MIGRATE_DATABASE_URL` jika diisi; kalau kosong fallback ke `DATABASE_URL`.
 
 Untuk Neon, jalankan migration dengan direct connection:
 
@@ -135,31 +143,28 @@ Untuk Neon, jalankan migration dengan direct connection:
 MIGRATE_DATABASE_URL='postgres://...direct.../forseti?sslmode=require' make migrate-up
 ```
 
-Migration ditanam ke binary lewat `migrations/embed.go`. Menambah migration baru berarti menambah pasangan `.up.sql` dan `.down.sql`, lalu menjalankan `make sqlc` jika schema berubah.
+Migration ditanam ke binary lewat `migrations/embed.go`. Menambah migration berarti menambah pasangan `.up.sql` dan `.down.sql`, lalu `make sqlc` jika schema/query berubah.
 
 Aturan:
 
-- Migration harus reversible.
+- Migration harus reversible (`make test-migrations`).
 - Jangan ubah migration yang sudah dijalankan.
 - Backup sebelum migration di data penting.
 
-## 7. Seed demo
+## 7. Seed demo dan dataset
 
 ```bash
+set -a; . ./.env; set +a
 make migrate-up
 make seed-demo
 ```
 
-Seed saat ini membuat identity demo:
+Seed membuat:
 
-- organization `nus` dan `acme`;
-- user `analyst@example.test`, `supervisor@example.test`, `admin@example.test` di masing-masing organization;
-- role Analyst/Supervisor/Admin untuk tiap user;
-- password default `forseti-demo`, override dengan `SEED_PASSWORD`. Saat `APP_ENV=production`, seed demo ditolak kecuali `ALLOW_DEMO_SEED=true` dan `SEED_PASSWORD` diisi.
+- identity untuk organisasi `nus` dan `acme`: user `analyst@example.test`, `supervisor@example.test`, `admin@example.test`, role Analyst/Supervisor/Admin;
+- dataset domain sintetis untuk `nus`: provider account Alpha/Beta demo, bank account, fee schedule Alpha (at settlement) dan Beta (at payout), reserve policy Beta 5%, rule payment exact + bank reference, period Januari 2026, 20 expected payment (18 matched/90%, 2 overdue menjadi missing-provider exception), 18 provider transaction, financial entry fee/tax Alpha, 2 completed run payment, dan 3 bank entry (2 credit, 1 fee).
 
-Email sama di dua organization dipakai untuk menguji login multi-org. Seed idempotent dan tidak menimpa password user yang sudah ada.
-
-Data domain lain (provider account, bank account, fee schedule, expected payment, report, bank statement, exception) menyusul di sprint terkait.
+Password default `forseti-demo`, override dengan `SEED_PASSWORD`. Seed idempotent: menjalankan ulang tidak menggandakan data dan tidak menimpa password user yang sudah ada (diverifikasi di E2E dengan dua kali `seed`). Email sama di dua organisasi dipakai untuk menguji login multi-org. Dataset sintetis tidak mengandung PII nyata. Saat `APP_ENV=production`, seed demo ditolak kecuali `ALLOW_DEMO_SEED=true` dan `SEED_PASSWORD` diisi.
 
 ### 7.1 Auth smoke test
 
@@ -176,11 +181,82 @@ curl -i -b /tmp/forseti.cookies -X POST localhost:8080/v1/auth/logout
 
 Cookie `forseti_session` bersifat `HttpOnly`, `SameSite=Lax`, dan `Secure` saat `APP_ENV=production`.
 
+### 7.2 Demo script
+
+```bash
+make demo
+# atau terhadap API lain:
+DEMO_BASE_URL=http://localhost:8080 DEMO_PASSWORD=forseti-demo ./scripts/demo.sh
+```
+
+Script (`scripts/demo.sh`, butuh `curl` + `jq`) memeriksa:
+
+- `/healthz` dan `/readyz`;
+- login analyst, supervisor, admin untuk organisasi `nus`;
+- dashboard summary (`/v1/reports/summary`) dan memastikan data demo terisi;
+- daftar + detail exception terbuka;
+- daftar reconciliation run dan status bank report;
+- RBAC: analyst ditolak `403` di `/v1/approvals`, admin ditolak `403` saat write expected payment, supervisor `200` di `/v1/approvals`.
+
+Script yang sama dijalankan otomatis di harness `make test-e2e` sebelum test E2E.
+
+### 7.3 Frontend lokal dan E2E
+
+```bash
+cd dashboard
+cp .env.example .env    # API_INTERNAL_URL=http://localhost:8080
+npm ci
+npm run dev             # http://localhost:3000
+```
+
+Perintah verifikasi frontend:
+
+```bash
+cd dashboard
+npm run api:generate    # regenerate tipe dari api/openapi.yaml
+npm run lint
+npm run typecheck
+npm test
+npm run build
+cd ..
+./dashboard/scripts/e2e-frontend.sh   # PostgreSQL + API + Next + Playwright/axe
+```
+
+`npm run dev`/`build` membutuhkan `API_INTERNAL_URL`; di production variabel itu wajib diisi.
+
+### 7.4 Load test 100k record
+
+```bash
+make load-test
+```
+
+`scripts/loadtest.sh` membuat database sementara dari `TEST_DATABASE_URL`, menjalankan migration, lalu `test/load` (build tag `load`):
+
+- generator deterministik `internal/loadgen`: 20 provider account × 5.000 transaksi = 100.000 provider transaction, 100.000 provider event, 100.000 financial entry, 10.000 expected payment, 10.000 bank entry (2 bank account); COPY atomik, idempotent, tanpa PII;
+- rekonsiliasi penuh 22 run (20 payment + 2 bank) dengan 8 worker paralel untuk account berbeda;
+- pengukuran read API (reports, exceptions, runs, bank entries, payouts, periods, audit) dengan worker HTTP paralel;
+- assertion: rekonsiliasi ≤ 5 menit dan API read p95 ≤ 300 ms.
+
+Variabel opsional: `LOAD_TEST_API_DURATION` (default `10s`) dan `LOAD_TEST_API_WORKERS` (default `4`).
+
+Hasil aktual pada mesin dev (PostgreSQL 16 Docker, Go 1.27.5): generate 13,2 detik; rekonsiliasi penuh 1 menit 42 detik (22 run completed, 2.500 allocation, 7.500 exception); API read p95 43,5 ms (1.501 request, 4 worker, 5 detik). Detail di [case study](17-case-study.md).
+
+Untuk mengisi organisasi `load` pada database dev yang sedang berjalan:
+
+```bash
+set -a; . ./.env; set +a
+make migrate-up
+make load-data          # opsi: go run ./cmd/loadgen -org load -expected-per-account 500
+```
+
+`cmd/loadgen` menolak `APP_ENV=production` kecuali `ALLOW_LOADGEN=true`.
+
 ## 8. Health check
 
 ```bash
 curl localhost:8080/healthz
 curl localhost:8080/readyz
+curl localhost:9091/healthz   # worker metrics/health
 ```
 
 `readyz` memeriksa database, RabbitMQ, dan object storage. Respons sukses:
@@ -285,11 +361,10 @@ Jika salah satu dependency gagal atau belum dikonfigurasi, status menjadi `503`.
 
 ## 11. Observability
 
-- Log JSON dengan `request_id`, `run_id`, `import_id`, `event_id` (field run/import/event ditambahkan saat modul terkait tersedia).
-- Metric Prometheus: request count/latency dan reconciliation run.
-- Trace OTel: HTTP API, query DB, startup/stop worker.
-- Propagasi trace API → worker lewat queue menyusul saat consumer queue tersedia.
-- Dashboard Grafana: request rate, 5xx ratio, p95 latency, reconciliation runs.
+- Log JSON dengan `request_id`, `service`, `env`; access log API memuat method/path/route/status/duration; error worker memuat `import_id`/`event_id`/`run_id`.
+- Metric Prometheus API di `GET /metrics` dan worker di `:9091/metrics` (health worker `:9091/healthz`): request count/latency, reconciliation run, import, outbox, queue error.
+- Trace OTel untuk HTTP API dan query database; propagasi konteks trace lewat RabbitMQ belum diimplementasikan (batasan v1).
+- Grafana dashboard: request rate, 5xx ratio, p95 latency, reconciliation runs, worker/import.
 - Alert contoh: API error rate, queue depth, DLQ, run duration, exception aging.
 
 URL lokal:
@@ -304,6 +379,7 @@ Cek metric dan trace:
 
 ```bash
 curl localhost:8080/metrics | grep forseti_http
+curl localhost:9091/metrics | grep forseti_worker
 docker compose logs -f otel-collector
 ```
 
@@ -313,11 +389,11 @@ Grafana login default `admin` / `admin`.
 
 ### 12.1 Local demo
 
-1. Build image.
-2. Jalankan Compose.
-3. Migration.
-4. Seed.
-5. Smoke test.
+1. Build image (`make up`).
+2. Migration (`make migrate-up` atau service `migrate`).
+3. Seed (`make seed-demo`).
+4. Demo script (`make demo`).
+5. Smoke test manual di dashboard.
 6. Catat versi.
 
 ### 12.2 Free profile (Vercel + Render)
@@ -327,17 +403,8 @@ Prasyarat akun: Vercel, Render, Neon, CloudAMQP, Cloudflare, UptimeRobot, opsion
 1. Buat Neon Postgres; simpan `DATABASE_URL` pooled dan `MIGRATE_DATABASE_URL` direct dengan `sslmode=require`.
 2. Buat CloudAMQP RabbitMQ; simpan `RABBITMQ_URL` (`amqps`).
 3. Buat bucket R2; aktifkan CORS untuk origin Vercel; simpan endpoint/key.
-4. Deploy Render web service:
-   - Dockerfile `deploy/docker/Dockerfile` (target default `api`).
-   - Env: `APP_ENV=production`, `DATABASE_URL`, `RABBITMQ_URL`, `S3_*`.
-   - `RUN_WORKER=true`.
-   - `PORT` dari Render.
-   - Health check `/healthz`; readiness `/readyz`.
-   - Migration via `cmd/migrate`/pre-deploy.
-5. Deploy Vercel:
-   - Root directory `dashboard`.
-   - `API_INTERNAL_URL` ke Render.
-   - `npm ci` + `npm run build`.
+4. Deploy Render web service: Dockerfile `deploy/docker/Dockerfile`; env mengikuti `.env.render.example`; health check `/healthz`, readiness `/readyz`; migration via `cmd/migrate`.
+5. Deploy Vercel dari folder `dashboard` dengan `API_INTERNAL_URL` ke URL Render.
 6. Pasang UptimeRobot ping `/healthz` tiap 5–10 menit.
 7. Smoke test: login → import → run → exception → approval → close.
 8. Opsional: OTel ke Grafana Cloud.
@@ -364,27 +431,28 @@ Catatan free:
 | Variable                          | Dipakai    | Catatan                |
 | --------------------------------- | ---------- | ---------------------- |
 | `PORT`                            | API        | Dari Render            |
+| `APP_ENV`                         | API/worker | `production`           |
 | `DATABASE_URL`                    | API/worker | SSL required           |
 | `RABBITMQ_URL`                    | API/worker | `amqps`                |
 | `S3_ENDPOINT`                     | API/worker | R2/S3                  |
 | `S3_BUCKET`                       | API/worker |                        |
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | API/worker | Secret                 |
 | `WEBHOOK_SECRET_ALPHA/BETA`       | API        | Secret 32+ karakter    |
-| `SESSION_SECRET`                  | API        | Secret                 |
-| `RUN_WORKER`                      | API        | `true` di free profile |
-| `ALLOWED_ORIGINS`                 | API        | Hanya jika direct API  |
 | `API_INTERNAL_URL`                | Dashboard  | URL Render             |
+| `ALLOWED_ORIGINS`                 | API        | Hanya jika direct API  |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`     | API/worker | Opsional               |
 
-Jangan simpan secret di repo atau client bundle.
+Jangan simpan secret di repo atau client bundle. Konfigurasi deployment final (Render/Vercel) dilengkapi bersama task DEP.
 
 ## 13. Security
 
-- Ganti secret default.
+- Ganti secret default (`WEBHOOK_SECRET_*`, password seed, kredensial DB).
 - Jangan expose Postgres/RabbitMQ/S3Mock ke publik.
-- Aktifkan TLS jika di VPS.
-- Batasi akses dashboard.
-- Review audit.
+- Aktifkan TLS di production; cookie sesi `Secure` saat `APP_ENV=production`.
+- Login dibatasi rate limit; admin bersifat read-only untuk data finansial; analyst hanya melihat exception unassigned/assigned ke dirinya.
+- Raw payload webhook diredaksi field PII-nya sebelum disimpan; raw source, provider event, dan audit immutable.
+- Jalankan `make security` (gitleaks, gosec, govulncheck) dan `make openapi-lint`.
+- Review audit event berkala.
 
 ## 14. Kontak/ownership
 

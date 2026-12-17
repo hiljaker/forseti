@@ -1,4 +1,4 @@
-.PHONY: build test test-coverage test-integration test-e2e test-migrations load-data load-test vet fmt fmt-check install-golangci-lint golangci-lint install-gitleaks gitleaks install-gosec gosec openapi-lint lint security ci run-api run-worker seed-demo tidy hooks sqlc migrate-up migrate-down migrate-status up down logs ps compose-config docker-build
+.PHONY: build test test-coverage test-integration test-e2e test-migrations load-data load-test demo vet fmt fmt-check install-golangci-lint golangci-lint install-gitleaks gitleaks install-gosec gosec openapi-lint lint security ci run-api run-worker seed-demo tidy hooks sqlc migrate-up migrate-down migrate-status up down logs ps compose-config docker-build
 
 GOLANGCI_LINT_VERSION ?= v2.15.0
 GITLEAKS_VERSION ?= v8.30.1
@@ -92,6 +92,9 @@ load-data:
 
 load-test:
 	./scripts/loadtest.sh
+
+demo:
+	./scripts/demo.sh
 
 tidy:
 	go mod tidy

@@ -1,6 +1,6 @@
 # Case Study — FORSETI
 
-> Status: draft (hasil implementasi belum diisi)
+> Status: reviewed (hasil implementasi v1 terisi)
 > Audience: portfolio reviewer, recruiter, engineer
 > Depends on: seluruh dokumen domain dan requirements
 
@@ -40,7 +40,7 @@ Batasan:
 - tujuan portofolio, bukan komersial,
 - data sintetis,
 - tidak ada integrasi produksi ke provider/bank,
-- fokus backend; UI sederhana.
+- backend Go sebagai sumber kebenaran, dengan dashboard Next.js untuk operasi harian.
 
 ## 4. Solusi
 
@@ -125,30 +125,27 @@ Keputusan:
 
 ## 7. Verifikasi
 
-Rencana:
+Yang dijalankan pada implementasi v1:
 
-- Unit test domain.
-- Integration test DB/queue/storage.
-- Contract test adapter.
-- End-to-end alur utama.
-- Concurrency test.
-- Load test 100k record.
-- Security test cross-org/RBAC.
+- Unit dan integration test Go: `make ci`, `make test-integration`, `make test-migrations`; CI juga menjalankan `go test -race`.
+- Contract test adapter provider/bank dengan fixture sintetis (`testdata/`) dan migration round-trip test.
+- E2E API + worker (`make test-e2e`): ingestion/duplikasi/webhook/outbox, alur utama admin → analyst → import → run → exception → resolution → approval konkuren → close period idempotent, serta idempotensi seed demo dan demo script.
+- Security test: cross-org parent/child, admin read-only untuk 23 aksi write finansial, analyst scope/self-assign dan larangan approve, PII redaction payload webhook, secret tidak bocor, raw/audit immutable; `make security` (gitleaks, gosec, govulncheck) dan `make openapi-lint`.
+- Frontend: lint, typecheck, 41 unit test, build produksi, dan 7 Playwright test termasuk axe scan (0 pelanggaran critical/serious).
+- Load test 100k record: `make load-test` (database sementara, generator deterministik, rekonsiliasi 22 run, pengukuran p95 read API).
 
-Detail: [test strategy](14-test-strategy.md), [acceptance](15-acceptance.md).
+Detail: [test strategy](14-test-strategy.md), [acceptance](15-acceptance.md), [runbook](16-runbook.md).
 
 ## 8. Hasil
 
-> Bagian ini diisi setelah implementasi.
-
 | Metrik                         |    Target | Hasil |
 | ------------------------------ | --------: | ----: |
-| Match rate dataset demo        |     ≥ 90% |   TBD |
-| Waktu rekonsiliasi 100k record | ≤ 5 menit |   TBD |
-| API read p95                   |  ≤ 300 ms |   TBD |
-| Double allocation              |         0 |   TBD |
-| Acceptance scenarios lulus     |      100% |   TBD |
-| Coverage domain                |     ≥ 85% |   TBD |
+| Match rate dataset demo        |     ≥ 90% | 90,0% (18/20 expected matched; seed demo) |
+| Waktu rekonsiliasi 100k record | ≤ 5 menit | 1 menit 42 detik (102,4s; 22 run, 8 worker paralel) |
+| API read p95                   |  ≤ 300 ms | 43,5 ms (1.501 request, 4 worker, 5 detik) |
+| Double allocation              |         0 | 0 (concurrency/invariant tests + race CI) |
+| Acceptance scenarios lulus     |      100% | Seluruh gate otomatis v1 lulus (lihat §7) |
+| Coverage domain                |     ≥ 85% | 97,5% (settlement 85,0%, reserve 93,3%) |
 
 ### 8.1 Frontend dashboard (design QA & bundle review)
 
@@ -184,18 +181,32 @@ Screenshot hasil build (fixture sintetis):
 - [Approval queue](screenshots/approvals-desktop.png)
 - [Login](screenshots/login-desktop.png)
 
+### 8.2 Load test 100k record
+
+Dataset dihasilkan `internal/loadgen` secara deterministik dalam satu transaksi COPY: 100.000 provider transaction, 100.000 provider event, 100.000 financial entry, 10.000 expected payment, 10.000 bank entry, dan 10.000 payment attempt (20 provider account, 2 bank account). Tidak ada field PII; payload event hanya berisi `event_type` dan `status`.
+
+Hasil `make load-test` pada database PostgreSQL 16 sementara (Docker, mesin dev):
+
+- Generate dataset: **13,2 detik**.
+- Rekonsiliasi penuh 22 run (20 payment + 2 bank, 8 worker paralel untuk account berbeda): **1 menit 42 detik**; 22 run `completed`, 2.500 allocation aktif, 7.500 missing-provider exception.
+- API read (reports summary/aging/settlement-variance/bank-status, exception list + detail, runs, bank entries, payouts, periods, audit): 1.501 request, 4 worker, 5 detik; **p50 6,8 ms, p95 43,5 ms, p99 60,4 ms**, 0 error.
+
+### 8.3 Keamanan dan kualitas
+
+- Cross-org parent/child ditolak di repository (FK komposit + filter tenant) dan diuji untuk expected payment, attempt, provider transaction, import, financial entry, bank statement, approval, payout, reserve, run, period, config, API key, dan exception.
+- Admin terbukti read-only pada 23 aksi write finansial; analyst ditolak pada approval/close period dan dibatasi ke exception unassigned + miliknya.
+- Payload webhook diredaksi field PII-nya sebelum disimpan; dedup key tetap dihitung dari payload asli. `make security`: gitleaks 0 leak, gosec bersih, govulncheck tanpa vulnerability.
+- Raw source, provider event, dan audit event immutable di level database; test integrasi membuktikan update/delete ditolak.
+- Coverage kritis: domain 97,5%, settlement 85,0%, reserve 93,3%.
+
 ## 9. Yang dipelajari
 
-> Diisi setelah implementasi.
-
-Kandidat pelajaran:
-
-- Memisahkan intent, attempt, transaction, modification, dan event.
-- Reserve sebagai bucket, bukan expense.
-- Pentingnya report-first.
-- Pentingnya idempotency dan dedup per provider.
-- Trade-off modular monolith vs microservices.
-- Nilai dokumentasi keputusan.
+- Memisahkan intent, attempt, transaction, modification, dan event membuat retry, refund, dan duplikasi tidak saling menimpa; dedup dan idempotency harus berada di batas yang tepat.
+- Reserve adalah bucket jaminan dengan ledger sendiri, bukan biaya; memisahkan hold/release/application mencegah double counting saat chargeback.
+- Report-first lebih aman daripada auto-match agresif: kandidat dan exception membawa evidence yang bisa diaudit.
+- Invariant finansial agregat (alokasi ≤ nominal) harus dijaga transaksi + row lock + unique constraint; concurrency test lebih meyakinkan daripada hanya happy path.
+- Outbox + worker idempotent membuat ingestion file/webhook tahan retry tanpa efek ganda; memindahkan hal yang tidak perlu ke commit terpisah (mis. expiry kandidat) berdampak nyata pada latency load test.
+- Dokumentasi keputusan (ADR) dan test per acceptance membuat perubahan lintas sprint tetap bisa dilacak.
 
 ## 10. Yang akan dilakukan berikutnya
 
@@ -204,8 +215,9 @@ Kandidat pelajaran:
 - Provider connector nyata (dengan izin).
 - AI-assisted exception classification.
 - Advanced reserve management.
-- Dashboard lebih kaya.
-- Deployment demo publik.
+- Retensi otomatis raw source/import error sesuai policy.
+- Propagasi trace OTel melalui RabbitMQ.
+- Deployment demo publik (butuh akun/kredensial eksternal).
 
 ## 11. Tautan
 

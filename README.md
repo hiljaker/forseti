@@ -4,17 +4,27 @@ Payment reconciliation platform untuk proyek portofolio. Dokumentasi domain, req
 
 ## Status
 
-Sprint 1 selesai: foundation, PostgreSQL/migration/sqlc, Docker Compose, CI, dan observability baseline. Sprint 2 selesai: seed identity, login/session/logout/me, RBAC middleware, tenant scoping, provider/bank account CRUD, dan organization config. Sprint 3 selesai: API key dan audit read/immutable, fee schedule dan reserve policy versioned, expected window dan matching rule versioned, model identitas pembayaran, serta mapping status multi-axis. Sprint 4 selesai: raw source/import async via outbox + worker, parser CSV provider report dengan partial acceptance, expected payment API idempotent, event dedup/ordering/quarantine, dan allocation constraints dengan overpayment exception. Permission matrix mengikuti [`docs/09-prd.md`](docs/09-prd.md#7-permission-matrix).
+Implementasi v1 selesai untuk seluruh domain inti:
+
+- identity, RBAC, tenancy, API key, dan audit immutable;
+- ingestion file/provider/bank, webhook bertanda tangan + redaksi PII, outbox + worker;
+- payment matching, settlement/fee/tax, reserve ledger, payout, dan bank reconciliation;
+- exception lifecycle, approval matrix, period close/reopen, late data, rerun;
+- reporting API, dashboard Next.js, OpenAPI + tipe TypeScript generated;
+- security/concurrency/E2E/load test, seed demo, dan dokumentasi operasional.
+
+Permission matrix mengikuti [`docs/09-prd.md`](docs/09-prd.md#7-permission-matrix). Ringkasan operasi ada di [`docs/16-runbook.md`](docs/16-runbook.md) dan hasil implementasi di [`docs/17-case-study.md`](docs/17-case-study.md).
 
 ## Prasyarat
 
-- Go 1.26+
+- Go 1.26.12+ (lihat `go.mod`)
 - Make
 - Git
 - Docker + Docker Compose
+- `curl` dan `jq` untuk `make demo`
 - `golangci-lint` v2.15.0 untuk `make lint`/`make ci` (`make install-golangci-lint`)
 - `gitleaks` dan `gosec` untuk `make security` (`make install-gitleaks`, `make install-gosec`)
-- Node.js 20+ untuk `make openapi-lint`
+- Node.js 20+ untuk dashboard dan `make openapi-lint`
 
 ## Cepat mulai
 
@@ -109,12 +119,25 @@ Tanpa `TEST_DATABASE_URL`, test integrasi di-skip.
 ## Seed demo
 
 ```bash
+set -a; . ./.env; set +a
 make seed-demo
+make demo
 ```
 
-Seed membuat dua organisasi (`nus`, `acme`), masing-masing tiga user (`analyst@example.test`, `supervisor@example.test`, `admin@example.test`) dengan role Analyst/Supervisor/Admin. Email yang sama sengaja dipakai di kedua organisasi untuk menguji login multi-org.
+Seed membuat dua organisasi (`nus`, `acme`), masing-masing tiga user (`analyst@example.test`, `supervisor@example.test`, `admin@example.test`) dengan role Analyst/Supervisor/Admin. Email yang sama sengaja dipakai di kedua organisasi untuk menguji login multi-org. Untuk `nus`, seed juga membuat dataset domain sintetis yang konsisten: provider/bank account, fee schedule, reserve policy, matching rules, period Jan 2026, 20 expected payment (18 matched = 90%, 2 exception), 18 provider transaction, 2 completed run, dan 3 bank entry.
 
-Password default `forseti-demo`; override dengan `SEED_PASSWORD`. Seed idempotent: organisasi/user yang sudah ada tidak dibuat ulang dan password user lama tidak ditimpa. Jalankan migration sebelum seed. `SEED_PASSWORD` hanya dibaca oleh `cmd/seed`. Saat `APP_ENV=production`, seed demo ditolak kecuali `ALLOW_DEMO_SEED=true` dan `SEED_PASSWORD` diisi.
+Password default `forseti-demo`; override dengan `SEED_PASSWORD`. Seed idempotent: data yang sudah ada tidak digandakan dan password user lama tidak ditimpa. Jalankan migration sebelum seed. `cmd/seed` tidak membaca `.env` otomatis, jadi muat environment dulu. Saat `APP_ENV=production`, seed demo ditolak kecuali `ALLOW_DEMO_SEED=true` dan `SEED_PASSWORD` diisi.
+
+`make demo` menjalankan `scripts/demo.sh` (butuh `curl` + `jq`) terhadap API lokal: health, login multi-role, dashboard summary, exception detail, run, bank report, dan pemeriksaan RBAC. Script ini juga dijalankan di `make test-e2e`.
+
+### Load test 100k record
+
+```bash
+set -a; . ./.env; set +a
+make load-test
+```
+
+`make load-test` membuat database sementara dari `TEST_DATABASE_URL`, menjalankan migration, generate dataset sintetis deterministik (100.000 provider transaction + 100.000 event + 100.000 financial entry + 10.000 expected payment + 10.000 bank entry), menjalankan rekonsiliasi penuh 22 run, dan mengukur p95 read API. Acceptance: rekonsiliasi ≤ 5 menit dan p95 ≤ 300 ms. Untuk mengisi organisasi `load` pada database dev, gunakan `make load-data` (`cmd/loadgen`).
 
 ## Auth
 
@@ -179,7 +202,7 @@ Jika port `5432` sudah dipakai PostgreSQL native, set `POSTGRES_PORT=5433` dan s
 - Trace OTel dikirim ke collector HTTP `localhost:4318`.
 - Readiness `GET /readyz` mencakup `database`, `queue`, dan `storage`.
 
-Propagasi trace API → worker lewat queue ditambahkan saat consumer queue tersedia.
+Trace HTTP API dan query database tersedia; propagasi konteks trace lewat RabbitMQ belum diimplementasikan (batasan v1). Worker menyediakan metrics dan health di `WORKER_METRICS_ADDR` (default `:9091`).
 
 | Tool       | URL                     | Catatan             |
 | ---------- | ----------------------- | ------------------- |
@@ -237,6 +260,9 @@ make lint
 make security
 make ci
 make test-e2e
+make load-test
+make load-data
+make demo
 make sqlc
 make migrate-up
 make migrate-status
@@ -266,7 +292,8 @@ Setelah workflow pertama berjalan, aktifkan branch protection `main` dan jadikan
 cmd/api                    # HTTP API
 cmd/worker                 # background worker
 cmd/migrate                # migration up/down/status
-cmd/seed                   # demo identity seed
+cmd/seed                   # seed identity + dataset demo
+cmd/loadgen                # generator dataset load test 100k
 internal/app               # wiring API/worker
 internal/domain            # shared domain primitives
 internal/platform/config   # env config dan validasi
@@ -275,11 +302,17 @@ internal/platform/health   # readiness checker DB/queue/storage
 internal/platform/observability # logger, metrics, tracing
 internal/platform/password # bcrypt hash/verify
 internal/repository        # repository dan query sqlc
-internal/seed              # demo identity seed
+internal/seed              # seed identity + dataset demo
+internal/loadgen           # generator dataset sintetis deterministik
 internal/transport/http    # router, handler, error, request ID
 migrations/                # SQL migration + embed
+dashboard/                 # Next.js dashboard + Playwright/axe E2E
 deploy/docker              # Dockerfile multi-target (API/worker/migrate)
 deploy/observability       # OTel collector, Prometheus, Grafana
+test/e2e                   # E2E API + worker
+test/load                  # load test 100k (build tag load)
+scripts/demo.sh            # demo flow API via curl+jq
+scripts/loadtest.sh        # harness load test
 docker-compose.yml         # stack lokal
 docs/                      # dokumentasi proyek
 ```
