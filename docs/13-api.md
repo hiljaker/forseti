@@ -742,7 +742,7 @@ Operator conditions yang didukung: `eq`, `neq`, `in`, `contains`, `starts_with`,
 
 ## 8. OpenAPI
 
-Spesifikasi mesin ada di [`docs/openapi.yaml`](openapi.yaml) dan divalidasi dengan `make openapi-lint`. Dokumen ini tetap menjadi kontrak perilaku naratif.
+Spesifikasi mesin ada di [`api/openapi.yaml`](../api/openapi.yaml) dan divalidasi dengan `make openapi-lint`. Kontrak ini dibekukan untuk dashboard (FST-87): `make openapi-lint` juga memeriksa bahwa seluruh route `/v1` di router tercakup di spec, dan tipe TypeScript digenerate dari spec ke `dashboard/src/api/schema.d.ts` dengan `cd dashboard && npm run api:generate`. Jangan menulis ulang tipe API secara manual. Dokumen ini tetap menjadi kontrak perilaku naratif.
 
 ## 9. Open questions
 

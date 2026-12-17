@@ -1,0 +1,13 @@
+{
+  "name": "forseti-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "api:generate": "openapi-typescript ../api/openapi.yaml -o src/api/schema.d.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

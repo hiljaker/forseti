@@ -152,7 +152,20 @@ jobs:
         with:
           node-version: 22
       - name: Lint OpenAPI
-        run: npx --yes @redocly/cli@2.91.0 lint docs/openapi.yaml
+        run: npx --yes @redocly/cli@2.91.0 lint api/openapi.yaml
+      - name: Check OpenAPI route coverage
+        run: node scripts/check-openapi-coverage.mjs
+      - name: Install dashboard API types deps
+        working-directory: dashboard
+        run: npm ci --ignore-scripts
+      - name: Regenerate API types
+        working-directory: dashboard
+        run: npm run api:generate
+      - name: Check generated API types are committed
+        run: git diff --exit-code -- dashboard/src/api/schema.d.ts
+      - name: Typecheck generated API types
+        working-directory: dashboard
+        run: npm run typecheck
 
   e2e:
     name: E2E ingestion
