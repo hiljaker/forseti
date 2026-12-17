@@ -170,6 +170,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			protect(protected, http.MethodGet, "/periods", authz.PermissionFinancialRead, handleListPeriods(cfg.Period, logger), logger)
 			protect(protected, http.MethodGet, "/periods/:id", authz.PermissionFinancialRead, handleGetPeriod(cfg.Period, logger), logger)
 			protect(protected, http.MethodPost, "/periods", authz.PermissionPeriodWrite, handleCreatePeriod(cfg.Period, logger), logger)
+			protect(protected, http.MethodPost, "/periods/:id/close", authz.PermissionPeriodClose, handleClosePeriod(cfg.Period, logger), logger)
 			protect(protected, http.MethodPost, "/periods/:id/request-reopen", authz.PermissionFinancialWrite, handlePeriodRequestReopen(cfg.Period, logger), logger)
 		}
 

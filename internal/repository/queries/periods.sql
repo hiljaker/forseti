@@ -37,3 +37,56 @@ SET status = $3,
     version = version + 1
 WHERE id = $1 AND organization_id = $2
 RETURNING *;
+
+-- name: ClosePeriod :one
+UPDATE periods
+SET status = 'closed',
+    closed_at = $3,
+    closed_by = $4,
+    version = version + 1
+WHERE id = $1 AND organization_id = $2 AND status IN ('open', 'closing')
+RETURNING *;
+
+-- name: SummarizePeriodExceptions :one
+SELECT
+    COUNT(*) FILTER (
+        WHERE ec.status IN ('open', 'assigned', 'in_review', 'pending_approval', 'reopened')
+          AND ec.severity = 'critical'
+    )::int AS open_critical,
+    COUNT(*) FILTER (
+        WHERE ec.status IN ('open', 'assigned', 'in_review', 'pending_approval', 'reopened')
+          AND ec.severity = 'high'
+    )::int AS open_high,
+    COUNT(*) FILTER (
+        WHERE ec.status IN ('open', 'assigned', 'in_review', 'pending_approval', 'reopened')
+          AND ec.severity = 'medium'
+    )::int AS open_medium,
+    COUNT(*) FILTER (
+        WHERE ec.status IN ('open', 'assigned', 'in_review', 'pending_approval', 'reopened')
+          AND ec.severity = 'low'
+    )::int AS open_low,
+    COUNT(*) FILTER (
+        WHERE ec.status IN ('open', 'assigned', 'in_review', 'pending_approval', 'reopened')
+    )::int AS open_total,
+    COUNT(*) FILTER (WHERE ec.status IN ('resolved', 'closed'))::int AS resolved_total
+FROM exception_cases ec
+LEFT JOIN reconciliation_runs r
+  ON r.organization_id = ec.organization_id
+ AND r.id = ec.run_id
+WHERE ec.organization_id = $1
+  AND (
+      (r.period_id IS NOT NULL AND r.period_id = $2)
+      OR (r.period_id IS NULL AND ec.opened_at >= $3 AND ec.opened_at < $4)
+  );
+
+-- name: CountPeriodRuns :one
+SELECT COUNT(*)::int AS total
+FROM reconciliation_runs
+WHERE organization_id = $1 AND period_id = $2;
+
+-- name: LatestPeriodRunID :one
+SELECT id
+FROM reconciliation_runs
+WHERE organization_id = $1 AND period_id = $2
+ORDER BY created_at DESC, id DESC
+LIMIT 1;

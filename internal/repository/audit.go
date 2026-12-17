@@ -88,6 +88,7 @@ const (
 	auditActionExceptionReopen           = "exception.reopen"
 	auditActionExceptionReopenRejected   = "exception.reopen_rejected"
 	auditActionPeriodCreate              = "period.create"
+	auditActionPeriodClose               = "period.close"
 	auditActionPeriodReopenRequest       = "period.reopen_request"
 	auditActionPeriodReopenApproved      = "period.reopen_approved"
 	auditActionPeriodReopenRejected      = "period.reopen_rejected"

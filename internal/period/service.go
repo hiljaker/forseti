@@ -2,6 +2,7 @@ package period
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ type Store interface {
 	GetPeriod(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.Period, error)
 	ListPeriods(ctx context.Context, params repository.ListPeriodsParams) ([]domain.Period, error)
 	RequestPeriodReopen(ctx context.Context, params repository.RequestPeriodReopenParams) (repository.RequestPeriodReopenResult, error)
+	ClosePeriod(ctx context.Context, params repository.ClosePeriodParams) (repository.ClosePeriodResult, error)
 }
 
 type Service struct {
@@ -116,6 +118,35 @@ func (s *Service) List(ctx context.Context, tenant repository.Tenant, input List
 		Status: status,
 		Limit:  limit,
 	})
+}
+
+type CloseInput struct {
+	Note string
+}
+
+type CloseResult struct {
+	Period  domain.Period
+	Summary domain.PeriodCloseSummary
+}
+
+func (s *Service) Close(ctx context.Context, tenant repository.Tenant, audit repository.AuditInfo, id uuid.UUID, input CloseInput) (CloseResult, error) {
+	note := strings.TrimSpace(input.Note)
+	if len(note) > 1000 {
+		return CloseResult{}, &ValidationError{Fields: []FieldError{{Field: "note", Message: "must be at most 1000 characters"}}}
+	}
+	result, err := s.store.ClosePeriod(ctx, repository.ClosePeriodParams{
+		Tenant: tenant,
+		ID:     id,
+		Note:   note,
+		Audit:  audit,
+	})
+	if errors.Is(err, repository.ErrPeriodCloseNoteRequired) {
+		return CloseResult{}, &ValidationError{Fields: []FieldError{{Field: "note", Message: "is required when open medium/low exceptions exist"}}}
+	}
+	if err != nil {
+		return CloseResult{}, err
+	}
+	return CloseResult{Period: result.Period, Summary: result.Summary}, nil
 }
 
 type ReopenInput struct {

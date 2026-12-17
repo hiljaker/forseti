@@ -22,15 +22,18 @@ type fakePeriodService struct {
 	period       domain.Period
 	err          error
 	reopenResult period.ReopenResult
+	closeResult  period.CloseResult
 	lastInput    period.CreateInput
 	lastList     period.ListInput
 	lastReopen   period.ReopenInput
+	lastClose    period.CloseInput
 	lastAudit    repository.AuditInfo
 	lastTenant   repository.Tenant
 	lastID       uuid.UUID
 	createCalled bool
 	listCalled   bool
 	reopenCalled bool
+	closeCalled  bool
 }
 
 func (f *fakePeriodService) Create(_ context.Context, tenant repository.Tenant, audit repository.AuditInfo, input period.CreateInput) (domain.Period, error) {
@@ -61,6 +64,15 @@ func (f *fakePeriodService) RequestReopen(_ context.Context, tenant repository.T
 	f.lastReopen = input
 	f.reopenCalled = true
 	return f.reopenResult, f.err
+}
+
+func (f *fakePeriodService) Close(_ context.Context, tenant repository.Tenant, audit repository.AuditInfo, id uuid.UUID, input period.CloseInput) (period.CloseResult, error) {
+	f.lastTenant = tenant
+	f.lastAudit = audit
+	f.lastID = id
+	f.lastClose = input
+	f.closeCalled = true
+	return f.closeResult, f.err
 }
 
 func TestPeriodRoutesPermissions(t *testing.T) {
@@ -159,6 +171,77 @@ func TestListPeriodsForwardsFilterAndResponse(t *testing.T) {
 	router.ServeHTTP(invalid, authenticatedRequest(http.MethodGet, "/v1/periods?limit=500", ""))
 	if invalid.Code != http.StatusBadRequest {
 		t.Errorf("invalid limit status = %d, want 400", invalid.Code)
+	}
+}
+
+func TestPeriodCloseEndpoint(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	periodID := uuid.New()
+	now := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	closedAt := time.Date(2026, 2, 1, 3, 0, 0, 0, time.UTC)
+	service := &fakePeriodService{closeResult: period.CloseResult{
+		Period: domain.Period{
+			ID: periodID, StartDate: now, EndDate: now, Timezone: "GMT+7",
+			Status: domain.PeriodStatusClosed, ClosedAt: &closedAt, Version: 2, CreatedAt: now,
+		},
+		Summary: domain.PeriodCloseSummary{OpenMedium: 1, OpenTotal: 1, ResolvedTotal: 2, RunCount: 1},
+	}}
+	tests := []struct {
+		name       string
+		role       domain.RoleName
+		wantStatus int
+	}{
+		{name: "supervisor can close", role: domain.RoleSupervisor, wantStatus: http.StatusOK},
+		{name: "analyst forbidden", role: domain.RoleAnalyst, wantStatus: http.StatusForbidden},
+		{name: "admin forbidden", role: domain.RoleAdmin, wantStatus: http.StatusForbidden},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			router := NewRouter(RouterConfig{
+				Auth:   &fakeAuthService{principal: principalWithRoles(test.role)},
+				Period: service,
+			})
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, authenticatedRequest(http.MethodPost, "/v1/periods/"+periodID.String()+"/close", `{"note":"bawa medium"}`))
+			if response.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", response.Code, test.wantStatus, response.Body.String())
+			}
+		})
+	}
+	if !service.closeCalled || service.lastClose.Note != "bawa medium" || service.lastID != periodID {
+		t.Errorf("close call = %+v id=%s", service.lastClose, service.lastID)
+	}
+	router := NewRouter(RouterConfig{
+		Auth:   &fakeAuthService{principal: principalWithRoles(domain.RoleSupervisor)},
+		Period: service,
+	})
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, authenticatedRequest(http.MethodPost, "/v1/periods/"+periodID.String()+"/close", `{"note":"bawa medium"}`))
+	var body periodCloseResponse
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.Status != "closed" || body.Summary.OpenMedium != 1 || body.Note != "bawa medium" {
+		t.Errorf("body = %+v", body)
+	}
+
+	service.err = &repository.PeriodCloseBlockedError{Summary: domain.PeriodCloseSummary{OpenCritical: 2, OpenHigh: 1}}
+	blocked := httptest.NewRecorder()
+	router.ServeHTTP(blocked, authenticatedRequest(http.MethodPost, "/v1/periods/"+periodID.String()+"/close", `{}`))
+	if blocked.Code != http.StatusConflict {
+		t.Fatalf("blocked status = %d, want 409; body=%s", blocked.Code, blocked.Body.String())
+	}
+	service.err = &period.ValidationError{Fields: []period.FieldError{{Field: "note", Message: "is required"}}}
+	validation := httptest.NewRecorder()
+	router.ServeHTTP(validation, authenticatedRequest(http.MethodPost, "/v1/periods/"+periodID.String()+"/close", `{}`))
+	if validation.Code != http.StatusBadRequest {
+		t.Fatalf("validation status = %d, want 400; body=%s", validation.Code, validation.Body.String())
+	}
+	service.err = repository.ErrPeriodCloseNotAllowed
+	conflict := httptest.NewRecorder()
+	router.ServeHTTP(conflict, authenticatedRequest(http.MethodPost, "/v1/periods/"+periodID.String()+"/close", `{}`))
+	if conflict.Code != http.StatusConflict {
+		t.Fatalf("state conflict status = %d, want 409; body=%s", conflict.Code, conflict.Body.String())
 	}
 }
 

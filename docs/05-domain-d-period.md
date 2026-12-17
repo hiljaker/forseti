@@ -90,6 +90,16 @@ Aturan:
 - Close mencatat actor, waktu, dan ringkasan.
 - Close tidak menghapus exception; exception tetap bisa dilihat.
 
+Catatan implementasi Sprint 11: `POST /v1/periods/{id}/close` (supervisor)
+menolak close (`409`) jika masih ada exception open critical/high yang terkait
+periode. Exception dianggap terkait bila run-nya memakai `period_id` periode,
+atau (untuk exception tanpa run) `opened_at` berada dalam rentang tanggal lokal
+GMT+7 periode. Exception medium/low open boleh dibawa dengan `note` wajib.
+Close mengisi `closed_at`/`closed_by`, menaikkan `version`, menulis audit
+`period.close` beserta ringkasan count exception dan run, serta tidak mengubah
+exception. Close berulang pada periode `closed` mengembalikan periode yang sama
+tanpa audit baru.
+
 ## D.4 Data terlambat
 
 Data bisa datang setelah periode ditutup.

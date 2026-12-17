@@ -2182,6 +2182,37 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /v1/periods/{id}/close:
+    post:
+      tags: [Periods]
+      operationId: closePeriod
+      summary: Tutup periode dengan gate exception critical/high
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PeriodCloseRequest"
+      responses:
+        "200":
+          description: Periode ditutup (atau sudah closed, idempotent)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PeriodCloseResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /v1/periods/{id}/request-reopen:
     post:
       tags: [Periods]
@@ -4536,3 +4567,41 @@ components:
             approval_id:
               type: string
               format: uuid
+    PeriodCloseRequest:
+      type: object
+      properties:
+        note:
+          type: string
+          maxLength: 1000
+    PeriodCloseSummary:
+      type: object
+      required: [open_critical, open_high, open_medium, open_low, open_total, resolved_total, run_count]
+      properties:
+        open_critical:
+          type: integer
+        open_high:
+          type: integer
+        open_medium:
+          type: integer
+        open_low:
+          type: integer
+        open_total:
+          type: integer
+        resolved_total:
+          type: integer
+        run_count:
+          type: integer
+        last_run_id:
+          type: string
+          format: uuid
+          nullable: true
+    PeriodCloseResult:
+      allOf:
+        - $ref: "#/components/schemas/Period"
+        - type: object
+          required: [summary]
+          properties:
+            summary:
+              $ref: "#/components/schemas/PeriodCloseSummary"
+            note:
+              type: string

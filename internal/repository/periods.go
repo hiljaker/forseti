@@ -9,13 +9,31 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/hiljaker/forseti/internal/domain"
 	"github.com/hiljaker/forseti/internal/repository/sqlcgen"
 )
 
-var ErrPeriodReopenNotAllowed = errors.New("repository: period cannot request reopen in its current status")
+var (
+	ErrPeriodReopenNotAllowed  = errors.New("repository: period cannot request reopen in its current status")
+	ErrPeriodCloseNotAllowed   = errors.New("repository: period cannot be closed in its current status")
+	ErrPeriodCloseBlocked      = errors.New("repository: period has open critical or high exceptions")
+	ErrPeriodCloseNoteRequired = errors.New("repository: close note is required when open medium/low exceptions exist")
+)
+
+type PeriodCloseBlockedError struct {
+	Summary domain.PeriodCloseSummary
+}
+
+func (e *PeriodCloseBlockedError) Error() string {
+	return fmt.Sprintf("repository: period close blocked by %d critical and %d high open exceptions", e.Summary.OpenCritical, e.Summary.OpenHigh)
+}
+
+func (e *PeriodCloseBlockedError) Unwrap() error {
+	return ErrPeriodCloseBlocked
+}
 
 type CreatePeriodParams struct {
 	Tenant    Tenant
@@ -121,6 +139,138 @@ func (r *Repository) ListPeriods(ctx context.Context, params ListPeriodsParams) 
 		items = append(items, periodFromRow(row))
 	}
 	return items, nil
+}
+
+type ClosePeriodParams struct {
+	Tenant Tenant
+	ID     uuid.UUID
+	Note   string
+	Audit  AuditInfo
+}
+
+type ClosePeriodResult struct {
+	Period  domain.Period
+	Summary domain.PeriodCloseSummary
+}
+
+// ClosePeriod menutup periode open setelah gate critical/high lolos. Close
+// berulang untuk periode closed bersifat idempotent tanpa audit baru. Exception
+// tidak dihapus atau diubah.
+func (r *Repository) ClosePeriod(ctx context.Context, params ClosePeriodParams) (ClosePeriodResult, error) {
+	if !params.Tenant.Valid() {
+		return ClosePeriodResult{}, fmt.Errorf("%w: tenant is required", ErrInvalidReference)
+	}
+	note := strings.TrimSpace(params.Note)
+	if len(note) > 1000 {
+		return ClosePeriodResult{}, fmt.Errorf("%w: close note is too long", ErrInvalidReference)
+	}
+	var result ClosePeriodResult
+	err := r.withTx(ctx, func(queries *sqlcgen.Queries) error {
+		row, err := queries.LockPeriod(ctx, sqlcgen.LockPeriodParams{
+			ID:             params.ID,
+			OrganizationID: params.Tenant.OrganizationID(),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		current := periodFromRow(row)
+		summary, err := r.periodCloseSummary(ctx, queries, params.Tenant, current)
+		if err != nil {
+			return err
+		}
+		if current.Status == domain.PeriodStatusClosed {
+			result = ClosePeriodResult{Period: current, Summary: summary}
+			return nil
+		}
+		if current.Status != domain.PeriodStatusOpen && current.Status != domain.PeriodStatusClosing {
+			return ErrPeriodCloseNotAllowed
+		}
+		if summary.OpenCritical > 0 || summary.OpenHigh > 0 {
+			return &PeriodCloseBlockedError{Summary: summary}
+		}
+		if (summary.OpenMedium > 0 || summary.OpenLow > 0) && note == "" {
+			return ErrPeriodCloseNoteRequired
+		}
+		now := time.Now().UTC()
+		updatedRow, err := queries.ClosePeriod(ctx, sqlcgen.ClosePeriodParams{
+			ID:             current.ID,
+			OrganizationID: params.Tenant.OrganizationID(),
+			ClosedAt:       timestamptz(now),
+			ClosedBy:       nullableUUID(params.Audit.ActorID),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		updated := periodFromRow(updatedRow)
+		before, err := json.Marshal(periodAuditPayload(current))
+		if err != nil {
+			return fmt.Errorf("marshal period close before: %w", err)
+		}
+		after, err := json.Marshal(periodCloseAuditPayload(updated, summary, note))
+		if err != nil {
+			return fmt.Errorf("marshal period close after: %w", err)
+		}
+		if err := r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+			Tenant:     params.Tenant,
+			Audit:      params.Audit,
+			Action:     auditActionPeriodClose,
+			EntityType: auditEntityPeriod,
+			EntityID:   updated.ID,
+			Before:     before,
+			After:      after,
+			Reason:     note,
+		}); err != nil {
+			return err
+		}
+		result = ClosePeriodResult{Period: updated, Summary: summary}
+		return nil
+	})
+	if err != nil {
+		return ClosePeriodResult{}, err
+	}
+	return result, nil
+}
+
+func (r *Repository) periodCloseSummary(ctx context.Context, queries *sqlcgen.Queries, tenant Tenant, period domain.Period) (domain.PeriodCloseSummary, error) {
+	start, end := domain.PeriodRangeUTC(period)
+	counts, err := queries.SummarizePeriodExceptions(ctx, sqlcgen.SummarizePeriodExceptionsParams{
+		OrganizationID: tenant.OrganizationID(),
+		PeriodID:       nullableUUID(&period.ID),
+		OpenedAt:       timestamptz(start),
+		OpenedAt_2:     timestamptz(end),
+	})
+	if err != nil {
+		return domain.PeriodCloseSummary{}, mapError(err)
+	}
+	runCount, err := queries.CountPeriodRuns(ctx, sqlcgen.CountPeriodRunsParams{
+		OrganizationID: tenant.OrganizationID(),
+		PeriodID:       nullableUUID(&period.ID),
+	})
+	if err != nil {
+		return domain.PeriodCloseSummary{}, mapError(err)
+	}
+	summary := domain.PeriodCloseSummary{
+		OpenCritical:  counts.OpenCritical,
+		OpenHigh:      counts.OpenHigh,
+		OpenMedium:    counts.OpenMedium,
+		OpenLow:       counts.OpenLow,
+		OpenTotal:     counts.OpenTotal,
+		ResolvedTotal: counts.ResolvedTotal,
+		RunCount:      runCount,
+	}
+	latestRunID, err := queries.LatestPeriodRunID(ctx, sqlcgen.LatestPeriodRunIDParams{
+		OrganizationID: tenant.OrganizationID(),
+		PeriodID:       nullableUUID(&period.ID),
+	})
+	switch {
+	case err == nil:
+		value := latestRunID
+		summary.LastRunID = &value
+	case errors.Is(err, pgx.ErrNoRows):
+	default:
+		return domain.PeriodCloseSummary{}, mapError(err)
+	}
+	return summary, nil
 }
 
 type periodReopenApprovalPayload struct {
@@ -392,12 +542,14 @@ func (r *Repository) DecidePeriodReopenApproval(ctx context.Context, params Deci
 }
 
 type periodAudit struct {
-	ID        uuid.UUID `json:"id"`
-	StartDate string    `json:"start_date"`
-	EndDate   string    `json:"end_date"`
-	Timezone  string    `json:"timezone"`
-	Status    string    `json:"status"`
-	Version   int       `json:"version"`
+	ID           uuid.UUID                  `json:"id"`
+	StartDate    string                     `json:"start_date"`
+	EndDate      string                     `json:"end_date"`
+	Timezone     string                     `json:"timezone"`
+	Status       string                     `json:"status"`
+	Version      int                        `json:"version"`
+	CloseSummary *domain.PeriodCloseSummary `json:"close_summary,omitempty"`
+	Note         string                     `json:"note,omitempty"`
 }
 
 func periodAuditPayload(period domain.Period) periodAudit {
@@ -409,6 +561,13 @@ func periodAuditPayload(period domain.Period) periodAudit {
 		Status:    string(period.Status),
 		Version:   period.Version,
 	}
+}
+
+func periodCloseAuditPayload(period domain.Period, summary domain.PeriodCloseSummary, note string) periodAudit {
+	payload := periodAuditPayload(period)
+	payload.CloseSummary = &summary
+	payload.Note = note
+	return payload
 }
 
 func periodFromRow(row sqlcgen.Period) domain.Period {

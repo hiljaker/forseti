@@ -3,6 +3,7 @@ package httpserver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	stdhttp "net/http"
 	"strings"
@@ -21,6 +22,7 @@ type PeriodService interface {
 	Get(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.Period, error)
 	List(ctx context.Context, tenant repository.Tenant, input period.ListInput) ([]domain.Period, error)
 	RequestReopen(ctx context.Context, tenant repository.Tenant, audit repository.AuditInfo, id uuid.UUID, input period.ReopenInput) (period.ReopenResult, error)
+	Close(ctx context.Context, tenant repository.Tenant, audit repository.AuditInfo, id uuid.UUID, input period.CloseInput) (period.CloseResult, error)
 }
 
 type periodCreateRequest struct {
@@ -31,6 +33,16 @@ type periodCreateRequest struct {
 
 type periodReopenRequest struct {
 	Reason string `json:"reason"`
+}
+
+type periodCloseRequest struct {
+	Note string `json:"note"`
+}
+
+type periodCloseResponse struct {
+	periodResponse
+	Summary domain.PeriodCloseSummary `json:"summary"`
+	Note    string                    `json:"note,omitempty"`
 }
 
 type periodReopenResponse struct {
@@ -152,6 +164,37 @@ func handlePeriodRequestReopen(service PeriodService, logger *slog.Logger) gin.H
 	}
 }
 
+func handleClosePeriod(service PeriodService, logger *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenant, audit, ok := periodRequestContext(c)
+		if !ok {
+			return
+		}
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			AbortValidation(c, []FieldError{{Field: "id", Message: "must be a valid UUID"}})
+			return
+		}
+		var request periodCloseRequest
+		if c.Request.ContentLength != 0 {
+			if err := c.ShouldBindJSON(&request); err != nil {
+				AbortValidation(c, []FieldError{{Field: "body", Message: "must be valid JSON"}})
+				return
+			}
+		}
+		result, err := service.Close(c.Request.Context(), tenant, audit, id, period.CloseInput{Note: request.Note})
+		if err != nil {
+			handlePeriodError(c, logger, "close period failed", err)
+			return
+		}
+		c.JSON(stdhttp.StatusOK, periodCloseResponse{
+			periodResponse: periodResponseFrom(result.Period),
+			Summary:        result.Summary,
+			Note:           strings.TrimSpace(request.Note),
+		})
+	}
+}
+
 func periodRequestContext(c *gin.Context) (repository.Tenant, repository.AuditInfo, bool) {
 	tenant, ok := requestTenant(c)
 	if !ok {
@@ -170,6 +213,7 @@ func periodRequestContext(c *gin.Context) (repository.Tenant, repository.AuditIn
 
 func handlePeriodError(c *gin.Context, logger *slog.Logger, action string, err error) {
 	var validation *period.ValidationError
+	var blocked *repository.PeriodCloseBlockedError
 	switch {
 	case errors.As(err, &validation):
 		fields := make([]FieldError, 0, len(validation.Fields))
@@ -177,8 +221,12 @@ func handlePeriodError(c *gin.Context, logger *slog.Logger, action string, err e
 			fields = append(fields, FieldError{Field: field.Field, Message: field.Message})
 		}
 		AbortValidation(c, fields)
+	case errors.As(err, &blocked):
+		AbortStateConflict(c, fmt.Sprintf("period has %d open critical and %d open high exceptions", blocked.Summary.OpenCritical, blocked.Summary.OpenHigh))
 	case errors.Is(err, repository.ErrNotFound):
 		AbortNotFound(c)
+	case errors.Is(err, repository.ErrPeriodCloseNotAllowed):
+		AbortStateConflict(c, "period cannot be closed in its current status")
 	case errors.Is(err, repository.ErrPeriodReopenNotAllowed):
 		AbortStateConflict(c, "period cannot request reopen in its current status")
 	case errors.Is(err, repository.ErrConflict):

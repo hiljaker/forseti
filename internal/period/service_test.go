@@ -29,6 +29,11 @@ type fakeStore struct {
 	reopenResult repository.RequestPeriodReopenResult
 	reopenErr    error
 	reopenCalled bool
+
+	closeParams repository.ClosePeriodParams
+	closeResult repository.ClosePeriodResult
+	closeErr    error
+	closeCalled bool
 }
 
 func (f *fakeStore) CreatePeriod(_ context.Context, params repository.CreatePeriodParams, _ repository.AuditInfo) (domain.Period, error) {
@@ -50,6 +55,12 @@ func (f *fakeStore) RequestPeriodReopen(_ context.Context, params repository.Req
 	f.reopenParams = params
 	f.reopenCalled = true
 	return f.reopenResult, f.reopenErr
+}
+
+func (f *fakeStore) ClosePeriod(_ context.Context, params repository.ClosePeriodParams) (repository.ClosePeriodResult, error) {
+	f.closeParams = params
+	f.closeCalled = true
+	return f.closeResult, f.closeErr
 }
 
 func testTenant(t *testing.T) repository.Tenant {
@@ -138,6 +149,35 @@ func TestCreatePeriodDailyMonthlyAndTimezone(t *testing.T) {
 		StartDate: "2026-01-15", EndDate: "2026-02-15",
 	}); !errors.Is(err, repository.ErrConflict) {
 		t.Fatalf("Create(overlap) error = %v, want ErrConflict", err)
+	}
+}
+
+func TestClosePeriodValidationAndNoteRequired(t *testing.T) {
+	store := &fakeStore{}
+	service := NewService(store)
+	tenant := testTenant(t)
+	audit := repository.AuditInfo{ActorType: domain.AuditActorUser}
+	_, err := service.Close(context.Background(), tenant, audit, uuid.New(), CloseInput{Note: string(make([]byte, 1001))})
+	var validation *ValidationError
+	if !errors.As(err, &validation) || len(validation.Fields) != 1 || validation.Fields[0].Field != "note" {
+		t.Fatalf("Close(long note) error = %v", err)
+	}
+	store.closeErr = repository.ErrPeriodCloseNoteRequired
+	_, err = service.Close(context.Background(), tenant, audit, uuid.New(), CloseInput{})
+	if !errors.As(err, &validation) || validation.Fields[0].Field != "note" {
+		t.Fatalf("Close(note required) error = %v", err)
+	}
+	store.closeErr = nil
+	store.closeResult = repository.ClosePeriodResult{
+		Period:  domain.Period{ID: uuid.New(), Status: domain.PeriodStatusClosed, Version: 2},
+		Summary: domain.PeriodCloseSummary{OpenMedium: 1, OpenTotal: 1},
+	}
+	result, err := service.Close(context.Background(), tenant, audit, uuid.New(), CloseInput{Note: "  bawa medium  "})
+	if err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+	if !store.closeCalled || store.closeParams.Note != "bawa medium" || result.Period.Status != domain.PeriodStatusClosed {
+		t.Errorf("close params=%+v result=%+v", store.closeParams, result)
 	}
 }
 

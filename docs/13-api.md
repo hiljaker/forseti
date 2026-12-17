@@ -443,6 +443,8 @@ POST /v1/periods/{id}/close
 }
 ```
 
+`POST /v1/periods/{id}/close` (supervisor) menerima body opsional `{"note":"..."}` dan menutup periode `open`/`closing`. Close ditolak `409` jika masih ada exception open severity `critical` atau `high` yang terkait periode; exception tanpa run dianggap terkait bila `opened_at` masuk rentang tanggal GMT+7 periode. Jika ada exception open `medium`/`low`, `note` wajib diisi (`400` jika kosong). Response memuat field periode + `summary` (`open_critical`, `open_high`, `open_medium`, `open_low`, `open_total`, `resolved_total`, `run_count`, `last_run_id`) dan `note`. Close berulang pada periode `closed` idempotent mengembalikan periode yang sama tanpa audit baru. Exception tidak dihapus atau diubah.
+
 Request reopen (`POST /v1/periods/{id}/request-reopen` dengan body `{"reason":"..."}`) hanya untuk periode `closed`, membuat status `pending_reopen` + approval record `entity_type = period_reopen`, dan membalas `202` dengan field periode + `approval_id`. Approve via `/v1/approvals/{id}/approve` mengubahnya ke `open` (`reopened_at`/`reopened_by` terisi); reject mengembalikan ke `closed`. Semua tercatat di audit.
 
 ### 4.11 Report
