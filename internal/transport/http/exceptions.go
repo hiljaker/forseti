@@ -22,6 +22,7 @@ type ExceptionService interface {
 	List(ctx context.Context, tenant repository.Tenant, viewer exception.Viewer, input exception.ListInput) (exception.ListResult, error)
 	Get(ctx context.Context, tenant repository.Tenant, viewer exception.Viewer, id uuid.UUID) (exception.Detail, error)
 	Assign(ctx context.Context, tenant repository.Tenant, viewer exception.Viewer, audit repository.AuditInfo, id uuid.UUID, input exception.AssignInput) (domain.ExceptionCase, error)
+	SubmitAction(ctx context.Context, tenant repository.Tenant, viewer exception.Viewer, audit repository.AuditInfo, id uuid.UUID, input exception.ActionInput) (exception.ActionResult, error)
 }
 
 type assignExceptionRequest struct {
@@ -29,29 +30,43 @@ type assignExceptionRequest struct {
 	Note       string `json:"note"`
 }
 
+type exceptionActionRequest struct {
+	ResolutionType string          `json:"resolution_type"`
+	ReasonCode     string          `json:"reason_code"`
+	Note           string          `json:"note"`
+	Evidence       json.RawMessage `json:"evidence"`
+}
+
+type exceptionActionResultResponse struct {
+	exceptionSummaryResponse
+	ApprovalID *uuid.UUID `json:"approval_id,omitempty"`
+}
+
 type exceptionSummaryResponse struct {
-	ID             uuid.UUID  `json:"id"`
-	Layer          string     `json:"layer"`
-	Type           string     `json:"type"`
-	ReasonCode     string     `json:"reason_code"`
-	Severity       string     `json:"severity"`
-	Status         string     `json:"status"`
-	EntityType     string     `json:"entity_type"`
-	EntityID       uuid.UUID  `json:"entity_id"`
-	AmountMinor    *int64     `json:"amount_minor,omitempty"`
-	Currency       string     `json:"currency"`
-	AssigneeID     *uuid.UUID `json:"assignee_id,omitempty"`
-	RunID          *uuid.UUID `json:"run_id,omitempty"`
-	OpenedAt       time.Time  `json:"opened_at"`
-	DueAt          *time.Time `json:"due_at,omitempty"`
-	ResolvedAt     *time.Time `json:"resolved_at,omitempty"`
-	ClosedAt       *time.Time `json:"closed_at,omitempty"`
-	ResolutionType *string    `json:"resolution_type,omitempty"`
-	ResolutionNote *string    `json:"resolution_note,omitempty"`
-	AgingDays      int        `json:"aging_days"`
-	AgingBucket    string     `json:"aging_bucket"`
-	IsOverdue      bool       `json:"is_overdue"`
-	IsEscalated    bool       `json:"is_escalated"`
+	ID                   uuid.UUID       `json:"id"`
+	Layer                string          `json:"layer"`
+	Type                 string          `json:"type"`
+	ReasonCode           string          `json:"reason_code"`
+	Severity             string          `json:"severity"`
+	Status               string          `json:"status"`
+	EntityType           string          `json:"entity_type"`
+	EntityID             uuid.UUID       `json:"entity_id"`
+	AmountMinor          *int64          `json:"amount_minor,omitempty"`
+	Currency             string          `json:"currency"`
+	AssigneeID           *uuid.UUID      `json:"assignee_id,omitempty"`
+	RunID                *uuid.UUID      `json:"run_id,omitempty"`
+	OpenedAt             time.Time       `json:"opened_at"`
+	DueAt                *time.Time      `json:"due_at,omitempty"`
+	ResolvedAt           *time.Time      `json:"resolved_at,omitempty"`
+	ClosedAt             *time.Time      `json:"closed_at,omitempty"`
+	ResolutionType       *string         `json:"resolution_type,omitempty"`
+	ResolutionNote       *string         `json:"resolution_note,omitempty"`
+	ResolutionReasonCode *string         `json:"resolution_reason_code,omitempty"`
+	ResolutionEvidence   json.RawMessage `json:"resolution_evidence,omitempty"`
+	AgingDays            int             `json:"aging_days"`
+	AgingBucket          string          `json:"aging_bucket"`
+	IsOverdue            bool            `json:"is_overdue"`
+	IsEscalated          bool            `json:"is_escalated"`
 }
 
 type exceptionActionResponse struct {
@@ -315,6 +330,46 @@ func handleAssignException(service ExceptionService, logger *slog.Logger) gin.Ha
 	}
 }
 
+func handleExceptionAction(service ExceptionService, logger *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenant, viewer, ok := exceptionRequestContext(c)
+		if !ok {
+			return
+		}
+		audit, ok := exceptionAuditInfo(c)
+		if !ok {
+			return
+		}
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			AbortValidation(c, []FieldError{{Field: "id", Message: "must be a valid UUID"}})
+			return
+		}
+		var request exceptionActionRequest
+		if err := c.ShouldBindJSON(&request); err != nil {
+			AbortValidation(c, []FieldError{{Field: "body", Message: "must be valid JSON"}})
+			return
+		}
+		result, err := service.SubmitAction(c.Request.Context(), tenant, viewer, audit, id, exception.ActionInput{
+			ResolutionType: request.ResolutionType,
+			ReasonCode:     request.ReasonCode,
+			Note:           request.Note,
+			Evidence:       request.Evidence,
+		})
+		if err != nil {
+			handleExceptionError(c, logger, "submit exception action failed", err)
+			return
+		}
+		response := exceptionActionResultResponse{exceptionSummaryResponse: exceptionSummaryResponseFrom(result.Exception, time.Now().UTC())}
+		if result.Approval != nil {
+			response.ApprovalID = &result.Approval.ID
+			c.JSON(stdhttp.StatusAccepted, response)
+			return
+		}
+		c.JSON(stdhttp.StatusOK, response)
+	}
+}
+
 func exceptionAuditInfo(c *gin.Context) (repository.AuditInfo, bool) {
 	actorType, actorID, ok := requestAuditActor(c)
 	if !ok {
@@ -357,10 +412,16 @@ func handleExceptionError(c *gin.Context, logger *slog.Logger, action string, er
 		AbortValidation(c, fields)
 	case errors.Is(err, exception.ErrForbidden):
 		AbortForbidden(c)
+	case errors.Is(err, exception.ErrForceMatchForbidden):
+		AbortUnprocessable(c, "force match is not allowed; submit a resolution with evidence")
 	case errors.Is(err, repository.ErrNotFound):
 		AbortNotFound(c)
 	case errors.Is(err, repository.ErrExceptionAssignmentNotAllowed):
 		AbortStateConflict(c, "exception cannot be assigned in its current status")
+	case errors.Is(err, repository.ErrExceptionResolutionNotAllowed):
+		AbortStateConflict(c, "exception cannot be resolved in its current status")
+	case errors.Is(err, repository.ErrConflict):
+		AbortStateConflict(c, "exception already has a pending approval")
 	default:
 		if logger != nil {
 			logger.Error(action, "error", err, "request_id", RequestID(c))
@@ -371,29 +432,35 @@ func handleExceptionError(c *gin.Context, logger *slog.Logger, action string, er
 
 func exceptionSummaryResponseFrom(exception domain.ExceptionCase, now time.Time) exceptionSummaryResponse {
 	age := domain.ExceptionAge(exception, now)
+	var resolutionEvidence json.RawMessage
+	if exception.ResolutionType != nil && len(exception.ResolutionEvidence) > 0 && string(exception.ResolutionEvidence) != "{}" {
+		resolutionEvidence = exception.ResolutionEvidence
+	}
 	return exceptionSummaryResponse{
-		ID:             exception.ID,
-		Layer:          string(exception.Layer),
-		Type:           exception.Type,
-		ReasonCode:     exception.ReasonCode,
-		Severity:       string(exception.Severity),
-		Status:         string(exception.Status),
-		EntityType:     exception.EntityType,
-		EntityID:       exception.EntityID,
-		AmountMinor:    exception.AmountMinor,
-		Currency:       exception.Currency,
-		AssigneeID:     exception.AssigneeID,
-		RunID:          exception.RunID,
-		OpenedAt:       exception.OpenedAt,
-		DueAt:          exception.DueAt,
-		ResolvedAt:     exception.ResolvedAt,
-		ClosedAt:       exception.ClosedAt,
-		ResolutionType: exception.ResolutionType,
-		ResolutionNote: exception.ResolutionNote,
-		AgingDays:      int(age / (24 * time.Hour)),
-		AgingBucket:    string(domain.ExceptionAgingBucketFor(age)),
-		IsOverdue:      domain.ExceptionIsOverdue(exception, now),
-		IsEscalated:    domain.ExceptionIsEscalated(exception, now),
+		ID:                   exception.ID,
+		Layer:                string(exception.Layer),
+		Type:                 exception.Type,
+		ReasonCode:           exception.ReasonCode,
+		Severity:             string(exception.Severity),
+		Status:               string(exception.Status),
+		EntityType:           exception.EntityType,
+		EntityID:             exception.EntityID,
+		AmountMinor:          exception.AmountMinor,
+		Currency:             exception.Currency,
+		AssigneeID:           exception.AssigneeID,
+		RunID:                exception.RunID,
+		OpenedAt:             exception.OpenedAt,
+		DueAt:                exception.DueAt,
+		ResolvedAt:           exception.ResolvedAt,
+		ClosedAt:             exception.ClosedAt,
+		ResolutionType:       exception.ResolutionType,
+		ResolutionNote:       exception.ResolutionNote,
+		ResolutionReasonCode: exception.ResolutionReasonCode,
+		ResolutionEvidence:   resolutionEvidence,
+		AgingDays:            int(age / (24 * time.Hour)),
+		AgingBucket:          string(domain.ExceptionAgingBucketFor(age)),
+		IsOverdue:            domain.ExceptionIsOverdue(exception, now),
+		IsEscalated:          domain.ExceptionIsEscalated(exception, now),
 	}
 }
 

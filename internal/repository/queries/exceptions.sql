@@ -62,3 +62,21 @@ SET assignee_id = $3,
     status = $4
 WHERE id = $1 AND organization_id = $2
 RETURNING *;
+
+-- name: UpdateExceptionCaseStatus :one
+UPDATE exception_cases
+SET status = $3
+WHERE id = $1 AND organization_id = $2
+RETURNING *;
+
+-- name: ResolveExceptionCase :one
+UPDATE exception_cases
+SET status = $3,
+    resolved_at = $4,
+    closed_at = $5,
+    resolution_type = $6,
+    resolution_note = $7,
+    resolution_reason_code = $8,
+    resolution_evidence = $9
+WHERE id = $1 AND organization_id = $2
+RETURNING *;

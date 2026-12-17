@@ -140,6 +140,21 @@ Aturan:
 4. `Force match` yang mengubah angka tanpa jejak tidak diperbolehkan.
 5. Resolution yang butuh approval tidak bisa ditutup sebelum approval.
 
+Catatan implementasi Sprint 10: `POST /v1/exceptions/{id}/actions` menerima
+`resolution_type`, `reason_code`, `note`, dan `evidence`. Resolution type wajib
+lowercase snake_case; variasi `force_match` ditolak `422`. Reason code wajib
+terdaftar di katalog; note wajib; evidence wajib berupa object JSON non-kosong
+untuk resolution yang menutup exception. Approval matrix memakai
+`MANUAL_MATCH_APPROVAL_THRESHOLD_MINOR` (manual match di atas threshold) dan
+`EXCEPTION_VARIANCE_TOLERANCE_MINOR` (accept variance di atas toleransi); refund,
+write-off, adjustment, no-action, dan reopen period selalu butuh approval.
+Resolution yang butuh approval membuat record `approvals` (`entity_type=exception`)
+dan status `pending_approval` tanpa menutup exception. Resolution tanpa approval
+menutup exception (`resolved_at` + `closed_at`) atau `escalate` memindahkan ke
+`in_review`. Amount dan `evidence` asli tidak diubah; resolution disimpan di
+`resolution_*`, action, dan audit. Exception `pending_approval`/`resolved`/`closed`
+tidak bisa di-resolve ulang (`409`).
+
 ## C.7 Approval matrix
 
 | Tindakan                               | Approver              |

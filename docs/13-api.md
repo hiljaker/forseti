@@ -407,6 +407,8 @@ POST /v1/exceptions/{id}/actions
 }
 ```
 
+`resolution_type` wajib lowercase snake_case (`auto_matched`, `manual_match`, `accept_variance`, `refund`, `write_off`, `adjustment`, `no_action`, `reopen_period`, `escalate`); variasi `force_match` ditolak `422`. `reason_code` wajib dikenal katalog, `note` wajib, dan `evidence` wajib object JSON non-kosong untuk resolution yang menutup exception. Jika butuh approval menurut approval matrix (`MANUAL_MATCH_APPROVAL_THRESHOLD_MINOR`/`EXCEPTION_VARIANCE_TOLERANCE_MINOR`; refund/write-off/adjustment/no-action/reopen period selalu butuh approval), response `202` memuat `approval_id` dan status exception menjadi `pending_approval`; efek resolution ditahan sampai approval diputuskan. Resolution tanpa approval menutup exception (`status=closed`, `resolved_at`, `closed_at`) dan `escalate` memindahkan ke `in_review`. Amount dan `evidence` asli tidak berubah; reason, evidence, actor, dan timestamp resolution disimpan di `resolution_reason_code`/`resolution_evidence`, `actions`, dan `audit`.
+
 ### 4.10 Period
 
 | Method | Path                              | Role               |

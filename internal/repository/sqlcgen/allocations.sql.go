@@ -17,7 +17,7 @@ INSERT INTO exception_cases (
     id, organization_id, layer, type, reason_code, severity, status,
     entity_type, entity_id, amount_minor, currency, evidence, opened_at, due_at
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence
+RETURNING id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence, resolution_reason_code, resolution_evidence
 `
 
 type CreateExceptionCaseParams struct {
@@ -76,12 +76,14 @@ func (q *Queries) CreateExceptionCase(ctx context.Context, arg CreateExceptionCa
 		&i.ResolutionType,
 		&i.ResolutionNote,
 		&i.Evidence,
+		&i.ResolutionReasonCode,
+		&i.ResolutionEvidence,
 	)
 	return i, err
 }
 
 const getExceptionCase = `-- name: GetExceptionCase :one
-SELECT id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence FROM exception_cases WHERE id = $1 AND organization_id = $2
+SELECT id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence, resolution_reason_code, resolution_evidence FROM exception_cases WHERE id = $1 AND organization_id = $2
 `
 
 type GetExceptionCaseParams struct {
@@ -113,6 +115,8 @@ func (q *Queries) GetExceptionCase(ctx context.Context, arg GetExceptionCasePara
 		&i.ResolutionType,
 		&i.ResolutionNote,
 		&i.Evidence,
+		&i.ResolutionReasonCode,
+		&i.ResolutionEvidence,
 	)
 	return i, err
 }

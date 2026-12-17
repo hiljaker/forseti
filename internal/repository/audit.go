@@ -79,6 +79,8 @@ const (
 	auditActionPayoutCarryForwardCreate  = "payout_carry_forward.create"
 	auditActionBankEntryClassify         = "bank_entry.classify"
 	auditActionExceptionAssign           = "exception.assign"
+	auditActionExceptionRequestApproval  = "exception.request_approval"
+	auditActionExceptionEscalate         = "exception.escalate"
 	auditActionExceptionResolve          = "exception.resolve"
 )
 

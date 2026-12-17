@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -473,6 +474,181 @@ func TestRawExceptionCreationSetsDueAt(t *testing.T) {
 	want := domain.ExceptionDueAt(exception.OpenedAt, exception.Severity)
 	if !exception.DueAt.Equal(want) {
 		t.Errorf("due_at = %s, want %s", exception.DueAt, want)
+	}
+}
+
+func TestSubmitExceptionResolutionClosureAndApproval(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Resolve Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	tenant, _ := repository.NewTenant(org.ID)
+	otherOrg, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Other Resolve Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization(other) error = %v", err)
+	}
+	otherTenant, _ := repository.NewTenant(otherOrg.ID)
+	originalEvidence := json.RawMessage(`{"original":"keep"}`)
+	createException := func(tnt repository.Tenant, amount int64) domain.ExceptionCase {
+		t.Helper()
+		created, _, err := repo.CreateExceptionIfAbsent(ctx, repository.CreateExceptionParams{
+			Tenant:      tnt,
+			ReasonCode:  "BANK_FEE",
+			EntityType:  "bank_statement",
+			EntityID:    uuid.New(),
+			AmountMinor: &amount,
+			Currency:    "IDR",
+			Evidence:    originalEvidence,
+			Audit:       testAuditInfo(),
+		})
+		if err != nil {
+			t.Fatalf("CreateExceptionIfAbsent() error = %v", err)
+		}
+		return created
+	}
+	audit := testAuditInfo()
+	direct := createException(tenant, 50_000)
+	directResult, err := repo.SubmitExceptionResolution(ctx, repository.SubmitExceptionResolutionParams{
+		Tenant:         tenant,
+		ID:             direct.ID,
+		ResolutionType: domain.ExceptionResolutionAutoMatched,
+		ReasonCode:     "BANK_FEE",
+		Note:           "cocok dengan bukti",
+		Evidence:       json.RawMessage(`{"bank_entry_id":"be-1"}`),
+		Audit:          audit,
+	})
+	if err != nil {
+		t.Fatalf("SubmitExceptionResolution(direct) error = %v", err)
+	}
+	closed := directResult.Exception
+	if closed.Status != domain.ExceptionStatusClosed || closed.ResolvedAt == nil || closed.ClosedAt == nil {
+		t.Errorf("closed exception = %+v", closed)
+	}
+	if closed.ResolutionType == nil || *closed.ResolutionType != "auto_matched" ||
+		closed.ResolutionReasonCode == nil || *closed.ResolutionReasonCode != "BANK_FEE" ||
+		closed.ResolutionNote == nil || *closed.ResolutionNote != "cocok dengan bukti" {
+		t.Errorf("resolution fields = %+v", closed)
+	}
+	if !json.Valid(closed.ResolutionEvidence) || !strings.Contains(string(closed.ResolutionEvidence), "be-1") {
+		t.Errorf("resolution evidence = %s", closed.ResolutionEvidence)
+	}
+	if closed.AmountMinor == nil || *closed.AmountMinor != 50_000 || !json.Valid(closed.Evidence) || !strings.Contains(string(closed.Evidence), "original") {
+		t.Errorf("original exception values changed: amount=%v evidence=%s", closed.AmountMinor, closed.Evidence)
+	}
+	if _, err := repo.SubmitExceptionResolution(ctx, repository.SubmitExceptionResolutionParams{
+		Tenant: tenant, ID: direct.ID, ResolutionType: domain.ExceptionResolutionAutoMatched,
+		ReasonCode: "BANK_FEE", Note: "again", Evidence: json.RawMessage(`{"ref":"x"}`), Audit: audit,
+	}); !errors.Is(err, repository.ErrExceptionResolutionNotAllowed) {
+		t.Errorf("resolve closed exception error = %v, want ErrExceptionResolutionNotAllowed", err)
+	}
+	actions, err := repo.ListExceptionActions(ctx, tenant, direct.ID)
+	if err != nil {
+		t.Fatalf("ListExceptionActions() error = %v", err)
+	}
+	if len(actions) != 2 || actions[1].Action != "resolve" || actions[1].Note != "cocok dengan bukti" {
+		t.Fatalf("actions = %+v", actions)
+	}
+	var actionAfter map[string]any
+	if err := json.Unmarshal(actions[1].After, &actionAfter); err != nil {
+		t.Fatalf("unmarshal action after: %v", err)
+	}
+	if actionAfter["resolution_type"] != "auto_matched" || actionAfter["resolution_reason_code"] != "BANK_FEE" {
+		t.Errorf("action after = %v", actionAfter)
+	}
+	events, err := repo.ListAuditEventsByEntity(ctx, tenant, "exception", direct.ID)
+	if err != nil {
+		t.Fatalf("ListAuditEventsByEntity() error = %v", err)
+	}
+	if len(events) != 2 || events[1].Action != "exception.resolve" || events[1].Reason != "cocok dengan bukti" {
+		t.Fatalf("audit events = %+v", events)
+	}
+
+	pending := createException(tenant, 75_000)
+	approvalAudit := testAuditInfo()
+	pendingResult, err := repo.SubmitExceptionResolution(ctx, repository.SubmitExceptionResolutionParams{
+		Tenant:           tenant,
+		ID:               pending.ID,
+		ResolutionType:   domain.ExceptionResolutionRefund,
+		ReasonCode:       "BANK_FEE",
+		Note:             "refund diperlukan",
+		Evidence:         json.RawMessage(`{"refund_ref":"RF-1"}`),
+		RequiresApproval: true,
+		Audit:            approvalAudit,
+	})
+	if err != nil {
+		t.Fatalf("SubmitExceptionResolution(pending) error = %v", err)
+	}
+	if pendingResult.Exception.Status != domain.ExceptionStatusPendingApproval || pendingResult.Exception.ResolutionType != nil {
+		t.Errorf("pending exception = %+v", pendingResult.Exception)
+	}
+	if pendingResult.Approval == nil || pendingResult.Approval.Status != domain.ApprovalStatusPending ||
+		pendingResult.Approval.EntityType != domain.ApprovalEntityException || pendingResult.Approval.EntityID != pending.ID {
+		t.Fatalf("approval = %+v", pendingResult.Approval)
+	}
+	if pendingResult.Approval.RequestedBy == nil || approvalAudit.ActorID == nil || *pendingResult.Approval.RequestedBy != *approvalAudit.ActorID {
+		t.Errorf("approval requested_by = %v", pendingResult.Approval.RequestedBy)
+	}
+	var approvalPayload map[string]any
+	if err := json.Unmarshal(pendingResult.Approval.Payload, &approvalPayload); err != nil {
+		t.Fatalf("unmarshal approval payload: %v", err)
+	}
+	if approvalPayload["resolution_type"] != "refund" || approvalPayload["reason_code"] != "BANK_FEE" {
+		t.Errorf("approval payload = %v", approvalPayload)
+	}
+	if pendingResult.Approval.Note != "refund diperlukan" {
+		t.Errorf("approval note = %q", pendingResult.Approval.Note)
+	}
+	loadedPending, err := repo.GetExceptionCase(ctx, tenant, pending.ID)
+	if err != nil {
+		t.Fatalf("GetExceptionCase(pending) error = %v", err)
+	}
+	if loadedPending.Status != domain.ExceptionStatusPendingApproval || loadedPending.ResolutionType != nil ||
+		!strings.Contains(string(loadedPending.Evidence), "original") {
+		t.Errorf("loaded pending = %+v", loadedPending)
+	}
+	if _, err := repo.SubmitExceptionResolution(ctx, repository.SubmitExceptionResolutionParams{
+		Tenant: tenant, ID: pending.ID, ResolutionType: domain.ExceptionResolutionRefund,
+		ReasonCode: "BANK_FEE", Note: "again", Evidence: json.RawMessage(`{"ref":"2"}`),
+		RequiresApproval: true, Audit: audit,
+	}); !errors.Is(err, repository.ErrExceptionResolutionNotAllowed) {
+		t.Errorf("resolve pending exception error = %v, want ErrExceptionResolutionNotAllowed", err)
+	}
+	pendingActions, _ := repo.ListExceptionActions(ctx, tenant, pending.ID)
+	if len(pendingActions) != 2 || pendingActions[1].Action != "request_approval" {
+		t.Errorf("pending actions = %+v", pendingActions)
+	}
+	approvalEvents, err := repo.ListAuditEventsByEntity(ctx, tenant, "approval", pendingResult.Approval.ID)
+	if err != nil || len(approvalEvents) != 1 || approvalEvents[0].Action != "approval.create" {
+		t.Errorf("approval audit events = %+v, err=%v", approvalEvents, err)
+	}
+
+	escalatedException := createException(tenant, 25_000)
+	if _, err := repo.SubmitExceptionResolution(ctx, repository.SubmitExceptionResolutionParams{
+		Tenant: tenant, ID: escalatedException.ID, ResolutionType: domain.ExceptionResolutionAutoMatched,
+		ReasonCode: "BANK_FEE", Note: "tanpa bukti", Evidence: json.RawMessage(`{}`), Audit: audit,
+	}); !errors.Is(err, repository.ErrInvalidReference) {
+		t.Errorf("resolve without evidence error = %v, want ErrInvalidReference", err)
+	}
+	escalated, err := repo.SubmitExceptionResolution(ctx, repository.SubmitExceptionResolutionParams{
+		Tenant: tenant, ID: escalatedException.ID, ResolutionType: domain.ExceptionResolutionEscalate,
+		ReasonCode: "BANK_FEE", Note: "naik ke supervisor", Audit: audit,
+	})
+	if err != nil {
+		t.Fatalf("SubmitExceptionResolution(escalate) error = %v", err)
+	}
+	if escalated.Exception.Status != domain.ExceptionStatusInReview || escalated.Exception.ResolvedAt != nil || escalated.Exception.ClosedAt != nil {
+		t.Errorf("escalated exception = %+v", escalated.Exception)
+	}
+	if escalated.Exception.ResolutionType == nil || *escalated.Exception.ResolutionType != "escalate" {
+		t.Errorf("escalated resolution type = %v", escalated.Exception.ResolutionType)
+	}
+	if _, err := repo.SubmitExceptionResolution(ctx, repository.SubmitExceptionResolutionParams{
+		Tenant: otherTenant, ID: escalatedException.ID, ResolutionType: domain.ExceptionResolutionEscalate,
+		ReasonCode: "BANK_FEE", Note: "cross org", Audit: audit,
+	}); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("cross-org resolution error = %v, want ErrNotFound", err)
 	}
 }
 

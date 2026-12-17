@@ -17,7 +17,7 @@ UPDATE exception_cases
 SET assignee_id = $3,
     status = $4
 WHERE id = $1 AND organization_id = $2
-RETURNING id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence
+RETURNING id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence, resolution_reason_code, resolution_evidence
 `
 
 type AssignExceptionCaseParams struct {
@@ -56,6 +56,8 @@ func (q *Queries) AssignExceptionCase(ctx context.Context, arg AssignExceptionCa
 		&i.ResolutionType,
 		&i.ResolutionNote,
 		&i.Evidence,
+		&i.ResolutionReasonCode,
+		&i.ResolutionEvidence,
 	)
 	return i, err
 }
@@ -116,7 +118,7 @@ INSERT INTO exception_cases (
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16
 )
-RETURNING id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence
+RETURNING id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence, resolution_reason_code, resolution_evidence
 `
 
 type CreateExceptionCaseWithDueParams struct {
@@ -179,12 +181,14 @@ func (q *Queries) CreateExceptionCaseWithDue(ctx context.Context, arg CreateExce
 		&i.ResolutionType,
 		&i.ResolutionNote,
 		&i.Evidence,
+		&i.ResolutionReasonCode,
+		&i.ResolutionEvidence,
 	)
 	return i, err
 }
 
 const getOpenExceptionByReason = `-- name: GetOpenExceptionByReason :one
-SELECT id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence FROM exception_cases
+SELECT id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence, resolution_reason_code, resolution_evidence FROM exception_cases
 WHERE organization_id = $1
   AND reason_code = $2
   AND entity_type = $3
@@ -233,6 +237,8 @@ func (q *Queries) GetOpenExceptionByReason(ctx context.Context, arg GetOpenExcep
 		&i.ResolutionType,
 		&i.ResolutionNote,
 		&i.Evidence,
+		&i.ResolutionReasonCode,
+		&i.ResolutionEvidence,
 	)
 	return i, err
 }
@@ -280,7 +286,7 @@ func (q *Queries) ListExceptionActions(ctx context.Context, arg ListExceptionAct
 }
 
 const listExceptions = `-- name: ListExceptions :many
-SELECT id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence FROM exception_cases
+SELECT id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence, resolution_reason_code, resolution_evidence FROM exception_cases
 WHERE organization_id = $1
   AND ($3::text IS NULL OR layer = $3::text)
   AND ($4::text IS NULL OR type = $4::text)
@@ -356,6 +362,8 @@ func (q *Queries) ListExceptions(ctx context.Context, arg ListExceptionsParams) 
 			&i.ResolutionType,
 			&i.ResolutionNote,
 			&i.Evidence,
+			&i.ResolutionReasonCode,
+			&i.ResolutionEvidence,
 		); err != nil {
 			return nil, err
 		}
@@ -368,7 +376,7 @@ func (q *Queries) ListExceptions(ctx context.Context, arg ListExceptionsParams) 
 }
 
 const lockExceptionCase = `-- name: LockExceptionCase :one
-SELECT id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence FROM exception_cases
+SELECT id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence, resolution_reason_code, resolution_evidence FROM exception_cases
 WHERE id = $1 AND organization_id = $2
 FOR UPDATE
 `
@@ -402,6 +410,116 @@ func (q *Queries) LockExceptionCase(ctx context.Context, arg LockExceptionCasePa
 		&i.ResolutionType,
 		&i.ResolutionNote,
 		&i.Evidence,
+		&i.ResolutionReasonCode,
+		&i.ResolutionEvidence,
+	)
+	return i, err
+}
+
+const resolveExceptionCase = `-- name: ResolveExceptionCase :one
+UPDATE exception_cases
+SET status = $3,
+    resolved_at = $4,
+    closed_at = $5,
+    resolution_type = $6,
+    resolution_note = $7,
+    resolution_reason_code = $8,
+    resolution_evidence = $9
+WHERE id = $1 AND organization_id = $2
+RETURNING id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence, resolution_reason_code, resolution_evidence
+`
+
+type ResolveExceptionCaseParams struct {
+	ID                   uuid.UUID
+	OrganizationID       uuid.UUID
+	Status               string
+	ResolvedAt           pgtype.Timestamptz
+	ClosedAt             pgtype.Timestamptz
+	ResolutionType       pgtype.Text
+	ResolutionNote       pgtype.Text
+	ResolutionReasonCode pgtype.Text
+	ResolutionEvidence   []byte
+}
+
+func (q *Queries) ResolveExceptionCase(ctx context.Context, arg ResolveExceptionCaseParams) (ExceptionCase, error) {
+	row := q.db.QueryRow(ctx, resolveExceptionCase,
+		arg.ID,
+		arg.OrganizationID,
+		arg.Status,
+		arg.ResolvedAt,
+		arg.ClosedAt,
+		arg.ResolutionType,
+		arg.ResolutionNote,
+		arg.ResolutionReasonCode,
+		arg.ResolutionEvidence,
+	)
+	var i ExceptionCase
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Layer,
+		&i.Type,
+		&i.ReasonCode,
+		&i.Severity,
+		&i.Status,
+		&i.EntityType,
+		&i.EntityID,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.AssigneeID,
+		&i.RunID,
+		&i.OpenedAt,
+		&i.DueAt,
+		&i.ResolvedAt,
+		&i.ClosedAt,
+		&i.ResolutionType,
+		&i.ResolutionNote,
+		&i.Evidence,
+		&i.ResolutionReasonCode,
+		&i.ResolutionEvidence,
+	)
+	return i, err
+}
+
+const updateExceptionCaseStatus = `-- name: UpdateExceptionCaseStatus :one
+UPDATE exception_cases
+SET status = $3
+WHERE id = $1 AND organization_id = $2
+RETURNING id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence, resolution_reason_code, resolution_evidence
+`
+
+type UpdateExceptionCaseStatusParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Status         string
+}
+
+func (q *Queries) UpdateExceptionCaseStatus(ctx context.Context, arg UpdateExceptionCaseStatusParams) (ExceptionCase, error) {
+	row := q.db.QueryRow(ctx, updateExceptionCaseStatus, arg.ID, arg.OrganizationID, arg.Status)
+	var i ExceptionCase
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Layer,
+		&i.Type,
+		&i.ReasonCode,
+		&i.Severity,
+		&i.Status,
+		&i.EntityType,
+		&i.EntityID,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.AssigneeID,
+		&i.RunID,
+		&i.OpenedAt,
+		&i.DueAt,
+		&i.ResolvedAt,
+		&i.ClosedAt,
+		&i.ResolutionType,
+		&i.ResolutionNote,
+		&i.Evidence,
+		&i.ResolutionReasonCode,
+		&i.ResolutionEvidence,
 	)
 	return i, err
 }

@@ -1960,6 +1960,49 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /v1/exceptions/{id}/actions:
+    post:
+      tags: [Exceptions]
+      operationId: submitExceptionAction
+      summary: Submit resolution atau escalation exception
+      description: |
+        Resolution yang butuh approval membuat approval dan status
+        `pending_approval` (202). Resolution tanpa approval menutup exception
+        (200); escalate memindahkan ke `in_review`. Force match ditolak 422.
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExceptionActionRequest"
+      responses:
+        "200":
+          description: Resolution atau escalation diterapkan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionActionResult"
+        "202":
+          description: Resolution menunggu approval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionActionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+
 components:
   securitySchemes:
     sessionCookie:
@@ -3687,6 +3730,30 @@ components:
         note:
           type: string
           maxLength: 500
+    ExceptionActionRequest:
+      type: object
+      required: [resolution_type, reason_code, note]
+      properties:
+        resolution_type:
+          type: string
+          enum: [auto_matched, manual_match, accept_variance, refund, write_off, adjustment, no_action, reopen_period, escalate]
+        reason_code:
+          type: string
+        note:
+          type: string
+          maxLength: 2000
+        evidence:
+          type: object
+          additionalProperties: true
+    ExceptionActionResult:
+      allOf:
+        - $ref: "#/components/schemas/ExceptionSummary"
+        - type: object
+          properties:
+            approval_id:
+              type: string
+              format: uuid
+              nullable: true
     ExceptionSummary:
       type: object
       required: [id, layer, type, reason_code, severity, status, entity_type, entity_id, currency, opened_at, aging_days, aging_bucket, is_overdue, is_escalated]
@@ -3747,6 +3814,12 @@ components:
         resolution_note:
           type: string
           nullable: true
+        resolution_reason_code:
+          type: string
+          nullable: true
+        resolution_evidence:
+          type: object
+          additionalProperties: true
         aging_days:
           type: integer
           minimum: 0

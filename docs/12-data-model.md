@@ -720,7 +720,9 @@ Catatan implementasi Sprint 4:
 | closed_at       | TIMESTAMPTZ | nullable                                                          |
 | resolution_type | TEXT        | nullable                                                          |
 | resolution_note | TEXT        | nullable                                                          |
-| evidence        | JSONB       |                                                                   |
+| resolution_reason_code | TEXT | nullable; ditambah migration 000030                             |
+| resolution_evidence | JSONB   | default `{}`; object; ditambah migration 000030                  |
+| evidence        | JSONB       | evidence asli exception, tidak diubah resolver                    |
 
 ### exception_actions
 

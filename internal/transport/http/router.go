@@ -151,6 +151,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			protect(protected, http.MethodGet, "/exceptions", authz.PermissionFinancialRead, handleListExceptions(cfg.Exception, logger), logger)
 			protect(protected, http.MethodGet, "/exceptions/:id", authz.PermissionFinancialRead, handleGetException(cfg.Exception, logger), logger)
 			protect(protected, http.MethodPost, "/exceptions/:id/assign", authz.PermissionExceptionInvestigate, handleAssignException(cfg.Exception, logger), logger)
+			protect(protected, http.MethodPost, "/exceptions/:id/actions", authz.PermissionExceptionResolve, handleExceptionAction(cfg.Exception, logger), logger)
 		}
 
 		if cfg.Reserve != nil {

@@ -408,7 +408,7 @@ func (q *Queries) GetBankStatementEntryByRow(ctx context.Context, arg GetBankSta
 }
 
 const getOpenBankStatementException = `-- name: GetOpenBankStatementException :one
-SELECT id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence FROM exception_cases
+SELECT id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence, resolution_reason_code, resolution_evidence FROM exception_cases
 WHERE organization_id = $1
   AND type = 'bank_balance_mismatch'
   AND entity_type = 'bank_statement'
@@ -449,6 +449,8 @@ func (q *Queries) GetOpenBankStatementException(ctx context.Context, arg GetOpen
 		&i.ResolutionType,
 		&i.ResolutionNote,
 		&i.Evidence,
+		&i.ResolutionReasonCode,
+		&i.ResolutionEvidence,
 	)
 	return i, err
 }
@@ -710,7 +712,7 @@ SET status = 'resolved',
     resolution_type = $3,
     resolution_note = $4
 WHERE id = $1 AND organization_id = $2
-RETURNING id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence
+RETURNING id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence, resolution_reason_code, resolution_evidence
 `
 
 type ResolveBankStatementExceptionParams struct {
@@ -749,6 +751,8 @@ func (q *Queries) ResolveBankStatementException(ctx context.Context, arg Resolve
 		&i.ResolutionType,
 		&i.ResolutionNote,
 		&i.Evidence,
+		&i.ResolutionReasonCode,
+		&i.ResolutionEvidence,
 	)
 	return i, err
 }
@@ -844,7 +848,7 @@ UPDATE exception_cases
 SET amount_minor = $3,
     evidence = $4
 WHERE id = $1 AND organization_id = $2
-RETURNING id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence
+RETURNING id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence, resolution_reason_code, resolution_evidence
 `
 
 type UpdateBankStatementExceptionParams struct {
@@ -883,6 +887,8 @@ func (q *Queries) UpdateBankStatementException(ctx context.Context, arg UpdateBa
 		&i.ResolutionType,
 		&i.ResolutionNote,
 		&i.Evidence,
+		&i.ResolutionReasonCode,
+		&i.ResolutionEvidence,
 	)
 	return i, err
 }

@@ -19,6 +19,7 @@ import (
 var (
 	ErrPendingWindow                 = errors.New("repository: exception window is still pending")
 	ErrExceptionAssignmentNotAllowed = errors.New("repository: exception cannot be assigned in its current status")
+	ErrExceptionResolutionNotAllowed = errors.New("repository: exception cannot be resolved in its current status")
 )
 
 type CreateExceptionParams struct {
@@ -226,6 +227,228 @@ func (r *Repository) AssignException(ctx context.Context, params AssignException
 	})
 	if err != nil {
 		return domain.ExceptionCase{}, err
+	}
+	return result, nil
+}
+
+type SubmitExceptionResolutionParams struct {
+	Tenant           Tenant
+	ID               uuid.UUID
+	ResolutionType   domain.ExceptionResolutionType
+	ReasonCode       string
+	Note             string
+	Evidence         json.RawMessage
+	RequiresApproval bool
+	Audit            AuditInfo
+}
+
+type SubmitExceptionResolutionResult struct {
+	Exception domain.ExceptionCase
+	Approval  *domain.Approval
+}
+
+type exceptionResolutionApprovalPayload struct {
+	ResolutionType string          `json:"resolution_type"`
+	ReasonCode     string          `json:"reason_code"`
+	Note           string          `json:"note"`
+	Evidence       json.RawMessage `json:"evidence"`
+	AmountMinor    *int64          `json:"amount_minor,omitempty"`
+	Currency       string          `json:"currency"`
+}
+
+// SubmitExceptionResolution menerapkan resolution atau membuat approval
+// request. Resolution tidak mengubah amount/evidence asli exception; hanya
+// kolom resolution dan status yang berubah. Resolution yang membutuhkan
+// approval menahan efek sampai approval diputuskan.
+func (r *Repository) SubmitExceptionResolution(ctx context.Context, params SubmitExceptionResolutionParams) (SubmitExceptionResolutionResult, error) {
+	if !params.Tenant.Valid() {
+		return SubmitExceptionResolutionResult{}, fmt.Errorf("%w: tenant is required", ErrInvalidReference)
+	}
+	if !params.ResolutionType.Valid() {
+		return SubmitExceptionResolutionResult{}, fmt.Errorf("%w: unknown resolution type %q", ErrInvalidReference, params.ResolutionType)
+	}
+	reasonCode := strings.ToUpper(strings.TrimSpace(params.ReasonCode))
+	if _, ok := domain.LookupExceptionReason(reasonCode); !ok {
+		return SubmitExceptionResolutionResult{}, fmt.Errorf("%w: unknown reason code %q", ErrInvalidReference, params.ReasonCode)
+	}
+	note := strings.TrimSpace(params.Note)
+	if note == "" {
+		return SubmitExceptionResolutionResult{}, fmt.Errorf("%w: resolution note is required", ErrInvalidReference)
+	}
+	evidence := params.Evidence
+	if len(evidence) == 0 {
+		evidence = json.RawMessage(`{}`)
+	}
+	if !json.Valid(evidence) {
+		return SubmitExceptionResolutionResult{}, fmt.Errorf("%w: resolution evidence must be valid JSON", ErrInvalidReference)
+	}
+	var evidenceObject map[string]json.RawMessage
+	if err := json.Unmarshal(evidence, &evidenceObject); err != nil {
+		return SubmitExceptionResolutionResult{}, fmt.Errorf("%w: resolution evidence must be a JSON object", ErrInvalidReference)
+	}
+	if domain.ExceptionResolutionCloses(params.ResolutionType) && len(evidenceObject) == 0 {
+		return SubmitExceptionResolutionResult{}, fmt.Errorf("%w: resolution evidence is required", ErrInvalidReference)
+	}
+
+	var result SubmitExceptionResolutionResult
+	err := r.withTx(ctx, func(queries *sqlcgen.Queries) error {
+		row, err := queries.LockExceptionCase(ctx, sqlcgen.LockExceptionCaseParams{
+			ID:             params.ID,
+			OrganizationID: params.Tenant.OrganizationID(),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		current := exceptionCaseFromRow(row)
+		switch current.Status {
+		case domain.ExceptionStatusOpen,
+			domain.ExceptionStatusAssigned,
+			domain.ExceptionStatusInReview,
+			domain.ExceptionStatusReopened:
+		default:
+			return ErrExceptionResolutionNotAllowed
+		}
+		before, err := json.Marshal(exceptionAuditPayload(current))
+		if err != nil {
+			return fmt.Errorf("marshal exception resolution before: %w", err)
+		}
+		if params.RequiresApproval {
+			if !domain.ExceptionResolutionCloses(params.ResolutionType) {
+				return fmt.Errorf("%w: escalate does not require approval", ErrInvalidReference)
+			}
+			pendingRow, err := queries.UpdateExceptionCaseStatus(ctx, sqlcgen.UpdateExceptionCaseStatusParams{
+				ID:             current.ID,
+				OrganizationID: params.Tenant.OrganizationID(),
+				Status:         string(domain.ExceptionStatusPendingApproval),
+			})
+			if err != nil {
+				return mapError(err)
+			}
+			pending := exceptionCaseFromRow(pendingRow)
+			payload, err := json.Marshal(exceptionResolutionApprovalPayload{
+				ResolutionType: string(params.ResolutionType),
+				ReasonCode:     reasonCode,
+				Note:           note,
+				Evidence:       evidence,
+				AmountMinor:    current.AmountMinor,
+				Currency:       current.Currency,
+			})
+			if err != nil {
+				return fmt.Errorf("marshal exception approval payload: %w", err)
+			}
+			requestedByType := params.Audit.ActorType
+			if requestedByType == "" {
+				requestedByType = domain.AuditActorSystem
+			}
+			approvalID, err := newID()
+			if err != nil {
+				return err
+			}
+			approvalRow, err := queries.CreateApproval(ctx, sqlcgen.CreateApprovalParams{
+				ID:              approvalID,
+				OrganizationID:  params.Tenant.OrganizationID(),
+				EntityType:      string(domain.ApprovalEntityException),
+				EntityID:        current.ID,
+				RequestedByType: string(requestedByType),
+				RequestedBy:     nullableUUID(params.Audit.ActorID),
+				Payload:         payload,
+				Status:          string(domain.ApprovalStatusPending),
+				Note:            nullableText(note),
+			})
+			if err != nil {
+				return mapError(err)
+			}
+			approval := approvalFromRow(approvalRow)
+			approvalAfter, err := json.Marshal(approvalAuditPayload(approval))
+			if err != nil {
+				return fmt.Errorf("marshal approval audit: %w", err)
+			}
+			if err := r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+				Tenant:     params.Tenant,
+				Audit:      params.Audit,
+				Action:     auditActionApprovalCreate,
+				EntityType: auditEntityApproval,
+				EntityID:   approval.ID,
+				After:      approvalAfter,
+				Reason:     note,
+			}); err != nil {
+				return err
+			}
+			after, err := json.Marshal(exceptionAuditPayload(pending))
+			if err != nil {
+				return fmt.Errorf("marshal exception resolution pending after: %w", err)
+			}
+			if _, err := insertExceptionAction(ctx, queries, params.Tenant, pending.ID, "request_approval", note, before, after, params.Audit); err != nil {
+				return err
+			}
+			if err := r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+				Tenant:     params.Tenant,
+				Audit:      params.Audit,
+				Action:     auditActionExceptionRequestApproval,
+				EntityType: auditEntityException,
+				EntityID:   pending.ID,
+				Before:     before,
+				After:      after,
+				Reason:     note,
+			}); err != nil {
+				return err
+			}
+			result = SubmitExceptionResolutionResult{Exception: pending, Approval: &approval}
+			return nil
+		}
+
+		now := time.Now().UTC()
+		status := domain.ExceptionStatusClosed
+		action := "resolve"
+		auditAction := auditActionExceptionResolve
+		var resolvedAt, closedAt *time.Time
+		if params.ResolutionType == domain.ExceptionResolutionEscalate {
+			status = domain.ExceptionStatusInReview
+			action = "escalate"
+			auditAction = auditActionExceptionEscalate
+		} else {
+			resolvedAt = &now
+			closedAt = &now
+		}
+		updatedRow, err := queries.ResolveExceptionCase(ctx, sqlcgen.ResolveExceptionCaseParams{
+			ID:                   current.ID,
+			OrganizationID:       params.Tenant.OrganizationID(),
+			Status:               string(status),
+			ResolvedAt:           nullableTimestamptz(resolvedAt),
+			ClosedAt:             nullableTimestamptz(closedAt),
+			ResolutionType:       nullableText(string(params.ResolutionType)),
+			ResolutionNote:       nullableText(note),
+			ResolutionReasonCode: nullableText(reasonCode),
+			ResolutionEvidence:   evidence,
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		updated := exceptionCaseFromRow(updatedRow)
+		after, err := json.Marshal(exceptionAuditPayload(updated))
+		if err != nil {
+			return fmt.Errorf("marshal exception resolution after: %w", err)
+		}
+		if _, err := insertExceptionAction(ctx, queries, params.Tenant, updated.ID, action, note, before, after, params.Audit); err != nil {
+			return err
+		}
+		if err := r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+			Tenant:     params.Tenant,
+			Audit:      params.Audit,
+			Action:     auditAction,
+			EntityType: auditEntityException,
+			EntityID:   updated.ID,
+			Before:     before,
+			After:      after,
+			Reason:     note,
+		}); err != nil {
+			return err
+		}
+		result = SubmitExceptionResolutionResult{Exception: updated}
+		return nil
+	})
+	if err != nil {
+		return SubmitExceptionResolutionResult{}, err
 	}
 	return result, nil
 }

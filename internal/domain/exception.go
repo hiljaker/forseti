@@ -70,26 +70,28 @@ func (s ExceptionStatus) Valid() bool {
 }
 
 type ExceptionCase struct {
-	ID             uuid.UUID
-	OrganizationID uuid.UUID
-	Layer          ExceptionLayer
-	Type           string
-	ReasonCode     string
-	Severity       ExceptionSeverity
-	Status         ExceptionStatus
-	EntityType     string
-	EntityID       uuid.UUID
-	AmountMinor    *int64
-	Currency       string
-	AssigneeID     *uuid.UUID
-	RunID          *uuid.UUID
-	OpenedAt       time.Time
-	DueAt          *time.Time
-	ResolvedAt     *time.Time
-	ClosedAt       *time.Time
-	ResolutionType *string
-	ResolutionNote *string
-	Evidence       json.RawMessage
+	ID                   uuid.UUID
+	OrganizationID       uuid.UUID
+	Layer                ExceptionLayer
+	Type                 string
+	ReasonCode           string
+	Severity             ExceptionSeverity
+	Status               ExceptionStatus
+	EntityType           string
+	EntityID             uuid.UUID
+	AmountMinor          *int64
+	Currency             string
+	AssigneeID           *uuid.UUID
+	RunID                *uuid.UUID
+	OpenedAt             time.Time
+	DueAt                *time.Time
+	ResolvedAt           *time.Time
+	ClosedAt             *time.Time
+	ResolutionType       *string
+	ResolutionNote       *string
+	ResolutionReasonCode *string
+	ResolutionEvidence   json.RawMessage
+	Evidence             json.RawMessage
 }
 
 type ExceptionAction struct {

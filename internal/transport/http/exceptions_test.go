@@ -28,9 +28,12 @@ type fakeExceptionService struct {
 	lastID       uuid.UUID
 	lastAssign   exception.AssignInput
 	lastAudit    repository.AuditInfo
+	actionResult exception.ActionResult
+	lastAction   exception.ActionInput
 	listCalled   bool
 	getCalled    bool
 	assignCalled bool
+	actionCalled bool
 }
 
 func (f *fakeExceptionService) List(_ context.Context, tenant repository.Tenant, viewer exception.Viewer, input exception.ListInput) (exception.ListResult, error) {
@@ -57,6 +60,16 @@ func (f *fakeExceptionService) Assign(_ context.Context, tenant repository.Tenan
 	f.lastAssign = input
 	f.assignCalled = true
 	return f.assigned, f.err
+}
+
+func (f *fakeExceptionService) SubmitAction(_ context.Context, tenant repository.Tenant, viewer exception.Viewer, audit repository.AuditInfo, id uuid.UUID, input exception.ActionInput) (exception.ActionResult, error) {
+	f.lastTenant = tenant
+	f.lastViewer = viewer
+	f.lastAudit = audit
+	f.lastID = id
+	f.lastAction = input
+	f.actionCalled = true
+	return f.actionResult, f.err
 }
 
 func TestListExceptionsForwardsFiltersAndViewer(t *testing.T) {
@@ -282,6 +295,104 @@ func TestAssignExceptionPermissionsAndErrors(t *testing.T) {
 			router.ServeHTTP(response, request)
 			if response.Code != test.wantStatus {
 				t.Fatalf("status = %d, want %d; body=%s", response.Code, test.wantStatus, response.Body.String())
+			}
+		})
+	}
+}
+
+func TestExceptionActionEndpoint(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	exceptionID := uuid.New()
+	approvalID := uuid.New()
+	resolutionType := "refund"
+	reasonCode := "BANK_FEE"
+	service := &fakeExceptionService{actionResult: exception.ActionResult{
+		Exception: domain.ExceptionCase{
+			ID:                   exceptionID,
+			Status:               domain.ExceptionStatusPendingApproval,
+			OpenedAt:             time.Now().UTC(),
+			ResolutionType:       &resolutionType,
+			ResolutionReasonCode: &reasonCode,
+		},
+		Approval: &domain.Approval{ID: approvalID, Status: domain.ApprovalStatusPending},
+	}}
+	principal := principalWithRoles(domain.RoleAnalyst)
+	router := NewRouter(RouterConfig{
+		Auth:      &fakeAuthService{principal: principal},
+		Exception: service,
+	})
+	request := authenticatedRequest(http.MethodPost, "/v1/exceptions/"+exceptionID.String()+"/actions", `{
+		"resolution_type":"refund",
+		"reason_code":"BANK_FEE",
+		"note":"kembalikan dana",
+		"evidence":{"bank_entry_id":"`+uuid.NewString()+`"}
+	}`)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202; body=%s", response.Code, response.Body.String())
+	}
+	if !service.actionCalled || service.lastAction.ResolutionType != "refund" || service.lastAction.ReasonCode != "BANK_FEE" {
+		t.Errorf("action input = %+v", service.lastAction)
+	}
+	if service.lastAction.Note != "kembalikan dana" || len(service.lastAction.Evidence) == 0 {
+		t.Errorf("action input = %+v", service.lastAction)
+	}
+	var body exceptionActionResultResponse
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.ApprovalID == nil || *body.ApprovalID != approvalID || body.Status != "pending_approval" {
+		t.Errorf("body = %+v", body)
+	}
+}
+
+func TestExceptionActionPermissionsAndErrors(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	body := `{"resolution_type":"refund","reason_code":"BANK_FEE","note":"x","evidence":{"ref":"1"}}`
+	tests := []struct {
+		name       string
+		role       domain.RoleName
+		err        error
+		body       string
+		wantStatus int
+	}{
+		{name: "analyst can submit", role: domain.RoleAnalyst, wantStatus: http.StatusOK},
+		{name: "admin forbidden", role: domain.RoleAdmin, wantStatus: http.StatusForbidden},
+		{name: "force match", role: domain.RoleAnalyst, err: exception.ErrForceMatchForbidden, wantStatus: http.StatusUnprocessableEntity},
+		{name: "validation", role: domain.RoleAnalyst, err: &exception.ValidationError{Fields: []exception.FieldError{{Field: "evidence", Message: "is required"}}}, wantStatus: http.StatusBadRequest},
+		{name: "state conflict", role: domain.RoleAnalyst, err: repository.ErrExceptionResolutionNotAllowed, wantStatus: http.StatusConflict},
+		{name: "pending conflict", role: domain.RoleAnalyst, err: repository.ErrConflict, wantStatus: http.StatusConflict},
+		{name: "invalid body", role: domain.RoleAnalyst, body: `{`, wantStatus: http.StatusBadRequest},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			service := &fakeExceptionService{
+				actionResult: exception.ActionResult{Exception: domain.ExceptionCase{ID: uuid.New(), Status: domain.ExceptionStatusClosed, OpenedAt: time.Now().UTC()}},
+				err:          test.err,
+			}
+			router := NewRouter(RouterConfig{
+				Auth:      &fakeAuthService{principal: principalWithRoles(test.role)},
+				Exception: service,
+			})
+			requestBody := test.body
+			if requestBody == "" {
+				requestBody = body
+			}
+			request := authenticatedRequest(http.MethodPost, "/v1/exceptions/"+uuid.NewString()+"/actions", requestBody)
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", response.Code, test.wantStatus, response.Body.String())
+			}
+			if test.wantStatus == http.StatusOK {
+				var payload exceptionActionResultResponse
+				if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
+					t.Fatalf("decode response: %v", err)
+				}
+				if payload.Status != "closed" || payload.ApprovalID != nil {
+					t.Errorf("payload = %+v", payload)
+				}
 			}
 		})
 	}

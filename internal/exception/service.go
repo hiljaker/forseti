@@ -1,6 +1,7 @@
 package exception
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -20,7 +21,10 @@ const (
 	maxLimit     = 200
 )
 
-var ErrForbidden = errors.New("exception: forbidden")
+var (
+	ErrForbidden           = errors.New("exception: forbidden")
+	ErrForceMatchForbidden = errors.New("exception: force match is forbidden")
+)
 
 type Store interface {
 	ListExceptions(ctx context.Context, params repository.ListExceptionsParams) ([]domain.ExceptionCase, error)
@@ -45,14 +49,27 @@ type Store interface {
 	GetUserByID(ctx context.Context, tenant repository.Tenant, userID uuid.UUID) (domain.User, error)
 	ListRolesByUser(ctx context.Context, tenant repository.Tenant, userID uuid.UUID) ([]domain.Role, error)
 	AssignException(ctx context.Context, params repository.AssignExceptionParams) (domain.ExceptionCase, error)
+	SubmitExceptionResolution(ctx context.Context, params repository.SubmitExceptionResolutionParams) (repository.SubmitExceptionResolutionResult, error)
+}
+
+type Config struct {
+	VarianceToleranceMinor            int64
+	ManualMatchApprovalThresholdMinor int64
 }
 
 type Service struct {
 	store Store
+	cfg   Config
 }
 
-func NewService(store Store) *Service {
-	return &Service{store: store}
+func NewService(store Store, cfg Config) *Service {
+	if cfg.VarianceToleranceMinor < 0 {
+		cfg.VarianceToleranceMinor = 0
+	}
+	if cfg.ManualMatchApprovalThresholdMinor < 0 {
+		cfg.ManualMatchApprovalThresholdMinor = 0
+	}
+	return &Service{store: store, cfg: cfg}
 }
 
 type FieldError struct {
@@ -211,6 +228,105 @@ func (s *Service) validateAssignee(ctx context.Context, tenant repository.Tenant
 		return &ValidationError{Fields: []FieldError{{Field: "assignee_id", Message: "must be an analyst or supervisor"}}}
 	}
 	return nil
+}
+
+type ActionInput struct {
+	ResolutionType string
+	ReasonCode     string
+	Note           string
+	Evidence       json.RawMessage
+}
+
+type ActionResult struct {
+	Exception domain.ExceptionCase
+	Approval  *domain.Approval
+}
+
+// SubmitAction memvalidasi resolution type, reason code, catatan, evidence,
+// dan approval matrix, lalu menerapkan resolution atau membuat approval.
+func (s *Service) SubmitAction(ctx context.Context, tenant repository.Tenant, viewer Viewer, audit repository.AuditInfo, id uuid.UUID, input ActionInput) (ActionResult, error) {
+	if !viewer.CanInvestigate() {
+		return ActionResult{}, ErrForbidden
+	}
+	fields := make([]FieldError, 0, 4)
+	rawResolution := strings.TrimSpace(input.ResolutionType)
+	if domain.IsForceMatchResolution(rawResolution) {
+		return ActionResult{}, ErrForceMatchForbidden
+	}
+	resolution, validResolution := domain.ParseExceptionResolutionType(rawResolution)
+	if !validResolution {
+		fields = append(fields, FieldError{Field: "resolution_type", Message: "must be a valid lowercase snake_case resolution type"})
+	}
+	reasonCode := strings.ToUpper(strings.TrimSpace(input.ReasonCode))
+	if reasonCode == "" {
+		fields = append(fields, FieldError{Field: "reason_code", Message: "is required"})
+	} else if _, ok := domain.LookupExceptionReason(reasonCode); !ok {
+		fields = append(fields, FieldError{Field: "reason_code", Message: "is not a known exception reason code"})
+	}
+	note := strings.TrimSpace(input.Note)
+	if note == "" {
+		fields = append(fields, FieldError{Field: "note", Message: "is required"})
+	} else if len(note) > 2000 {
+		fields = append(fields, FieldError{Field: "note", Message: "must be at most 2000 characters"})
+	}
+	closes := validResolution && domain.ExceptionResolutionCloses(resolution)
+	evidence, err := normalizeResolutionEvidence(input.Evidence, closes)
+	if err != nil {
+		fields = append(fields, FieldError{Field: "evidence", Message: err.Error()})
+	}
+	if len(fields) > 0 {
+		return ActionResult{}, &ValidationError{Fields: fields}
+	}
+
+	current, err := s.store.GetExceptionCase(ctx, tenant, id)
+	if err != nil {
+		return ActionResult{}, err
+	}
+	if !viewer.canView(current) {
+		return ActionResult{}, repository.ErrNotFound
+	}
+	amountMinor := int64(0)
+	if current.AmountMinor != nil {
+		amountMinor = *current.AmountMinor
+	}
+	requiresApproval := closes && domain.ExceptionResolutionNeedsApproval(
+		resolution,
+		amountMinor,
+		s.cfg.VarianceToleranceMinor,
+		s.cfg.ManualMatchApprovalThresholdMinor,
+	)
+	result, err := s.store.SubmitExceptionResolution(ctx, repository.SubmitExceptionResolutionParams{
+		Tenant:           tenant,
+		ID:               id,
+		ResolutionType:   resolution,
+		ReasonCode:       reasonCode,
+		Note:             note,
+		Evidence:         evidence,
+		RequiresApproval: requiresApproval,
+		Audit:            audit,
+	})
+	if err != nil {
+		return ActionResult{}, err
+	}
+	return ActionResult{Exception: result.Exception, Approval: result.Approval}, nil
+}
+
+func normalizeResolutionEvidence(raw json.RawMessage, required bool) (json.RawMessage, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		if required {
+			return nil, errors.New("is required for resolution")
+		}
+		return json.RawMessage(`{}`), nil
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &object); err != nil {
+		return nil, errors.New("must be a JSON object")
+	}
+	if required && len(object) == 0 {
+		return nil, errors.New("must be a non-empty JSON object for resolution")
+	}
+	return json.RawMessage(trimmed), nil
 }
 
 type ListInput struct {

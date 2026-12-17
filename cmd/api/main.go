@@ -119,7 +119,10 @@ func run() error {
 	reserveService := reserve.NewService(repo)
 	payoutService := payout.NewService(repo)
 	bankService := bank.NewService(repo)
-	exceptionService := exception.NewService(repo)
+	exceptionService := exception.NewService(repo, exception.Config{
+		VarianceToleranceMinor:            cfg.ExceptionVarianceToleranceMinor,
+		ManualMatchApprovalThresholdMinor: cfg.ManualMatchApprovalThresholdMinor,
+	})
 
 	addr := cfg.HTTPAddr()
 	server := app.NewAPI(addr, app.APIDependencies{

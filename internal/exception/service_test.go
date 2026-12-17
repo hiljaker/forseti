@@ -70,6 +70,11 @@ type fakeStore struct {
 	assigned     domain.ExceptionCase
 	assignErr    error
 	assignCalled bool
+
+	resolutionParams repository.SubmitExceptionResolutionParams
+	resolutionResult repository.SubmitExceptionResolutionResult
+	resolutionErr    error
+	resolutionCalled bool
 }
 
 func (f *fakeStore) ListExceptions(_ context.Context, params repository.ListExceptionsParams) ([]domain.ExceptionCase, error) {
@@ -170,6 +175,12 @@ func (f *fakeStore) AssignException(_ context.Context, params repository.AssignE
 	return f.assigned, f.assignErr
 }
 
+func (f *fakeStore) SubmitExceptionResolution(_ context.Context, params repository.SubmitExceptionResolutionParams) (repository.SubmitExceptionResolutionResult, error) {
+	f.resolutionParams = params
+	f.resolutionCalled = true
+	return f.resolutionResult, f.resolutionErr
+}
+
 func testTenant(t *testing.T) repository.Tenant {
 	t.Helper()
 	tenant, err := repository.NewTenant(uuid.New())
@@ -188,7 +199,7 @@ func analystViewer(userID uuid.UUID) Viewer {
 
 func TestListValidatesFilters(t *testing.T) {
 	store := &fakeStore{}
-	service := NewService(store)
+	service := NewService(store, Config{})
 	tenant := testTenant(t)
 	_, err := service.List(context.Background(), tenant, analystViewer(uuid.New()), ListInput{
 		Layer:    "invalid",
@@ -220,7 +231,7 @@ func TestListAnalystScopeAndPagination(t *testing.T) {
 		{ID: uuid.New(), OpenedAt: now.Add(-2 * time.Hour)},
 	}
 	store := &fakeStore{listItems: exceptions}
-	service := NewService(store)
+	service := NewService(store, Config{})
 	tenant := testTenant(t)
 	userID := uuid.New()
 	assigneeID := uuid.New()
@@ -294,7 +305,7 @@ func TestListAnalystScopeAndPagination(t *testing.T) {
 
 func TestListLimitsAnalystWithoutUserToUnassigned(t *testing.T) {
 	store := &fakeStore{}
-	service := NewService(store)
+	service := NewService(store, Config{})
 	_, err := service.List(context.Background(), testTenant(t), Viewer{
 		Roles: []domain.Role{{Name: domain.RoleAnalyst}},
 	}, ListInput{})
@@ -317,7 +328,7 @@ func TestGetAnalystVisibility(t *testing.T) {
 		AssigneeID: &ownerID,
 		EntityType: "unknown",
 	}}
-	service := NewService(store)
+	service := NewService(store, Config{})
 	tenant := testTenant(t)
 	_, err := service.Get(context.Background(), tenant, analystViewer(otherID), store.exception.ID)
 	if !errors.Is(err, repository.ErrNotFound) {
@@ -375,7 +386,7 @@ func TestGetBuildsMerchantProviderSources(t *testing.T) {
 		},
 		statementErr: repository.ErrNotFound,
 	}
-	service := NewService(store)
+	service := NewService(store, Config{})
 	detail, err := service.Get(ctx, testTenant(t), analystViewer(uuid.New()), store.exception.ID)
 	if err != nil {
 		t.Fatalf("Get() error = %v", err)
@@ -414,7 +425,7 @@ func TestGetBuildsBankSources(t *testing.T) {
 		statementList: []domain.BankStatementEntry{{ID: entryID, BankStatementID: statementID, RowNumber: 1}},
 		bankEntries:   []domain.BankEntry{{ID: bankEntryID, BankAccountID: bankAccountID, StatementEntryID: &entryID}},
 	}
-	service := NewService(store)
+	service := NewService(store, Config{})
 	detail, err := service.Get(ctx, testTenant(t), analystViewer(uuid.New()), store.exception.ID)
 	if err != nil {
 		t.Fatalf("Get() error = %v", err)
@@ -444,7 +455,7 @@ func TestAssignAnalystSelfOnly(t *testing.T) {
 		roles:     []domain.Role{{Name: domain.RoleAnalyst}},
 		assigned:  domain.ExceptionCase{ID: uuid.New(), Status: domain.ExceptionStatusAssigned, AssigneeID: &userID},
 	}
-	service := NewService(store)
+	service := NewService(store, Config{})
 	audit := repository.AuditInfo{ActorType: domain.AuditActorUser, ActorID: &userID}
 	updated, err := service.Assign(ctx, tenant, analystViewer(userID), audit, store.exception.ID, AssignInput{Note: "  self assign  "})
 	if err != nil {
@@ -484,7 +495,7 @@ func TestAssignSupervisorValidation(t *testing.T) {
 		roles:     []domain.Role{{Name: domain.RoleAnalyst}},
 		assigned:  domain.ExceptionCase{ID: uuid.New(), Status: domain.ExceptionStatusAssigned, AssigneeID: &targetID},
 	}
-	service := NewService(store)
+	service := NewService(store, Config{})
 	supervisor := Viewer{UserID: &supervisorID, Roles: []domain.Role{{Name: domain.RoleSupervisor}}}
 	audit := repository.AuditInfo{ActorType: domain.AuditActorUser, ActorID: &supervisorID}
 	if _, err := service.Assign(ctx, tenant, supervisor, audit, store.exception.ID, AssignInput{AssigneeID: &targetID}); err != nil {
@@ -525,6 +536,139 @@ func TestAssignSupervisorValidation(t *testing.T) {
 	}
 }
 
+func TestSubmitActionValidationAndForceMatch(t *testing.T) {
+	ctx := context.Background()
+	tenant := testTenant(t)
+	userID := uuid.New()
+	store := &fakeStore{}
+	service := NewService(store, Config{})
+	audit := repository.AuditInfo{ActorType: domain.AuditActorUser, ActorID: &userID}
+	viewer := analystViewer(userID)
+
+	if _, err := service.SubmitAction(ctx, tenant, viewer, audit, uuid.New(), ActionInput{
+		ResolutionType: "Force Match",
+	}); !errors.Is(err, ErrForceMatchForbidden) {
+		t.Fatalf("force match error = %v, want ErrForceMatchForbidden", err)
+	}
+
+	_, err := service.SubmitAction(ctx, tenant, viewer, audit, uuid.New(), ActionInput{
+		ResolutionType: "ACCEPT_VARIANCE",
+		ReasonCode:     "UNKNOWN",
+		Note:           "",
+	})
+	var validation *ValidationError
+	if !errors.As(err, &validation) {
+		t.Fatalf("validation error = %v", err)
+	}
+	fields := make(map[string]bool, len(validation.Fields))
+	for _, field := range validation.Fields {
+		fields[field.Field] = true
+	}
+	for _, expected := range []string{"resolution_type", "reason_code", "note"} {
+		if !fields[expected] {
+			t.Errorf("missing validation field %q; fields=%+v", expected, validation.Fields)
+		}
+	}
+	_, err = service.SubmitAction(ctx, tenant, viewer, audit, uuid.New(), ActionInput{
+		ResolutionType: "accept_variance",
+		ReasonCode:     "BANK_FEE",
+		Note:           "catatan",
+	})
+	if !errors.As(err, &validation) || len(validation.Fields) != 1 || validation.Fields[0].Field != "evidence" {
+		t.Fatalf("missing evidence error = %v, want evidence ValidationError", err)
+	}
+
+	store.exception = domain.ExceptionCase{ID: uuid.New(), Status: domain.ExceptionStatusOpen}
+	store.resolutionResult = repository.SubmitExceptionResolutionResult{
+		Exception: domain.ExceptionCase{ID: store.exception.ID, Status: domain.ExceptionStatusInReview},
+	}
+	result, err := service.SubmitAction(ctx, tenant, viewer, audit, store.exception.ID, ActionInput{
+		ResolutionType: "escalate",
+		ReasonCode:     "bank_fee",
+		Note:           "naik ke supervisor",
+	})
+	if err != nil {
+		t.Fatalf("SubmitAction(escalate) error = %v", err)
+	}
+	if !store.resolutionCalled || store.resolutionParams.ResolutionType != domain.ExceptionResolutionEscalate {
+		t.Errorf("resolution params = %+v", store.resolutionParams)
+	}
+	if store.resolutionParams.ReasonCode != "BANK_FEE" || store.resolutionParams.RequiresApproval {
+		t.Errorf("resolution params = %+v", store.resolutionParams)
+	}
+	if result.Exception.Status != domain.ExceptionStatusInReview {
+		t.Errorf("result = %+v", result)
+	}
+
+	admin := Viewer{UserID: &userID, Roles: []domain.Role{{Name: domain.RoleAdmin}}}
+	if _, err := service.SubmitAction(ctx, tenant, admin, audit, store.exception.ID, ActionInput{
+		ResolutionType: "auto_matched", ReasonCode: "BANK_FEE", Note: "ok", Evidence: json.RawMessage(`{"ref":"1"}`),
+	}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("admin action error = %v, want ErrForbidden", err)
+	}
+}
+
+func TestSubmitActionApprovalMatrixAndVisibility(t *testing.T) {
+	ctx := context.Background()
+	tenant := testTenant(t)
+	userID := uuid.New()
+	otherID := uuid.New()
+	amount := int64(5_000)
+	store := &fakeStore{
+		exception: domain.ExceptionCase{
+			ID:          uuid.New(),
+			Status:      domain.ExceptionStatusAssigned,
+			AssigneeID:  &userID,
+			AmountMinor: &amount,
+		},
+		resolutionResult: repository.SubmitExceptionResolutionResult{
+			Exception: domain.ExceptionCase{ID: uuid.New(), Status: domain.ExceptionStatusPendingApproval},
+			Approval:  &domain.Approval{ID: uuid.New(), Status: domain.ApprovalStatusPending},
+		},
+	}
+	service := NewService(store, Config{VarianceToleranceMinor: 1_000, ManualMatchApprovalThresholdMinor: 10_000})
+	audit := repository.AuditInfo{ActorType: domain.AuditActorUser, ActorID: &userID}
+	result, err := service.SubmitAction(ctx, tenant, analystViewer(userID), audit, store.exception.ID, ActionInput{
+		ResolutionType: "accept_variance",
+		ReasonCode:     "BANK_FEE",
+		Note:           "biaya bank",
+		Evidence:       json.RawMessage(`{"bank_entry_id":"` + uuid.NewString() + `"}`),
+	})
+	if err != nil {
+		t.Fatalf("SubmitAction() error = %v", err)
+	}
+	if !store.resolutionParams.RequiresApproval {
+		t.Error("accept_variance above tolerance must require approval")
+	}
+	if result.Approval == nil || result.Exception.Status != domain.ExceptionStatusPendingApproval {
+		t.Errorf("result = %+v", result)
+	}
+
+	small := int64(500)
+	store.exception.AmountMinor = &small
+	store.resolutionResult = repository.SubmitExceptionResolutionResult{
+		Exception: domain.ExceptionCase{ID: store.exception.ID, Status: domain.ExceptionStatusClosed},
+	}
+	if _, err := service.SubmitAction(ctx, tenant, analystViewer(userID), audit, store.exception.ID, ActionInput{
+		ResolutionType: "accept_variance",
+		ReasonCode:     "BANK_FEE",
+		Note:           "biaya bank",
+		Evidence:       json.RawMessage(`{"bank_entry_id":"` + uuid.NewString() + `"}`),
+	}); err != nil {
+		t.Fatalf("SubmitAction(small) error = %v", err)
+	}
+	if store.resolutionParams.RequiresApproval {
+		t.Error("accept_variance within tolerance must not require approval")
+	}
+
+	store.exception.AssigneeID = &otherID
+	if _, err := service.SubmitAction(ctx, tenant, analystViewer(userID), audit, store.exception.ID, ActionInput{
+		ResolutionType: "auto_matched", ReasonCode: "BANK_FEE", Note: "ok", Evidence: json.RawMessage(`{"ref":"1"}`),
+	}); !errors.Is(err, repository.ErrNotFound) {
+		t.Fatalf("invisible exception action error = %v, want ErrNotFound", err)
+	}
+}
+
 func TestGetIgnoresMissingEvidenceReference(t *testing.T) {
 	store := &fakeStore{
 		exception: domain.ExceptionCase{
@@ -536,7 +680,7 @@ func TestGetIgnoresMissingEvidenceReference(t *testing.T) {
 		expectedPaymentErr: repository.ErrNotFound,
 		transactions:       map[uuid.UUID]domain.ProviderTransaction{},
 	}
-	service := NewService(store)
+	service := NewService(store, Config{})
 	detail, err := service.Get(context.Background(), testTenant(t), analystViewer(uuid.New()), store.exception.ID)
 	if err != nil {
 		t.Fatalf("Get() error = %v", err)

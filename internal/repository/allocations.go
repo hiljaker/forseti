@@ -393,6 +393,8 @@ func exceptionCaseFromRow(row sqlcgen.ExceptionCase) domain.ExceptionCase {
 	exception.ClosedAt = timePtr(row.ClosedAt)
 	exception.ResolutionType = textPtr(row.ResolutionType)
 	exception.ResolutionNote = textPtr(row.ResolutionNote)
+	exception.ResolutionReasonCode = textPtr(row.ResolutionReasonCode)
+	exception.ResolutionEvidence = json.RawMessage(row.ResolutionEvidence)
 	return exception
 }
 
@@ -425,47 +427,55 @@ func allocationAuditPayload(allocation domain.Allocation) allocationAudit {
 }
 
 type exceptionAudit struct {
-	ID             uuid.UUID       `json:"id"`
-	Layer          string          `json:"layer"`
-	Type           string          `json:"type"`
-	ReasonCode     string          `json:"reason_code"`
-	Severity       string          `json:"severity"`
-	Status         string          `json:"status"`
-	EntityType     string          `json:"entity_type"`
-	EntityID       uuid.UUID       `json:"entity_id"`
-	AmountMinor    *int64          `json:"amount_minor,omitempty"`
-	Currency       string          `json:"currency"`
-	AssigneeID     *uuid.UUID      `json:"assignee_id,omitempty"`
-	RunID          *uuid.UUID      `json:"run_id,omitempty"`
-	OpenedAt       time.Time       `json:"opened_at"`
-	DueAt          *time.Time      `json:"due_at,omitempty"`
-	ResolvedAt     *time.Time      `json:"resolved_at,omitempty"`
-	ClosedAt       *time.Time      `json:"closed_at,omitempty"`
-	ResolutionType *string         `json:"resolution_type,omitempty"`
-	ResolutionNote *string         `json:"resolution_note,omitempty"`
-	Evidence       json.RawMessage `json:"evidence"`
+	ID                   uuid.UUID       `json:"id"`
+	Layer                string          `json:"layer"`
+	Type                 string          `json:"type"`
+	ReasonCode           string          `json:"reason_code"`
+	Severity             string          `json:"severity"`
+	Status               string          `json:"status"`
+	EntityType           string          `json:"entity_type"`
+	EntityID             uuid.UUID       `json:"entity_id"`
+	AmountMinor          *int64          `json:"amount_minor,omitempty"`
+	Currency             string          `json:"currency"`
+	AssigneeID           *uuid.UUID      `json:"assignee_id,omitempty"`
+	RunID                *uuid.UUID      `json:"run_id,omitempty"`
+	OpenedAt             time.Time       `json:"opened_at"`
+	DueAt                *time.Time      `json:"due_at,omitempty"`
+	ResolvedAt           *time.Time      `json:"resolved_at,omitempty"`
+	ClosedAt             *time.Time      `json:"closed_at,omitempty"`
+	ResolutionType       *string         `json:"resolution_type,omitempty"`
+	ResolutionNote       *string         `json:"resolution_note,omitempty"`
+	ResolutionReasonCode *string         `json:"resolution_reason_code,omitempty"`
+	ResolutionEvidence   json.RawMessage `json:"resolution_evidence,omitempty"`
+	Evidence             json.RawMessage `json:"evidence"`
 }
 
 func exceptionAuditPayload(exception domain.ExceptionCase) exceptionAudit {
+	var resolutionEvidence json.RawMessage
+	if len(exception.ResolutionEvidence) > 0 && string(exception.ResolutionEvidence) != "{}" {
+		resolutionEvidence = exception.ResolutionEvidence
+	}
 	return exceptionAudit{
-		ID:             exception.ID,
-		Layer:          string(exception.Layer),
-		Type:           exception.Type,
-		ReasonCode:     exception.ReasonCode,
-		Severity:       string(exception.Severity),
-		Status:         string(exception.Status),
-		EntityType:     exception.EntityType,
-		EntityID:       exception.EntityID,
-		AmountMinor:    exception.AmountMinor,
-		Currency:       exception.Currency,
-		AssigneeID:     exception.AssigneeID,
-		RunID:          exception.RunID,
-		OpenedAt:       exception.OpenedAt,
-		DueAt:          exception.DueAt,
-		ResolvedAt:     exception.ResolvedAt,
-		ClosedAt:       exception.ClosedAt,
-		ResolutionType: exception.ResolutionType,
-		ResolutionNote: exception.ResolutionNote,
-		Evidence:       exception.Evidence,
+		ID:                   exception.ID,
+		Layer:                string(exception.Layer),
+		Type:                 exception.Type,
+		ReasonCode:           exception.ReasonCode,
+		Severity:             string(exception.Severity),
+		Status:               string(exception.Status),
+		EntityType:           exception.EntityType,
+		EntityID:             exception.EntityID,
+		AmountMinor:          exception.AmountMinor,
+		Currency:             exception.Currency,
+		AssigneeID:           exception.AssigneeID,
+		RunID:                exception.RunID,
+		OpenedAt:             exception.OpenedAt,
+		DueAt:                exception.DueAt,
+		ResolvedAt:           exception.ResolvedAt,
+		ClosedAt:             exception.ClosedAt,
+		ResolutionType:       exception.ResolutionType,
+		ResolutionNote:       exception.ResolutionNote,
+		ResolutionReasonCode: exception.ResolutionReasonCode,
+		ResolutionEvidence:   resolutionEvidence,
+		Evidence:             exception.Evidence,
 	}
 }
