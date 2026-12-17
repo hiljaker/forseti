@@ -10,17 +10,10 @@ import (
 	"time"
 
 	"github.com/hiljaker/forseti/internal/app"
-	"github.com/hiljaker/forseti/internal/ingestion"
-	"github.com/hiljaker/forseti/internal/matching"
-	"github.com/hiljaker/forseti/internal/payment"
 	"github.com/hiljaker/forseti/internal/platform/config"
 	"github.com/hiljaker/forseti/internal/platform/database"
 	"github.com/hiljaker/forseti/internal/platform/observability"
-	"github.com/hiljaker/forseti/internal/platform/queue"
 	"github.com/hiljaker/forseti/internal/platform/storage"
-	"github.com/hiljaker/forseti/internal/repository"
-	"github.com/hiljaker/forseti/internal/reserve"
-	"github.com/hiljaker/forseti/internal/settlement"
 )
 
 const tracingShutdownTimeout = 5 * time.Second
@@ -75,37 +68,7 @@ func run() error {
 		return fmt.Errorf("storage client: %w", err)
 	}
 
-	rabbit, err := queue.NewRabbit(cfg.RabbitMQURL)
-	if err != nil {
-		return fmt.Errorf("queue: %w", err)
-	}
-	defer func() {
-		_ = rabbit.Close()
-	}()
-
-	repo := repository.New(pool)
-	paymentService := payment.NewService(repo)
-	processor := ingestion.NewProcessor(repo, objectStore, 1000000)
-	eventService := ingestion.NewEventService(repo, paymentService)
-	eventService.SetSettlementFeeApplier(settlement.NewService(repo))
-	providerSyncProcessor := ingestion.NewProviderSyncProcessor(repo, eventService)
-	matchingRunService := matching.NewRunService(repo)
-	workerMetrics := observability.NewWorkerMetrics()
-	reserveService := reserve.NewService(repo)
-
-	if err := app.RunWorker(ctx, app.WorkerDependencies{
-		Logger:          logger,
-		Outbox:          repo,
-		Publisher:       rabbit,
-		Consumer:        rabbit,
-		Processor:       processor,
-		EventProcessor:  app.WorkerEventProcessorFunc(eventService.ProcessAcceptedEventID),
-		ProviderSync:    providerSyncProcessor,
-		MatchingRun:     matchingRunService,
-		ReserveReleaser: reserveService,
-		Metrics:         workerMetrics,
-		MetricsAddr:     cfg.WorkerMetricsAddr,
-	}); err != nil {
+	if err := app.RunWorkerRuntime(ctx, cfg, pool, objectStore, logger); err != nil {
 		return fmt.Errorf("worker: %w", err)
 	}
 	return nil

@@ -163,20 +163,43 @@ func run() error {
 		SessionCookieSecure: cfg.AppEnv == config.AppEnvProduction,
 	})
 
+	workerCtx, cancelWorker := context.WithCancel(ctx)
+	defer cancelWorker()
+
 	serverErr := make(chan error, 1)
 	go func() {
 		logger.Info("api listening", "addr", addr)
 		serverErr <- server.ListenAndServe()
 	}()
 
+	var workerErr <-chan error
+	if cfg.RunWorker {
+		embeddedErrors := make(chan error, 1)
+		workerErr = embeddedErrors
+		go func() {
+			logger.Info("embedded worker starting")
+			runErr := app.RunWorkerRuntime(workerCtx, cfg, pool, objectStore, logger)
+			switch {
+			case runErr != nil:
+				embeddedErrors <- fmt.Errorf("worker: %w", runErr)
+			case workerCtx.Err() == nil:
+				embeddedErrors <- errors.New("worker: stopped unexpectedly")
+			}
+		}()
+	}
+
+	var runErr error
 	select {
 	case <-ctx.Done():
 		logger.Info("api shutting down")
 	case err := <-serverErr:
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("api server: %w", err)
+			runErr = fmt.Errorf("api server: %w", err)
 		}
+	case err := <-workerErr:
+		runErr = err
 	}
+	cancelWorker()
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
@@ -185,7 +208,7 @@ func run() error {
 		logger.Error("api shutdown failed", "error", err)
 	}
 
-	return nil
+	return runErr
 }
 
 func shutdownTraces(logger *slog.Logger, shutdown func(context.Context) error) {

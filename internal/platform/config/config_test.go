@@ -10,7 +10,7 @@ import (
 func clearEnv(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
-		"APP_ENV", "PORT", "API_PORT", "LOG_LEVEL", "SHUTDOWN_TIMEOUT", "SESSION_TTL",
+		"APP_ENV", "PORT", "API_PORT", "RUN_WORKER", "LOG_LEVEL", "SHUTDOWN_TIMEOUT", "SESSION_TTL",
 		"DATABASE_URL", "DB_MAX_CONNS", "IMPORT_MAX_BYTES", "WEBHOOK_MAX_BYTES",
 		"WEBHOOK_SECRET_ALPHA", "WEBHOOK_SECRET_BETA", "WORKER_METRICS_ADDR",
 		"MIGRATE_DATABASE_URL",
@@ -36,6 +36,9 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	if cfg.HTTPPort != 8080 {
 		t.Errorf("HTTPPort = %d, want 8080", cfg.HTTPPort)
+	}
+	if cfg.RunWorker {
+		t.Error("RunWorker = true, want false by default")
 	}
 	if cfg.LogLevel != LogLevelInfo {
 		t.Errorf("LogLevel = %q, want %q", cfg.LogLevel, LogLevelInfo)
@@ -82,6 +85,7 @@ func TestLoadOverrides(t *testing.T) {
 	clearEnv(t)
 	t.Setenv("APP_ENV", "PRODUCTION")
 	t.Setenv("PORT", "9090")
+	t.Setenv("RUN_WORKER", "true")
 	t.Setenv("LOG_LEVEL", "WARN")
 	t.Setenv("SHUTDOWN_TIMEOUT", "5s")
 	t.Setenv("SESSION_TTL", "12h")
@@ -112,6 +116,9 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.HTTPPort != 9090 {
 		t.Errorf("HTTPPort = %d, want 9090", cfg.HTTPPort)
+	}
+	if !cfg.RunWorker {
+		t.Error("RunWorker = false, want true")
 	}
 	if cfg.LogLevel != LogLevelWarn {
 		t.Errorf("LogLevel = %q, want %q", cfg.LogLevel, LogLevelWarn)
@@ -197,6 +204,7 @@ func TestLoadInvalid(t *testing.T) {
 		value string
 	}{
 		{name: "app env", key: "APP_ENV", value: "staging"},
+		{name: "run worker not boolean", key: "RUN_WORKER", value: "sometimes"},
 		{name: "port not number", key: "PORT", value: "abc"},
 		{name: "port too low", key: "PORT", value: "0"},
 		{name: "port too high", key: "PORT", value: "70000"},

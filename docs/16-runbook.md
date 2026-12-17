@@ -403,7 +403,7 @@ Prasyarat akun: Vercel, Render, Neon, CloudAMQP, Cloudflare, UptimeRobot, opsion
 1. Buat Neon Postgres; simpan `DATABASE_URL` pooled dan `MIGRATE_DATABASE_URL` direct dengan `sslmode=require`.
 2. Buat CloudAMQP RabbitMQ; simpan `RABBITMQ_URL` (`amqps`).
 3. Buat bucket R2; aktifkan CORS untuk origin Vercel; simpan endpoint/key.
-4. Deploy Render web service: Dockerfile `deploy/docker/Dockerfile`; env mengikuti `.env.render.example`; health check `/healthz`, readiness `/readyz`; migration via `cmd/migrate`.
+4. Deploy Render web service memakai Blueprint [`render.yaml`](../render.yaml): image `deploy/docker/Dockerfile`, region `singapore`, plan free, health check `/healthz`, `preDeployCommand: /app/migrate up`, dan `RUN_WORKER=true` (API + worker dalam satu proses). Isi env `sync: false` mengikuti `.env.render.example`; readiness `/readyz`.
 5. Deploy Vercel dari folder `dashboard` dengan `API_INTERNAL_URL` ke URL Render.
 6. Pasang UptimeRobot ping `/healthz` tiap 5–10 menit.
 7. Smoke test: login → import → run → exception → approval → close.
@@ -419,7 +419,7 @@ Catatan free:
 
 ### 12.3 Paid profile
 
-1. Render web service + background worker terpisah.
+1. Render web service dengan `RUN_WORKER=false` + background worker terpisah dari image yang sama (`/app/worker`, plan starter).
 2. Render Postgres atau Neon paid.
 3. CloudAMQP paid.
 4. R2/S3.

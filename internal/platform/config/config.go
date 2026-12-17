@@ -48,6 +48,7 @@ const (
 type Config struct {
 	AppEnv                            AppEnv
 	HTTPPort                          int
+	RunWorker                         bool
 	LogLevel                          LogLevel
 	ShutdownTimeout                   time.Duration
 	SessionTTL                        time.Duration
@@ -103,6 +104,14 @@ func Load() (Config, error) {
 	}
 	if value := strings.TrimSpace(os.Getenv("LOG_LEVEL")); value != "" {
 		cfg.LogLevel = LogLevel(strings.ToLower(value))
+	}
+
+	if value := strings.TrimSpace(os.Getenv("RUN_WORKER")); value != "" {
+		parsed, err := strconv.ParseBool(value)
+		if err != nil {
+			return Config{}, fmt.Errorf("RUN_WORKER must be a boolean: %q", value)
+		}
+		cfg.RunWorker = parsed
 	}
 
 	portValue := strings.TrimSpace(os.Getenv("PORT"))

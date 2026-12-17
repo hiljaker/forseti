@@ -49,6 +49,10 @@ CMD ["up"]
 FROM runtime AS api
 
 COPY --from=build --chown=app:app /out/api /app/api
+# migrate dipakai Render preDeployCommand; worker dipakai paid profile jika
+# worker dipisah ke service sendiri dengan image yang sama.
+COPY --from=build --chown=app:app /out/migrate /app/migrate
+COPY --from=build --chown=app:app /out/worker /app/worker
 
 EXPOSE 8080
 
