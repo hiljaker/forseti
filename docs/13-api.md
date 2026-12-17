@@ -297,6 +297,7 @@ value_date,booking_date,description,reference,amount_minor,direction,balance_min
 - Respons `202` cepat setelah validasi/dedup; pemrosesan async lewat outbox.
 - Duplikat menaikkan `delivery_count` dan tidak diproses ulang.
 - Payload dibatasi 1 MiB. Detail ada di [ADR-0015](adr/0015-webhook-signature-dedup.md).
+- Sebelum disimpan ke `provider_events.payload`, field PII (nama, email, telepon, alamat, nomor kartu/rekening, ID pajak/identitas) diredaksi menjadi `[REDACTED]`; dedup key tetap dihitung dari payload asli.
 - Payload dapat membawa objek `modification` (`provider_modification_id`, `type`, `amount_minor`, `currency`, `status`, `occurred_at`, `original_reference`). Modification ditautkan ke transaksi asal dan tidak membuat financial entry. Detail ada di [ADR-0017](adr/0017-retry-modification-scope.md).
 
 ### 4.6 Provider transactions

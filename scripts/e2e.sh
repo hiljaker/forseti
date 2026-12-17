@@ -93,6 +93,8 @@ go build -o .e2e/bin/worker ./cmd/worker
 
 ./.e2e/bin/migrate up
 ./.e2e/bin/seed
+# Seed harus idempotent; run kedua tidak boleh menggandakan data demo.
+./.e2e/bin/seed
 
 ./.e2e/bin/api >e2e-api.log 2>&1 &
 API_PID=$!
@@ -121,6 +123,23 @@ cleanup() {
 trap cleanup EXIT
 
 echo "waiting for api"
+for _ in $(seq 1 60); do
+	if curl -fsS "${E2E_BASE_URL}/readyz" >/dev/null 2>&1; then
+		break
+	fi
+	sleep 1
+done
+curl -fsS "${E2E_BASE_URL}/readyz" >/dev/null
+
+echo "running demo script against seeded API"
+DEMO_BASE_URL="$E2E_BASE_URL" DEMO_PASSWORD="$SEED_PASSWORD" ./scripts/demo.sh
+
+# Restart API agar in-memory login rate limiter bersih untuk test E2E yang
+# melakukan login beberapa role.
+kill "$API_PID" 2>/dev/null || true
+wait "$API_PID" 2>/dev/null || true
+./.e2e/bin/api >e2e-api.log 2>&1 &
+API_PID=$!
 for _ in $(seq 1 60); do
 	if curl -fsS "${E2E_BASE_URL}/readyz" >/dev/null 2>&1; then
 		break

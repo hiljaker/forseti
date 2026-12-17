@@ -105,15 +105,18 @@ func (s *EventService) acceptEvent(ctx context.Context, tenant repository.Tenant
 	}
 	dedupKey := strings.TrimSpace(input.DedupKey)
 	if dedupKey == "" {
+		// Dedup key dihitung dari payload asli sebelum redaksi agar dua event
+		// dengan PII berbeda tidak dianggap duplikat.
 		dedupKey = fallbackDedupKey(input)
 	}
+	payload := RedactPayload(input.Payload)
 
 	event, created, err := s.store.AcceptProviderEvent(ctx, repository.AcceptProviderEventParams{
 		Tenant:            tenant,
 		ProviderAccountID: input.ProviderAccountID,
 		ProviderEventID:   strings.TrimSpace(input.ProviderEventID),
 		EventType:         strings.TrimSpace(input.EventType),
-		Payload:           input.Payload,
+		Payload:           payload,
 		SignatureValid:    input.SignatureValid,
 		OccurredAt:        input.OccurredAt.UTC(),
 		DedupKey:          dedupKey,

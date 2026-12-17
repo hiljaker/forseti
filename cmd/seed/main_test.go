@@ -6,6 +6,26 @@ import (
 	"github.com/hiljaker/forseti/internal/platform/config"
 )
 
+func TestShouldSeedDemoData(t *testing.T) {
+	tests := []struct {
+		value string
+		want  bool
+	}{
+		{value: "", want: true},
+		{value: "true", want: true},
+		{value: "false", want: false},
+		{value: "invalid", want: true},
+	}
+	for _, test := range tests {
+		t.Run(test.value, func(t *testing.T) {
+			t.Setenv("SEED_DEMO_DATA", test.value)
+			if got := shouldSeedDemoData(); got != test.want {
+				t.Errorf("shouldSeedDemoData(%q) = %v, want %v", test.value, got, test.want)
+			}
+		})
+	}
+}
+
 func TestValidateSeedEnvironment(t *testing.T) {
 	tests := []struct {
 		name     string

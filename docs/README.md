@@ -2,7 +2,7 @@
 
 FORSETI adalah **payment reconciliation platform** untuk proyek portofolio backend. Dokumen di folder ini adalah sumber cerita proyek: kenapa dibuat, bagaimana domainnya, keputusan apa yang diambil, dan bagaimana sistem akan dibangun.
 
-> **Status:** seluruh dokumen v1 (domain A–E, BRD/PRD/SRS, arsitektur, data model, API, test, acceptance, runbook, case study, ADR) selesai sebagai draft. Implementasi Sprint 1–4 selesai; Sprint 5 (ingestion dan normalization) aktif.
+> **Status:** seluruh dokumen v1 (domain A–E, BRD/PRD/SRS, arsitektur, data model, API, test, acceptance, runbook, case study, ADR) selesai. Implementasi v1 selesai; hasil verifikasi dan load test tercatat di [case study](17-case-study.md) dan [runbook](16-runbook.md).
 
 ## Urutan baca
 
@@ -39,8 +39,8 @@ FORSETI adalah **payment reconciliation platform** untuk proyek portofolio backe
 | `13-api.md`                          | Endpoint dan kontrak                    | Draft    |
 | `14-test-strategy.md`                | Strategi tes                            | Draft    |
 | `15-acceptance.md`                   | Skenario terima                         | Draft    |
-| `16-runbook.md`                      | Operasi dan insiden                     | Draft    |
-| `17-case-study.md`                   | Cerita portofolio                       | Draft    |
+| `16-runbook.md`                      | Operasi dan insiden                     | Reviewed |
+| `17-case-study.md`                   | Cerita portofolio                       | Reviewed |
 | `adr/`                               | Keputusan teknis                        | Accepted |
 | `99-references.md`                   | Sumber riset                            | Draft    |
 | `archive/domain-research-handoff.md` | Handoff awal                            | Arsip    |

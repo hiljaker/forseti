@@ -180,7 +180,7 @@ Aturan:
 - Setiap record bisa dilacak ke file/baris/webhook asal.
 - Koreksi tidak menghapus raw source.
 - Retensi raw: 1 tahun (contoh), configurable.
-- PII diredaksi; data sintetis tanpa PII nyata.
+- PII diredaksi; data sintetis tanpa PII nyata. Pada webhook, field PII diredaksi menjadi `[REDACTED]` sebelum `provider_events.payload` disimpan; field processing (`event_id`, `provider_transaction_id`, `status`, `modification`) dipertahankan.
 
 ## E.8 Ingestion error
 

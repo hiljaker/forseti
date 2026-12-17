@@ -1,0 +1,4 @@
+provider_transaction_id,amount_minor,currency,status_raw,occurred_at,settled_at,parent_provider_transaction_id
+alpha_1001,1000000,IDR,SETTLED,2026-12-12T10:00:00Z,2026-12-13T10:00:00Z,
+alpha_1002,500000,IDR,CAPTURED,2026-12-12T11:00:00Z,,
+alpha_1003,250000,IDR,AUTHORISED,2026-12-12T12:00:00Z,,
