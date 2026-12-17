@@ -139,6 +139,8 @@ jobs:
         run: go run ./cmd/migrate status
       - name: Run integration tests
         run: go test -race ./internal/repository -count=1
+      - name: Migration reversibility test
+        run: go test -race ./internal/platform/database -run TestMigrationsRoundTrip -count=1
       - name: Migration down/up round trip
         run: |
           go run ./cmd/migrate down
