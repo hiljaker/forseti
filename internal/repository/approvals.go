@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -149,6 +151,261 @@ func (r *Repository) GetApproval(ctx context.Context, tenant Tenant, id uuid.UUI
 		return domain.Approval{}, mapError(err)
 	}
 	return approvalFromRow(row), nil
+}
+
+type ListApprovalsParams struct {
+	Tenant     Tenant
+	EntityType *domain.ApprovalEntityType
+	Status     *domain.ApprovalStatus
+	Limit      int
+}
+
+func (r *Repository) ListApprovals(ctx context.Context, params ListApprovalsParams) ([]domain.Approval, error) {
+	limit := params.Limit
+	if limit < 1 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	var entityType, status *string
+	if params.EntityType != nil {
+		value := string(*params.EntityType)
+		entityType = &value
+	}
+	if params.Status != nil {
+		value := string(*params.Status)
+		status = &value
+	}
+	rows, err := r.queries.ListApprovals(ctx, sqlcgen.ListApprovalsParams{
+		OrganizationID: params.Tenant.OrganizationID(),
+		Limit:          int32FromInt(limit),
+		EntityType:     nullableTextPtr(entityType),
+		Status:         nullableTextPtr(status),
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	items := make([]domain.Approval, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, approvalFromRow(row))
+	}
+	return items, nil
+}
+
+type DecideExceptionApprovalParams struct {
+	Tenant     Tenant
+	ApprovalID uuid.UUID
+	Approve    bool
+	Note       string
+	Audit      AuditInfo
+}
+
+type DecideExceptionApprovalResult struct {
+	Approval  domain.Approval
+	Exception domain.ExceptionCase
+}
+
+// DecideExceptionApproval memutuskan approval resolution atau reopen exception.
+// Approve resolution menerapkan resolution dan menutup exception; reject
+// mengembalikan status sebelum request. Approve reopen memulihkan exception ke
+// status reopened dengan history lama tetap di action/audit.
+func (r *Repository) DecideExceptionApproval(ctx context.Context, params DecideExceptionApprovalParams) (DecideExceptionApprovalResult, error) {
+	var result DecideExceptionApprovalResult
+	err := r.withTx(ctx, func(queries *sqlcgen.Queries) error {
+		approvalRow, err := queries.LockApproval(ctx, sqlcgen.LockApprovalParams{
+			ID:             params.ApprovalID,
+			OrganizationID: params.Tenant.OrganizationID(),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		if approvalRow.Status != string(domain.ApprovalStatusPending) ||
+			domain.ApprovalEntityType(approvalRow.EntityType) != domain.ApprovalEntityException {
+			return ErrApprovalDecided
+		}
+		approval := approvalFromRow(approvalRow)
+		var payload exceptionResolutionApprovalPayload
+		if len(approval.Payload) > 0 {
+			if err := json.Unmarshal(approval.Payload, &payload); err != nil {
+				return fmt.Errorf("%w: invalid exception approval payload", ErrInvalidReference)
+			}
+		}
+		exceptionRow, err := queries.LockExceptionCase(ctx, sqlcgen.LockExceptionCaseParams{
+			ID:             approval.EntityID,
+			OrganizationID: params.Tenant.OrganizationID(),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		current := exceptionCaseFromRow(exceptionRow)
+		before, err := json.Marshal(exceptionAuditPayload(current))
+		if err != nil {
+			return fmt.Errorf("marshal exception approval before: %w", err)
+		}
+		reason := strings.TrimSpace(params.Note)
+		if reason == "" {
+			reason = strings.TrimSpace(payload.Note)
+		}
+		if reason == "" {
+			reason = strings.TrimSpace(payload.Reason)
+		}
+		approvalStatus := domain.ApprovalStatusRejected
+		if params.Approve {
+			approvalStatus = domain.ApprovalStatusApproved
+		}
+		var updated domain.ExceptionCase
+		actionName := ""
+		auditAction := ""
+		if payload.Action == "reopen" {
+			if current.Status != domain.ExceptionStatusResolved && current.Status != domain.ExceptionStatusClosed {
+				return ErrApprovalDecided
+			}
+			if payload.PreviousStatus != "" && string(current.Status) != payload.PreviousStatus {
+				return ErrApprovalDecided
+			}
+			if params.Approve {
+				reopenedRow, err := queries.ReopenExceptionCase(ctx, sqlcgen.ReopenExceptionCaseParams{
+					ID:             current.ID,
+					OrganizationID: params.Tenant.OrganizationID(),
+					Status:         string(domain.ExceptionStatusReopened),
+				})
+				if err != nil {
+					return mapError(err)
+				}
+				updated = exceptionCaseFromRow(reopenedRow)
+				actionName = "reopen"
+				auditAction = auditActionExceptionReopen
+			} else {
+				updated = current
+				actionName = "reopen_rejected"
+				auditAction = auditActionExceptionReopenRejected
+			}
+		} else {
+			if current.Status != domain.ExceptionStatusPendingApproval {
+				return ErrApprovalDecided
+			}
+			if params.Approve {
+				resolution, ok := domain.ParseExceptionResolutionType(payload.ResolutionType)
+				if !ok || !domain.ExceptionResolutionCloses(resolution) {
+					return fmt.Errorf("%w: invalid resolution type in approval", ErrInvalidReference)
+				}
+				reasonCode := strings.ToUpper(strings.TrimSpace(payload.ReasonCode))
+				if _, ok := domain.LookupExceptionReason(reasonCode); !ok {
+					return fmt.Errorf("%w: invalid reason code in approval", ErrInvalidReference)
+				}
+				evidence := payload.Evidence
+				var evidenceObject map[string]json.RawMessage
+				if len(evidence) == 0 || json.Unmarshal(evidence, &evidenceObject) != nil || len(evidenceObject) == 0 {
+					return fmt.Errorf("%w: resolution evidence is required", ErrInvalidReference)
+				}
+				now := time.Now().UTC()
+				resolvedRow, err := queries.ResolveExceptionCase(ctx, sqlcgen.ResolveExceptionCaseParams{
+					ID:                   current.ID,
+					OrganizationID:       params.Tenant.OrganizationID(),
+					Status:               string(domain.ExceptionStatusClosed),
+					ResolvedAt:           timestamptz(now),
+					ClosedAt:             timestamptz(now),
+					ResolutionType:       nullableText(string(resolution)),
+					ResolutionNote:       nullableText(strings.TrimSpace(payload.Note)),
+					ResolutionReasonCode: nullableText(reasonCode),
+					ResolutionEvidence:   evidence,
+				})
+				if err != nil {
+					return mapError(err)
+				}
+				updated = exceptionCaseFromRow(resolvedRow)
+				actionName = "resolve"
+				auditAction = auditActionExceptionResolve
+			} else {
+				restore := domain.ExceptionStatus(payload.PreviousStatus)
+				if !exceptionRestoreStatusValid(restore) {
+					restore = domain.ExceptionStatusOpen
+					if current.AssigneeID != nil {
+						restore = domain.ExceptionStatusAssigned
+					}
+				}
+				restoredRow, err := queries.UpdateExceptionCaseStatus(ctx, sqlcgen.UpdateExceptionCaseStatusParams{
+					ID:             current.ID,
+					OrganizationID: params.Tenant.OrganizationID(),
+					Status:         string(restore),
+				})
+				if err != nil {
+					return mapError(err)
+				}
+				updated = exceptionCaseFromRow(restoredRow)
+				actionName = "reject_approval"
+				auditAction = auditActionExceptionApprovalRejected
+			}
+		}
+
+		after, err := json.Marshal(exceptionAuditPayload(updated))
+		if err != nil {
+			return fmt.Errorf("marshal exception approval after: %w", err)
+		}
+		if _, err := insertExceptionAction(ctx, queries, params.Tenant, updated.ID, actionName, reason, before, after, params.Audit); err != nil {
+			return err
+		}
+		if err := r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+			Tenant:     params.Tenant,
+			Audit:      params.Audit,
+			Action:     auditAction,
+			EntityType: auditEntityException,
+			EntityID:   updated.ID,
+			Before:     before,
+			After:      after,
+			Reason:     reason,
+		}); err != nil {
+			return err
+		}
+
+		approvedByType := string(params.Audit.ActorType)
+		approvalRow, err = queries.DecideApproval(ctx, sqlcgen.DecideApprovalParams{
+			ID:             approval.ID,
+			OrganizationID: params.Tenant.OrganizationID(),
+			Status:         string(approvalStatus),
+			ApprovedByType: nullableText(approvedByType),
+			ApprovedBy:     nullableUUID(params.Audit.ActorID),
+			Note:           nullableText(params.Note),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		approval = approvalFromRow(approvalRow)
+		approvalAfter, err := json.Marshal(approvalAuditPayload(approval))
+		if err != nil {
+			return fmt.Errorf("marshal approval audit: %w", err)
+		}
+		if err := r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+			Tenant:     params.Tenant,
+			Audit:      params.Audit,
+			Action:     auditActionApprovalDecide,
+			EntityType: auditEntityApproval,
+			EntityID:   approval.ID,
+			After:      approvalAfter,
+			Reason:     params.Note,
+		}); err != nil {
+			return err
+		}
+		result = DecideExceptionApprovalResult{Approval: approval, Exception: updated}
+		return nil
+	})
+	if err != nil {
+		return DecideExceptionApprovalResult{}, err
+	}
+	return result, nil
+}
+
+func exceptionRestoreStatusValid(status domain.ExceptionStatus) bool {
+	switch status {
+	case domain.ExceptionStatusOpen,
+		domain.ExceptionStatusAssigned,
+		domain.ExceptionStatusInReview,
+		domain.ExceptionStatusReopened:
+		return true
+	default:
+		return false
+	}
 }
 
 func (r *Repository) applyAllocationEffect(ctx context.Context, queries *sqlcgen.Queries, tenant Tenant, allocation domain.Allocation) error {

@@ -20,6 +20,7 @@ type Store interface {
 	CreatePeriod(ctx context.Context, params repository.CreatePeriodParams, audit repository.AuditInfo) (domain.Period, error)
 	GetPeriod(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.Period, error)
 	ListPeriods(ctx context.Context, params repository.ListPeriodsParams) ([]domain.Period, error)
+	RequestPeriodReopen(ctx context.Context, params repository.RequestPeriodReopenParams) (repository.RequestPeriodReopenResult, error)
 }
 
 type Service struct {
@@ -115,6 +116,36 @@ func (s *Service) List(ctx context.Context, tenant repository.Tenant, input List
 		Status: status,
 		Limit:  limit,
 	})
+}
+
+type ReopenInput struct {
+	Reason string
+}
+
+type ReopenResult struct {
+	Period   domain.Period
+	Approval domain.Approval
+}
+
+func (s *Service) RequestReopen(ctx context.Context, tenant repository.Tenant, audit repository.AuditInfo, id uuid.UUID, input ReopenInput) (ReopenResult, error) {
+	reason := strings.TrimSpace(input.Reason)
+	if reason == "" || len(reason) > 1000 {
+		message := "is required"
+		if len(reason) > 1000 {
+			message = "must be at most 1000 characters"
+		}
+		return ReopenResult{}, &ValidationError{Fields: []FieldError{{Field: "reason", Message: message}}}
+	}
+	result, err := s.store.RequestPeriodReopen(ctx, repository.RequestPeriodReopenParams{
+		Tenant: tenant,
+		ID:     id,
+		Reason: reason,
+		Audit:  audit,
+	})
+	if err != nil {
+		return ReopenResult{}, err
+	}
+	return ReopenResult{Period: result.Period, Approval: result.Approval}, nil
 }
 
 func parsePeriodDate(raw string) (time.Time, error) {

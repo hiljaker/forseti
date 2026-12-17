@@ -80,3 +80,15 @@ SET status = $3,
     resolution_evidence = $9
 WHERE id = $1 AND organization_id = $2
 RETURNING *;
+
+-- name: ReopenExceptionCase :one
+UPDATE exception_cases
+SET status = $3,
+    resolved_at = NULL,
+    closed_at = NULL,
+    resolution_type = NULL,
+    resolution_note = NULL,
+    resolution_reason_code = NULL,
+    resolution_evidence = '{}'::jsonb
+WHERE id = $1 AND organization_id = $2
+RETURNING *;

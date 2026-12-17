@@ -23,6 +23,8 @@ type ExceptionService interface {
 	Get(ctx context.Context, tenant repository.Tenant, viewer exception.Viewer, id uuid.UUID) (exception.Detail, error)
 	Assign(ctx context.Context, tenant repository.Tenant, viewer exception.Viewer, audit repository.AuditInfo, id uuid.UUID, input exception.AssignInput) (domain.ExceptionCase, error)
 	SubmitAction(ctx context.Context, tenant repository.Tenant, viewer exception.Viewer, audit repository.AuditInfo, id uuid.UUID, input exception.ActionInput) (exception.ActionResult, error)
+	RequestApproval(ctx context.Context, tenant repository.Tenant, viewer exception.Viewer, audit repository.AuditInfo, id uuid.UUID, input exception.ActionInput) (exception.ActionResult, error)
+	RequestReopen(ctx context.Context, tenant repository.Tenant, viewer exception.Viewer, audit repository.AuditInfo, id uuid.UUID, input exception.ReopenInput) (exception.ReopenResult, error)
 }
 
 type assignExceptionRequest struct {
@@ -35,6 +37,11 @@ type exceptionActionRequest struct {
 	ReasonCode     string          `json:"reason_code"`
 	Note           string          `json:"note"`
 	Evidence       json.RawMessage `json:"evidence"`
+}
+
+type exceptionReopenRequest struct {
+	Reason   string          `json:"reason"`
+	Evidence json.RawMessage `json:"evidence"`
 }
 
 type exceptionActionResultResponse struct {
@@ -370,6 +377,79 @@ func handleExceptionAction(service ExceptionService, logger *slog.Logger) gin.Ha
 	}
 }
 
+func handleExceptionRequestApproval(service ExceptionService, logger *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenant, viewer, ok := exceptionRequestContext(c)
+		if !ok {
+			return
+		}
+		audit, ok := exceptionAuditInfo(c)
+		if !ok {
+			return
+		}
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			AbortValidation(c, []FieldError{{Field: "id", Message: "must be a valid UUID"}})
+			return
+		}
+		var request exceptionActionRequest
+		if err := c.ShouldBindJSON(&request); err != nil {
+			AbortValidation(c, []FieldError{{Field: "body", Message: "must be valid JSON"}})
+			return
+		}
+		result, err := service.RequestApproval(c.Request.Context(), tenant, viewer, audit, id, exception.ActionInput{
+			ResolutionType: request.ResolutionType,
+			ReasonCode:     request.ReasonCode,
+			Note:           request.Note,
+			Evidence:       request.Evidence,
+		})
+		if err != nil {
+			handleExceptionError(c, logger, "request exception approval failed", err)
+			return
+		}
+		response := exceptionActionResultResponse{exceptionSummaryResponse: exceptionSummaryResponseFrom(result.Exception, time.Now().UTC())}
+		if result.Approval != nil {
+			response.ApprovalID = &result.Approval.ID
+		}
+		c.JSON(stdhttp.StatusAccepted, response)
+	}
+}
+
+func handleExceptionReopen(service ExceptionService, logger *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenant, viewer, ok := exceptionRequestContext(c)
+		if !ok {
+			return
+		}
+		audit, ok := exceptionAuditInfo(c)
+		if !ok {
+			return
+		}
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			AbortValidation(c, []FieldError{{Field: "id", Message: "must be a valid UUID"}})
+			return
+		}
+		var request exceptionReopenRequest
+		if err := c.ShouldBindJSON(&request); err != nil {
+			AbortValidation(c, []FieldError{{Field: "body", Message: "must be valid JSON"}})
+			return
+		}
+		result, err := service.RequestReopen(c.Request.Context(), tenant, viewer, audit, id, exception.ReopenInput{
+			Reason:   request.Reason,
+			Evidence: request.Evidence,
+		})
+		if err != nil {
+			handleExceptionError(c, logger, "request exception reopen failed", err)
+			return
+		}
+		response := exceptionActionResultResponse{exceptionSummaryResponse: exceptionSummaryResponseFrom(result.Exception, time.Now().UTC())}
+		approvalID := result.Approval.ID
+		response.ApprovalID = &approvalID
+		c.JSON(stdhttp.StatusAccepted, response)
+	}
+}
+
 func exceptionAuditInfo(c *gin.Context) (repository.AuditInfo, bool) {
 	actorType, actorID, ok := requestAuditActor(c)
 	if !ok {
@@ -420,6 +500,8 @@ func handleExceptionError(c *gin.Context, logger *slog.Logger, action string, er
 		AbortStateConflict(c, "exception cannot be assigned in its current status")
 	case errors.Is(err, repository.ErrExceptionResolutionNotAllowed):
 		AbortStateConflict(c, "exception cannot be resolved in its current status")
+	case errors.Is(err, repository.ErrExceptionReopenNotAllowed):
+		AbortStateConflict(c, "exception cannot be reopened in its current status")
 	case errors.Is(err, repository.ErrConflict):
 		AbortStateConflict(c, "exception already has a pending approval")
 	default:

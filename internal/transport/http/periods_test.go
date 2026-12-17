@@ -21,13 +21,16 @@ type fakePeriodService struct {
 	listItems    []domain.Period
 	period       domain.Period
 	err          error
+	reopenResult period.ReopenResult
 	lastInput    period.CreateInput
 	lastList     period.ListInput
+	lastReopen   period.ReopenInput
 	lastAudit    repository.AuditInfo
 	lastTenant   repository.Tenant
 	lastID       uuid.UUID
 	createCalled bool
 	listCalled   bool
+	reopenCalled bool
 }
 
 func (f *fakePeriodService) Create(_ context.Context, tenant repository.Tenant, audit repository.AuditInfo, input period.CreateInput) (domain.Period, error) {
@@ -49,6 +52,15 @@ func (f *fakePeriodService) List(_ context.Context, tenant repository.Tenant, in
 	f.lastList = input
 	f.listCalled = true
 	return f.listItems, f.err
+}
+
+func (f *fakePeriodService) RequestReopen(_ context.Context, tenant repository.Tenant, audit repository.AuditInfo, id uuid.UUID, input period.ReopenInput) (period.ReopenResult, error) {
+	f.lastTenant = tenant
+	f.lastAudit = audit
+	f.lastID = id
+	f.lastReopen = input
+	f.reopenCalled = true
+	return f.reopenResult, f.err
 }
 
 func TestPeriodRoutesPermissions(t *testing.T) {
@@ -147,6 +159,71 @@ func TestListPeriodsForwardsFilterAndResponse(t *testing.T) {
 	router.ServeHTTP(invalid, authenticatedRequest(http.MethodGet, "/v1/periods?limit=500", ""))
 	if invalid.Code != http.StatusBadRequest {
 		t.Errorf("invalid limit status = %d, want 400", invalid.Code)
+	}
+}
+
+func TestPeriodRequestReopenEndpoint(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	periodID := uuid.New()
+	approvalID := uuid.New()
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	service := &fakePeriodService{reopenResult: period.ReopenResult{
+		Period: domain.Period{
+			ID: periodID, StartDate: now, EndDate: now, Timezone: "GMT+7",
+			Status: domain.PeriodStatusPendingReopen, Version: 2, CreatedAt: now,
+		},
+		Approval: domain.Approval{ID: approvalID, Status: domain.ApprovalStatusPending},
+	}}
+	tests := []struct {
+		name       string
+		role       domain.RoleName
+		wantStatus int
+	}{
+		{name: "analyst can request", role: domain.RoleAnalyst, wantStatus: http.StatusAccepted},
+		{name: "supervisor can request", role: domain.RoleSupervisor, wantStatus: http.StatusAccepted},
+		{name: "admin forbidden", role: domain.RoleAdmin, wantStatus: http.StatusForbidden},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			router := NewRouter(RouterConfig{
+				Auth:   &fakeAuthService{principal: principalWithRoles(test.role)},
+				Period: service,
+			})
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, authenticatedRequest(http.MethodPost, "/v1/periods/"+periodID.String()+"/request-reopen", `{"reason":"data provider terlambat"}`))
+			if response.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", response.Code, test.wantStatus, response.Body.String())
+			}
+		})
+	}
+	if !service.reopenCalled || service.lastReopen.Reason != "data provider terlambat" || service.lastID != periodID {
+		t.Errorf("reopen call = %+v id=%s", service.lastReopen, service.lastID)
+	}
+	router := NewRouter(RouterConfig{
+		Auth:   &fakeAuthService{principal: principalWithRoles(domain.RoleSupervisor)},
+		Period: service,
+	})
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, authenticatedRequest(http.MethodPost, "/v1/periods/"+periodID.String()+"/request-reopen", `{"reason":"data provider terlambat"}`))
+	var body periodReopenResponse
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.ApprovalID == nil || *body.ApprovalID != approvalID || body.Status != "pending_reopen" {
+		t.Errorf("body = %+v", body)
+	}
+
+	service.err = repository.ErrPeriodReopenNotAllowed
+	conflict := httptest.NewRecorder()
+	router.ServeHTTP(conflict, authenticatedRequest(http.MethodPost, "/v1/periods/"+periodID.String()+"/request-reopen", `{"reason":"x"}`))
+	if conflict.Code != http.StatusConflict {
+		t.Fatalf("conflict status = %d, want 409; body=%s", conflict.Code, conflict.Body.String())
+	}
+	service.err = &period.ValidationError{Fields: []period.FieldError{{Field: "reason", Message: "is required"}}}
+	validation := httptest.NewRecorder()
+	router.ServeHTTP(validation, authenticatedRequest(http.MethodPost, "/v1/periods/"+periodID.String()+"/request-reopen", `{"reason":""}`))
+	if validation.Code != http.StatusBadRequest {
+		t.Fatalf("validation status = %d, want 400; body=%s", validation.Code, validation.Body.String())
 	}
 }
 

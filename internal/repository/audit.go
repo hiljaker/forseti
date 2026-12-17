@@ -83,7 +83,14 @@ const (
 	auditActionExceptionRequestApproval  = "exception.request_approval"
 	auditActionExceptionEscalate         = "exception.escalate"
 	auditActionExceptionResolve          = "exception.resolve"
+	auditActionExceptionApprovalRejected = "exception.approval_rejected"
+	auditActionExceptionReopenRequest    = "exception.reopen_request"
+	auditActionExceptionReopen           = "exception.reopen"
+	auditActionExceptionReopenRejected   = "exception.reopen_rejected"
 	auditActionPeriodCreate              = "period.create"
+	auditActionPeriodReopenRequest       = "period.reopen_request"
+	auditActionPeriodReopenApproved      = "period.reopen_approved"
+	auditActionPeriodReopenRejected      = "period.reopen_rejected"
 )
 
 // AuditInfo adalah aktor yang menulis audit event.

@@ -20,6 +20,7 @@ var (
 	ErrPendingWindow                 = errors.New("repository: exception window is still pending")
 	ErrExceptionAssignmentNotAllowed = errors.New("repository: exception cannot be assigned in its current status")
 	ErrExceptionResolutionNotAllowed = errors.New("repository: exception cannot be resolved in its current status")
+	ErrExceptionReopenNotAllowed     = errors.New("repository: exception cannot be reopened in its current status")
 )
 
 type CreateExceptionParams struct {
@@ -248,12 +249,15 @@ type SubmitExceptionResolutionResult struct {
 }
 
 type exceptionResolutionApprovalPayload struct {
-	ResolutionType string          `json:"resolution_type"`
-	ReasonCode     string          `json:"reason_code"`
-	Note           string          `json:"note"`
-	Evidence       json.RawMessage `json:"evidence"`
+	Action         string          `json:"action,omitempty"`
+	ResolutionType string          `json:"resolution_type,omitempty"`
+	ReasonCode     string          `json:"reason_code,omitempty"`
+	Note           string          `json:"note,omitempty"`
+	Reason         string          `json:"reason,omitempty"`
+	Evidence       json.RawMessage `json:"evidence,omitempty"`
 	AmountMinor    *int64          `json:"amount_minor,omitempty"`
-	Currency       string          `json:"currency"`
+	Currency       string          `json:"currency,omitempty"`
+	PreviousStatus string          `json:"previous_status,omitempty"`
 }
 
 // SubmitExceptionResolution menerapkan resolution atau membuat approval
@@ -332,6 +336,7 @@ func (r *Repository) SubmitExceptionResolution(ctx context.Context, params Submi
 				Evidence:       evidence,
 				AmountMinor:    current.AmountMinor,
 				Currency:       current.Currency,
+				PreviousStatus: string(current.Status),
 			})
 			if err != nil {
 				return fmt.Errorf("marshal exception approval payload: %w", err)
@@ -449,6 +454,128 @@ func (r *Repository) SubmitExceptionResolution(ctx context.Context, params Submi
 	})
 	if err != nil {
 		return SubmitExceptionResolutionResult{}, err
+	}
+	return result, nil
+}
+
+type RequestExceptionReopenParams struct {
+	Tenant   Tenant
+	ID       uuid.UUID
+	Reason   string
+	Evidence json.RawMessage
+	Audit    AuditInfo
+}
+
+type RequestExceptionReopenResult struct {
+	Exception domain.ExceptionCase
+	Approval  domain.Approval
+}
+
+// RequestExceptionReopen membuat approval reopen untuk exception
+// resolved/closed. Status exception belum berubah sampai approval diputuskan.
+func (r *Repository) RequestExceptionReopen(ctx context.Context, params RequestExceptionReopenParams) (RequestExceptionReopenResult, error) {
+	if !params.Tenant.Valid() {
+		return RequestExceptionReopenResult{}, fmt.Errorf("%w: tenant is required", ErrInvalidReference)
+	}
+	reason := strings.TrimSpace(params.Reason)
+	if reason == "" {
+		return RequestExceptionReopenResult{}, fmt.Errorf("%w: reopen reason is required", ErrInvalidReference)
+	}
+	evidence := params.Evidence
+	if len(evidence) == 0 {
+		evidence = json.RawMessage(`{}`)
+	}
+	if !json.Valid(evidence) {
+		return RequestExceptionReopenResult{}, fmt.Errorf("%w: reopen evidence must be valid JSON", ErrInvalidReference)
+	}
+	var evidenceObject map[string]json.RawMessage
+	if err := json.Unmarshal(evidence, &evidenceObject); err != nil {
+		return RequestExceptionReopenResult{}, fmt.Errorf("%w: reopen evidence must be a JSON object", ErrInvalidReference)
+	}
+	var result RequestExceptionReopenResult
+	err := r.withTx(ctx, func(queries *sqlcgen.Queries) error {
+		row, err := queries.LockExceptionCase(ctx, sqlcgen.LockExceptionCaseParams{
+			ID:             params.ID,
+			OrganizationID: params.Tenant.OrganizationID(),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		current := exceptionCaseFromRow(row)
+		if current.Status != domain.ExceptionStatusResolved && current.Status != domain.ExceptionStatusClosed {
+			return ErrExceptionReopenNotAllowed
+		}
+		payload, err := json.Marshal(exceptionResolutionApprovalPayload{
+			Action:         "reopen",
+			Reason:         reason,
+			Evidence:       evidence,
+			PreviousStatus: string(current.Status),
+		})
+		if err != nil {
+			return fmt.Errorf("marshal exception reopen payload: %w", err)
+		}
+		requestedByType := params.Audit.ActorType
+		if requestedByType == "" {
+			requestedByType = domain.AuditActorSystem
+		}
+		approvalID, err := newID()
+		if err != nil {
+			return err
+		}
+		approvalRow, err := queries.CreateApproval(ctx, sqlcgen.CreateApprovalParams{
+			ID:              approvalID,
+			OrganizationID:  params.Tenant.OrganizationID(),
+			EntityType:      string(domain.ApprovalEntityException),
+			EntityID:        current.ID,
+			RequestedByType: string(requestedByType),
+			RequestedBy:     nullableUUID(params.Audit.ActorID),
+			Payload:         payload,
+			Status:          string(domain.ApprovalStatusPending),
+			Note:            nullableText(reason),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		approval := approvalFromRow(approvalRow)
+		approvalAfter, err := json.Marshal(approvalAuditPayload(approval))
+		if err != nil {
+			return fmt.Errorf("marshal approval audit: %w", err)
+		}
+		if err := r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+			Tenant:     params.Tenant,
+			Audit:      params.Audit,
+			Action:     auditActionApprovalCreate,
+			EntityType: auditEntityApproval,
+			EntityID:   approval.ID,
+			After:      approvalAfter,
+			Reason:     reason,
+		}); err != nil {
+			return err
+		}
+		before, err := json.Marshal(exceptionAuditPayload(current))
+		if err != nil {
+			return fmt.Errorf("marshal exception reopen before: %w", err)
+		}
+		if _, err := insertExceptionAction(ctx, queries, params.Tenant, current.ID, "reopen_request", reason, before, before, params.Audit); err != nil {
+			return err
+		}
+		if err := r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+			Tenant:     params.Tenant,
+			Audit:      params.Audit,
+			Action:     auditActionExceptionReopenRequest,
+			EntityType: auditEntityException,
+			EntityID:   current.ID,
+			Before:     before,
+			After:      before,
+			Reason:     reason,
+		}); err != nil {
+			return err
+		}
+		result = RequestExceptionReopenResult{Exception: current, Approval: approval}
+		return nil
+	})
+	if err != nil {
+		return RequestExceptionReopenResult{}, err
 	}
 	return result, nil
 }

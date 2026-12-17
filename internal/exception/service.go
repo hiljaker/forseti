@@ -50,6 +50,7 @@ type Store interface {
 	ListRolesByUser(ctx context.Context, tenant repository.Tenant, userID uuid.UUID) ([]domain.Role, error)
 	AssignException(ctx context.Context, params repository.AssignExceptionParams) (domain.ExceptionCase, error)
 	SubmitExceptionResolution(ctx context.Context, params repository.SubmitExceptionResolutionParams) (repository.SubmitExceptionResolutionResult, error)
+	RequestExceptionReopen(ctx context.Context, params repository.RequestExceptionReopenParams) (repository.RequestExceptionReopenResult, error)
 }
 
 type Config struct {
@@ -242,16 +243,19 @@ type ActionResult struct {
 	Approval  *domain.Approval
 }
 
-// SubmitAction memvalidasi resolution type, reason code, catatan, evidence,
-// dan approval matrix, lalu menerapkan resolution atau membuat approval.
-func (s *Service) SubmitAction(ctx context.Context, tenant repository.Tenant, viewer Viewer, audit repository.AuditInfo, id uuid.UUID, input ActionInput) (ActionResult, error) {
-	if !viewer.CanInvestigate() {
-		return ActionResult{}, ErrForbidden
-	}
+type validatedAction struct {
+	resolution domain.ExceptionResolutionType
+	reasonCode string
+	note       string
+	evidence   json.RawMessage
+	closes     bool
+}
+
+func (s *Service) validateActionInput(input ActionInput, requireApproval bool) (validatedAction, error) {
 	fields := make([]FieldError, 0, 4)
 	rawResolution := strings.TrimSpace(input.ResolutionType)
 	if domain.IsForceMatchResolution(rawResolution) {
-		return ActionResult{}, ErrForceMatchForbidden
+		return validatedAction{}, ErrForceMatchForbidden
 	}
 	resolution, validResolution := domain.ParseExceptionResolutionType(rawResolution)
 	if !validResolution {
@@ -270,14 +274,35 @@ func (s *Service) SubmitAction(ctx context.Context, tenant repository.Tenant, vi
 		fields = append(fields, FieldError{Field: "note", Message: "must be at most 2000 characters"})
 	}
 	closes := validResolution && domain.ExceptionResolutionCloses(resolution)
+	if requireApproval && validResolution && !closes {
+		fields = append(fields, FieldError{Field: "resolution_type", Message: "escalate cannot request approval"})
+	}
 	evidence, err := normalizeResolutionEvidence(input.Evidence, closes)
 	if err != nil {
 		fields = append(fields, FieldError{Field: "evidence", Message: err.Error()})
 	}
 	if len(fields) > 0 {
-		return ActionResult{}, &ValidationError{Fields: fields}
+		return validatedAction{}, &ValidationError{Fields: fields}
 	}
+	return validatedAction{
+		resolution: resolution,
+		reasonCode: reasonCode,
+		note:       note,
+		evidence:   evidence,
+		closes:     closes,
+	}, nil
+}
 
+// SubmitAction memvalidasi resolution type, reason code, catatan, evidence,
+// dan approval matrix, lalu menerapkan resolution atau membuat approval.
+func (s *Service) SubmitAction(ctx context.Context, tenant repository.Tenant, viewer Viewer, audit repository.AuditInfo, id uuid.UUID, input ActionInput) (ActionResult, error) {
+	if !viewer.CanInvestigate() {
+		return ActionResult{}, ErrForbidden
+	}
+	action, err := s.validateActionInput(input, false)
+	if err != nil {
+		return ActionResult{}, err
+	}
 	current, err := s.store.GetExceptionCase(ctx, tenant, id)
 	if err != nil {
 		return ActionResult{}, err
@@ -289,8 +314,8 @@ func (s *Service) SubmitAction(ctx context.Context, tenant repository.Tenant, vi
 	if current.AmountMinor != nil {
 		amountMinor = *current.AmountMinor
 	}
-	requiresApproval := closes && domain.ExceptionResolutionNeedsApproval(
-		resolution,
+	requiresApproval := action.closes && domain.ExceptionResolutionNeedsApproval(
+		action.resolution,
 		amountMinor,
 		s.cfg.VarianceToleranceMinor,
 		s.cfg.ManualMatchApprovalThresholdMinor,
@@ -298,10 +323,10 @@ func (s *Service) SubmitAction(ctx context.Context, tenant repository.Tenant, vi
 	result, err := s.store.SubmitExceptionResolution(ctx, repository.SubmitExceptionResolutionParams{
 		Tenant:           tenant,
 		ID:               id,
-		ResolutionType:   resolution,
-		ReasonCode:       reasonCode,
-		Note:             note,
-		Evidence:         evidence,
+		ResolutionType:   action.resolution,
+		ReasonCode:       action.reasonCode,
+		Note:             action.note,
+		Evidence:         action.evidence,
 		RequiresApproval: requiresApproval,
 		Audit:            audit,
 	})
@@ -309,6 +334,88 @@ func (s *Service) SubmitAction(ctx context.Context, tenant repository.Tenant, vi
 		return ActionResult{}, err
 	}
 	return ActionResult{Exception: result.Exception, Approval: result.Approval}, nil
+}
+
+// RequestApproval membuat approval untuk resolution yang tidak otomatis
+// membutuhkan approval (misalnya auto_matched) atau untuk mempercepat review.
+func (s *Service) RequestApproval(ctx context.Context, tenant repository.Tenant, viewer Viewer, audit repository.AuditInfo, id uuid.UUID, input ActionInput) (ActionResult, error) {
+	if !viewer.CanInvestigate() {
+		return ActionResult{}, ErrForbidden
+	}
+	action, err := s.validateActionInput(input, true)
+	if err != nil {
+		return ActionResult{}, err
+	}
+	current, err := s.store.GetExceptionCase(ctx, tenant, id)
+	if err != nil {
+		return ActionResult{}, err
+	}
+	if !viewer.canView(current) {
+		return ActionResult{}, repository.ErrNotFound
+	}
+	result, err := s.store.SubmitExceptionResolution(ctx, repository.SubmitExceptionResolutionParams{
+		Tenant:           tenant,
+		ID:               id,
+		ResolutionType:   action.resolution,
+		ReasonCode:       action.reasonCode,
+		Note:             action.note,
+		Evidence:         action.evidence,
+		RequiresApproval: true,
+		Audit:            audit,
+	})
+	if err != nil {
+		return ActionResult{}, err
+	}
+	return ActionResult{Exception: result.Exception, Approval: result.Approval}, nil
+}
+
+type ReopenInput struct {
+	Reason   string
+	Evidence json.RawMessage
+}
+
+type ReopenResult struct {
+	Exception domain.ExceptionCase
+	Approval  domain.Approval
+}
+
+// RequestReopen membuat approval reopen exception resolved/closed. Status
+// exception berubah hanya setelah approval disetujui, dan history lama tetap
+// tersimpan di action/audit.
+func (s *Service) RequestReopen(ctx context.Context, tenant repository.Tenant, viewer Viewer, audit repository.AuditInfo, id uuid.UUID, input ReopenInput) (ReopenResult, error) {
+	if !viewer.hasRole(domain.RoleSupervisor) {
+		return ReopenResult{}, ErrForbidden
+	}
+	reason := strings.TrimSpace(input.Reason)
+	if reason == "" || len(reason) > 1000 {
+		message := "is required"
+		if len(reason) > 1000 {
+			message = "must be at most 1000 characters"
+		}
+		return ReopenResult{}, &ValidationError{Fields: []FieldError{{Field: "reason", Message: message}}}
+	}
+	evidence, err := normalizeResolutionEvidence(input.Evidence, false)
+	if err != nil {
+		return ReopenResult{}, &ValidationError{Fields: []FieldError{{Field: "evidence", Message: err.Error()}}}
+	}
+	current, err := s.store.GetExceptionCase(ctx, tenant, id)
+	if err != nil {
+		return ReopenResult{}, err
+	}
+	if !viewer.canView(current) {
+		return ReopenResult{}, repository.ErrNotFound
+	}
+	result, err := s.store.RequestExceptionReopen(ctx, repository.RequestExceptionReopenParams{
+		Tenant:   tenant,
+		ID:       id,
+		Reason:   reason,
+		Evidence: evidence,
+		Audit:    audit,
+	})
+	if err != nil {
+		return ReopenResult{}, err
+	}
+	return ReopenResult{Exception: result.Exception, Approval: result.Approval}, nil
 }
 
 func normalizeResolutionEvidence(raw json.RawMessage, required bool) (json.RawMessage, error) {

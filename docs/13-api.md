@@ -393,6 +393,8 @@ Untuk role analyst, list exception difilter ke `assignee_id = current_user OR as
 
 `POST /v1/exceptions/{id}/assign` menerima body `{"assignee_id":"...","note":"..."}`; `assignee_id` boleh kosong untuk self-assign analyst/supervisor. Analyst hanya boleh self-assign dan hanya untuk exception yang terlihat olehnya. Supervisor dapat assign/reassign ke user `analyst`/`supervisor` aktif dalam organisasi. Reassignment mengubah status ke `assigned`, menulis action `assign` dan audit `exception.assign`; assign ke PIC yang sama pada status `assigned`/`in_review` idempotent. Exception yang tidak bisa di-assign pada status saat ini dibalas `409`.
 
+`POST /v1/exceptions/{id}/request-approval` (analyst/supervisor) menerima payload resolution yang sama dengan `/actions` tetapi selalu membuat approval `entity_type=exception` dan status `pending_approval` (`202` dengan `approval_id`), termasuk untuk resolution yang biasanya tidak membutuhkan approval. `POST /v1/exceptions/{id}/reopen` (supervisor) menerima `{"reason":"...","evidence":{...}}` untuk exception `resolved`/`closed`, membuat approval pending (`202` dengan `approval_id`) tanpa mengubah status. Approve reopen memulihkan exception ke `reopened` dan menyimpan history lama di `actions`/`audit`; reject mempertahankan status semula. `POST /v1/approvals/{id}/approve|reject` bersifat generik untuk `manual_match`, `exception`, dan `period_reopen`; `GET /v1/approvals` (supervisor) bisa difilter `entity_type`, `status`, `limit`.
+
 Contoh action:
 
 ```json
@@ -441,7 +443,7 @@ POST /v1/periods/{id}/close
 }
 ```
 
-Request reopen membuat status `pending_reopen` + approval record `entity_type = period_reopen`; approve via `/v1/approvals/{id}/approve` mengubahnya ke `open`. Semua tercatat di audit.
+Request reopen (`POST /v1/periods/{id}/request-reopen` dengan body `{"reason":"..."}`) hanya untuk periode `closed`, membuat status `pending_reopen` + approval record `entity_type = period_reopen`, dan membalas `202` dengan field periode + `approval_id`. Approve via `/v1/approvals/{id}/approve` mengubahnya ke `open` (`reopened_at`/`reopened_by` terisi); reject mengembalikan ke `closed`. Semua tercatat di audit.
 
 ### 4.11 Report
 

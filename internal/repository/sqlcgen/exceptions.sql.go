@@ -416,6 +416,55 @@ func (q *Queries) LockExceptionCase(ctx context.Context, arg LockExceptionCasePa
 	return i, err
 }
 
+const reopenExceptionCase = `-- name: ReopenExceptionCase :one
+UPDATE exception_cases
+SET status = $3,
+    resolved_at = NULL,
+    closed_at = NULL,
+    resolution_type = NULL,
+    resolution_note = NULL,
+    resolution_reason_code = NULL,
+    resolution_evidence = '{}'::jsonb
+WHERE id = $1 AND organization_id = $2
+RETURNING id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence, resolution_reason_code, resolution_evidence
+`
+
+type ReopenExceptionCaseParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Status         string
+}
+
+func (q *Queries) ReopenExceptionCase(ctx context.Context, arg ReopenExceptionCaseParams) (ExceptionCase, error) {
+	row := q.db.QueryRow(ctx, reopenExceptionCase, arg.ID, arg.OrganizationID, arg.Status)
+	var i ExceptionCase
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Layer,
+		&i.Type,
+		&i.ReasonCode,
+		&i.Severity,
+		&i.Status,
+		&i.EntityType,
+		&i.EntityID,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.AssigneeID,
+		&i.RunID,
+		&i.OpenedAt,
+		&i.DueAt,
+		&i.ResolvedAt,
+		&i.ClosedAt,
+		&i.ResolutionType,
+		&i.ResolutionNote,
+		&i.Evidence,
+		&i.ResolutionReasonCode,
+		&i.ResolutionEvidence,
+	)
+	return i, err
+}
+
 const resolveExceptionCase = `-- name: ResolveExceptionCase :one
 UPDATE exception_cases
 SET status = $3,

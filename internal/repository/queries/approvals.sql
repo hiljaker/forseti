@@ -23,3 +23,11 @@ SET status = $3,
     decided_at = now()
 WHERE id = $1 AND organization_id = $2 AND status = 'pending'
 RETURNING *;
+
+-- name: ListApprovals :many
+SELECT * FROM approvals
+WHERE organization_id = $1
+  AND (sqlc.narg('entity_type')::text IS NULL OR entity_type = sqlc.narg('entity_type')::text)
+  AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
+ORDER BY created_at DESC, id DESC
+LIMIT $2;

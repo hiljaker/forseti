@@ -18,22 +18,26 @@ import (
 )
 
 type fakeExceptionService struct {
-	result       exception.ListResult
-	detail       exception.Detail
-	assigned     domain.ExceptionCase
-	err          error
-	lastList     exception.ListInput
-	lastViewer   exception.Viewer
-	lastTenant   repository.Tenant
-	lastID       uuid.UUID
-	lastAssign   exception.AssignInput
-	lastAudit    repository.AuditInfo
-	actionResult exception.ActionResult
-	lastAction   exception.ActionInput
-	listCalled   bool
-	getCalled    bool
-	assignCalled bool
-	actionCalled bool
+	result         exception.ListResult
+	detail         exception.Detail
+	assigned       domain.ExceptionCase
+	err            error
+	lastList       exception.ListInput
+	lastViewer     exception.Viewer
+	lastTenant     repository.Tenant
+	lastID         uuid.UUID
+	lastAssign     exception.AssignInput
+	lastAudit      repository.AuditInfo
+	actionResult   exception.ActionResult
+	reopenResult   exception.ReopenResult
+	lastAction     exception.ActionInput
+	lastReopen     exception.ReopenInput
+	listCalled     bool
+	getCalled      bool
+	assignCalled   bool
+	actionCalled   bool
+	approvalCalled bool
+	reopenCalled   bool
 }
 
 func (f *fakeExceptionService) List(_ context.Context, tenant repository.Tenant, viewer exception.Viewer, input exception.ListInput) (exception.ListResult, error) {
@@ -70,6 +74,26 @@ func (f *fakeExceptionService) SubmitAction(_ context.Context, tenant repository
 	f.lastAction = input
 	f.actionCalled = true
 	return f.actionResult, f.err
+}
+
+func (f *fakeExceptionService) RequestApproval(_ context.Context, tenant repository.Tenant, viewer exception.Viewer, audit repository.AuditInfo, id uuid.UUID, input exception.ActionInput) (exception.ActionResult, error) {
+	f.lastTenant = tenant
+	f.lastViewer = viewer
+	f.lastAudit = audit
+	f.lastID = id
+	f.lastAction = input
+	f.approvalCalled = true
+	return f.actionResult, f.err
+}
+
+func (f *fakeExceptionService) RequestReopen(_ context.Context, tenant repository.Tenant, viewer exception.Viewer, audit repository.AuditInfo, id uuid.UUID, input exception.ReopenInput) (exception.ReopenResult, error) {
+	f.lastTenant = tenant
+	f.lastViewer = viewer
+	f.lastAudit = audit
+	f.lastID = id
+	f.lastReopen = input
+	f.reopenCalled = true
+	return f.reopenResult, f.err
 }
 
 func TestListExceptionsForwardsFiltersAndViewer(t *testing.T) {
@@ -395,6 +419,77 @@ func TestExceptionActionPermissionsAndErrors(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestExceptionRequestApprovalAndReopenEndpoints(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	exceptionID := uuid.New()
+	approvalID := uuid.New()
+	now := time.Now().UTC()
+	service := &fakeExceptionService{
+		actionResult: exception.ActionResult{
+			Exception: domain.ExceptionCase{ID: exceptionID, Status: domain.ExceptionStatusPendingApproval, OpenedAt: now},
+			Approval:  &domain.Approval{ID: approvalID, Status: domain.ApprovalStatusPending},
+		},
+		reopenResult: exception.ReopenResult{
+			Exception: domain.ExceptionCase{ID: exceptionID, Status: domain.ExceptionStatusClosed, OpenedAt: now},
+			Approval:  domain.Approval{ID: approvalID, Status: domain.ApprovalStatusPending},
+		},
+	}
+	analystRouter := NewRouter(RouterConfig{
+		Auth:      &fakeAuthService{principal: principalWithRoles(domain.RoleAnalyst)},
+		Exception: service,
+	})
+	requestApproval := httptest.NewRecorder()
+	analystRouter.ServeHTTP(requestApproval, authenticatedRequest(http.MethodPost, "/v1/exceptions/"+exceptionID.String()+"/request-approval",
+		`{"resolution_type":"auto_matched","reason_code":"BANK_FEE","note":"review","evidence":{"ref":"1"}}`))
+	if requestApproval.Code != http.StatusAccepted {
+		t.Fatalf("request approval status = %d, want 202; body=%s", requestApproval.Code, requestApproval.Body.String())
+	}
+	if !service.approvalCalled || service.lastAction.ResolutionType != "auto_matched" {
+		t.Errorf("request approval input = %+v", service.lastAction)
+	}
+	var approvalBody exceptionActionResultResponse
+	if err := json.NewDecoder(requestApproval.Body).Decode(&approvalBody); err != nil {
+		t.Fatalf("decode request approval: %v", err)
+	}
+	if approvalBody.ApprovalID == nil || *approvalBody.ApprovalID != approvalID || approvalBody.Status != "pending_approval" {
+		t.Errorf("approval body = %+v", approvalBody)
+	}
+
+	analystReopen := httptest.NewRecorder()
+	analystRouter.ServeHTTP(analystReopen, authenticatedRequest(http.MethodPost, "/v1/exceptions/"+exceptionID.String()+"/reopen", `{"reason":"bukti baru"}`))
+	if analystReopen.Code != http.StatusForbidden {
+		t.Fatalf("analyst reopen status = %d, want 403; body=%s", analystReopen.Code, analystReopen.Body.String())
+	}
+
+	supervisorRouter := NewRouter(RouterConfig{
+		Auth:      &fakeAuthService{principal: principalWithRoles(domain.RoleSupervisor)},
+		Exception: service,
+	})
+	reopen := httptest.NewRecorder()
+	supervisorRouter.ServeHTTP(reopen, authenticatedRequest(http.MethodPost, "/v1/exceptions/"+exceptionID.String()+"/reopen",
+		`{"reason":"bukti baru","evidence":{"provider_ref":"P-1"}}`))
+	if reopen.Code != http.StatusAccepted {
+		t.Fatalf("reopen status = %d, want 202; body=%s", reopen.Code, reopen.Body.String())
+	}
+	if !service.reopenCalled || service.lastReopen.Reason != "bukti baru" || len(service.lastReopen.Evidence) == 0 {
+		t.Errorf("reopen input = %+v", service.lastReopen)
+	}
+	var reopenBody exceptionActionResultResponse
+	if err := json.NewDecoder(reopen.Body).Decode(&reopenBody); err != nil {
+		t.Fatalf("decode reopen: %v", err)
+	}
+	if reopenBody.ApprovalID == nil || *reopenBody.ApprovalID != approvalID {
+		t.Errorf("reopen body = %+v", reopenBody)
+	}
+
+	service.err = repository.ErrExceptionReopenNotAllowed
+	conflict := httptest.NewRecorder()
+	supervisorRouter.ServeHTTP(conflict, authenticatedRequest(http.MethodPost, "/v1/exceptions/"+exceptionID.String()+"/reopen", `{"reason":"x"}`))
+	if conflict.Code != http.StatusConflict {
+		t.Fatalf("reopen conflict status = %d, want 409; body=%s", conflict.Code, conflict.Body.String())
 	}
 }
 

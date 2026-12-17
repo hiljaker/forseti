@@ -136,6 +136,13 @@ Syarat:
 
 Request reopen membuat status `pending_reopen` + approval record `entity_type = period_reopen`; approve mengubah ke `open`, reject mengembalikan ke `closed`. Semua tercatat di audit.
 
+Catatan implementasi Sprint 10: `POST /v1/periods/{id}/request-reopen` (analyst/
+supervisor) mewajibkan `reason` dan hanya berlaku untuk periode `closed`; status
+menjadi `pending_reopen` dengan `version + 1` dan approval pending. Approve
+mengubah status ke `open`, mengisi `reopened_at`/`reopened_by`, dan menghapus
+`closed_at`/`closed_by`; reject mengembalikan status ke `closed` tanpa
+menghapus metadata close. Approval yang sudah diputuskan ditolak `409`.
+
 ## D.6 Rerun
 
 Rerun adalah menjalankan ulang rekonsiliasi untuk periode yang sama.

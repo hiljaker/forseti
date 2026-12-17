@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/hiljaker/forseti/internal/accounts"
 	"github.com/hiljaker/forseti/internal/app"
+	"github.com/hiljaker/forseti/internal/approval"
 	"github.com/hiljaker/forseti/internal/audit"
 	"github.com/hiljaker/forseti/internal/auth"
 	"github.com/hiljaker/forseti/internal/bank"
@@ -125,6 +126,7 @@ func run() error {
 		ManualMatchApprovalThresholdMinor: cfg.ManualMatchApprovalThresholdMinor,
 	})
 	periodService := period.NewService(repo)
+	approvalService := approval.NewService(repo)
 
 	addr := cfg.HTTPAddr()
 	server := app.NewAPI(addr, app.APIDependencies{
@@ -144,6 +146,7 @@ func run() error {
 		Organizations:       organization.NewService(repo),
 		Runs:                runService,
 		ManualMatch:         manualMatchService,
+		Approvals:           approvalService,
 		Candidates:          candidateService,
 		Exception:           exceptionService,
 		Period:              periodService,

@@ -24,6 +24,11 @@ type fakeStore struct {
 	listParams repository.ListPeriodsParams
 	listItems  []domain.Period
 	listErr    error
+
+	reopenParams repository.RequestPeriodReopenParams
+	reopenResult repository.RequestPeriodReopenResult
+	reopenErr    error
+	reopenCalled bool
 }
 
 func (f *fakeStore) CreatePeriod(_ context.Context, params repository.CreatePeriodParams, _ repository.AuditInfo) (domain.Period, error) {
@@ -39,6 +44,12 @@ func (f *fakeStore) GetPeriod(context.Context, repository.Tenant, uuid.UUID) (do
 func (f *fakeStore) ListPeriods(_ context.Context, params repository.ListPeriodsParams) ([]domain.Period, error) {
 	f.listParams = params
 	return f.listItems, f.listErr
+}
+
+func (f *fakeStore) RequestPeriodReopen(_ context.Context, params repository.RequestPeriodReopenParams) (repository.RequestPeriodReopenResult, error) {
+	f.reopenParams = params
+	f.reopenCalled = true
+	return f.reopenResult, f.reopenErr
 }
 
 func testTenant(t *testing.T) repository.Tenant {
@@ -127,6 +138,28 @@ func TestCreatePeriodDailyMonthlyAndTimezone(t *testing.T) {
 		StartDate: "2026-01-15", EndDate: "2026-02-15",
 	}); !errors.Is(err, repository.ErrConflict) {
 		t.Fatalf("Create(overlap) error = %v, want ErrConflict", err)
+	}
+}
+
+func TestRequestPeriodReopen(t *testing.T) {
+	store := &fakeStore{reopenResult: repository.RequestPeriodReopenResult{
+		Period:   domain.Period{ID: uuid.New(), Status: domain.PeriodStatusPendingReopen},
+		Approval: domain.Approval{ID: uuid.New(), Status: domain.ApprovalStatusPending},
+	}}
+	service := NewService(store)
+	tenant := testTenant(t)
+	audit := repository.AuditInfo{ActorType: domain.AuditActorUser}
+	_, err := service.RequestReopen(context.Background(), tenant, audit, uuid.New(), ReopenInput{Reason: "  "})
+	var validation *ValidationError
+	if !errors.As(err, &validation) || len(validation.Fields) != 1 || validation.Fields[0].Field != "reason" {
+		t.Fatalf("RequestReopen(empty) error = %v", err)
+	}
+	result, err := service.RequestReopen(context.Background(), tenant, audit, uuid.New(), ReopenInput{Reason: "  data terlambat  "})
+	if err != nil {
+		t.Fatalf("RequestReopen() error = %v", err)
+	}
+	if !store.reopenCalled || store.reopenParams.Reason != "data terlambat" || result.Approval.ID == uuid.Nil {
+		t.Errorf("reopen params=%+v result=%+v", store.reopenParams, result)
 	}
 }
 

@@ -20,12 +20,22 @@ type PeriodService interface {
 	Create(ctx context.Context, tenant repository.Tenant, audit repository.AuditInfo, input period.CreateInput) (domain.Period, error)
 	Get(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.Period, error)
 	List(ctx context.Context, tenant repository.Tenant, input period.ListInput) ([]domain.Period, error)
+	RequestReopen(ctx context.Context, tenant repository.Tenant, audit repository.AuditInfo, id uuid.UUID, input period.ReopenInput) (period.ReopenResult, error)
 }
 
 type periodCreateRequest struct {
 	StartDate string `json:"start_date"`
 	EndDate   string `json:"end_date"`
 	Timezone  string `json:"timezone"`
+}
+
+type periodReopenRequest struct {
+	Reason string `json:"reason"`
+}
+
+type periodReopenResponse struct {
+	periodResponse
+	ApprovalID *uuid.UUID `json:"approval_id,omitempty"`
 }
 
 type periodResponse struct {
@@ -114,6 +124,34 @@ func handleCreatePeriod(service PeriodService, logger *slog.Logger) gin.HandlerF
 	}
 }
 
+func handlePeriodRequestReopen(service PeriodService, logger *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenant, audit, ok := periodRequestContext(c)
+		if !ok {
+			return
+		}
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			AbortValidation(c, []FieldError{{Field: "id", Message: "must be a valid UUID"}})
+			return
+		}
+		var request periodReopenRequest
+		if err := c.ShouldBindJSON(&request); err != nil {
+			AbortValidation(c, []FieldError{{Field: "body", Message: "must be valid JSON"}})
+			return
+		}
+		result, err := service.RequestReopen(c.Request.Context(), tenant, audit, id, period.ReopenInput{Reason: request.Reason})
+		if err != nil {
+			handlePeriodError(c, logger, "request period reopen failed", err)
+			return
+		}
+		response := periodReopenResponse{periodResponse: periodResponseFrom(result.Period)}
+		approvalID := result.Approval.ID
+		response.ApprovalID = &approvalID
+		c.JSON(stdhttp.StatusAccepted, response)
+	}
+}
+
 func periodRequestContext(c *gin.Context) (repository.Tenant, repository.AuditInfo, bool) {
 	tenant, ok := requestTenant(c)
 	if !ok {
@@ -141,6 +179,8 @@ func handlePeriodError(c *gin.Context, logger *slog.Logger, action string, err e
 		AbortValidation(c, fields)
 	case errors.Is(err, repository.ErrNotFound):
 		AbortNotFound(c)
+	case errors.Is(err, repository.ErrPeriodReopenNotAllowed):
+		AbortStateConflict(c, "period cannot request reopen in its current status")
 	case errors.Is(err, repository.ErrConflict):
 		AbortDuplicate(c)
 	default:

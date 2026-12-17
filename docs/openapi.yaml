@@ -38,6 +38,8 @@ tags:
     description: Queue, filter, dan detail exception dengan tiga sumber data.
   - name: Periods
     description: Periode rekonsiliasi GMT+7 dengan overlap exclusion.
+  - name: Approvals
+    description: Approval generik untuk exception, manual match, dan period reopen.
   - name: Payouts
     description: Payout creation, status, dan allocation.
   - name: Bank entries
@@ -1657,9 +1659,46 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /v1/approvals:
+    get:
+      tags: [Approvals]
+      operationId: listApprovals
+      summary: Daftar approval (supervisor)
+      parameters:
+        - name: entity_type
+          in: query
+          schema:
+            type: string
+            enum: [exception, manual_match, period_reopen]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, approved, rejected]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Daftar approval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /v1/approvals/{id}:
     get:
-      tags: [Manual match]
+      tags: [Approvals]
       operationId: getApproval
       summary: Detail approval
       parameters:
@@ -1680,9 +1719,9 @@ paths:
 
   /v1/approvals/{id}/approve:
     post:
-      tags: [Manual match]
-      operationId: approveManualMatch
-      summary: Setujui manual match
+      tags: [Approvals]
+      operationId: approveApproval
+      summary: Setujui approval (manual match, exception, atau period reopen)
       parameters:
         - $ref: "#/components/parameters/PathID"
       requestBody:
@@ -1711,9 +1750,9 @@ paths:
 
   /v1/approvals/{id}/reject:
     post:
-      tags: [Manual match]
-      operationId: rejectManualMatch
-      summary: Tolak manual match
+      tags: [Approvals]
+      operationId: rejectApproval
+      summary: Tolak approval (manual match, exception, atau period reopen)
       parameters:
         - $ref: "#/components/parameters/PathID"
       requestBody:
@@ -2005,6 +2044,70 @@ paths:
         "422":
           $ref: "#/components/responses/Unprocessable"
 
+  /v1/exceptions/{id}/request-approval:
+    post:
+      tags: [Exceptions]
+      operationId: requestExceptionApproval
+      summary: Minta approval supervisor untuk resolution exception
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExceptionActionRequest"
+      responses:
+        "202":
+          description: Approval pending dibuat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionActionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+
+  /v1/exceptions/{id}/reopen:
+    post:
+      tags: [Exceptions]
+      operationId: requestExceptionReopen
+      summary: Minta approval reopen exception resolved/closed
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExceptionReopenRequest"
+      responses:
+        "202":
+          description: Approval reopen pending dibuat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionActionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /v1/periods:
     get:
       tags: [Periods]
@@ -2078,6 +2181,37 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /v1/periods/{id}/request-reopen:
+    post:
+      tags: [Periods]
+      operationId: requestPeriodReopen
+      summary: Minta approval reopen periode closed
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PeriodReopenRequest"
+      responses:
+        "202":
+          description: Periode pending_reopen dan approval pending dibuat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PeriodReopenResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
 components:
   securitySchemes:
@@ -3709,7 +3843,7 @@ components:
           nullable: true
     ApprovalDecisionResult:
       type: object
-      required: [approval, allocation]
+      required: [approval]
       properties:
         approval:
           $ref: "#/components/schemas/Approval"
@@ -3732,6 +3866,21 @@ components:
             status:
               type: string
               enum: [active, rejected]
+        exception:
+          $ref: "#/components/schemas/ExceptionSummary"
+        period:
+          $ref: "#/components/schemas/Period"
+    ApprovalList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Approval"
+        next_cursor:
+          type: string
+          nullable: true
 
     CandidateMatch:
       type: object
@@ -4361,3 +4510,29 @@ components:
         next_cursor:
           type: string
           nullable: true
+    ExceptionReopenRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          maxLength: 1000
+        evidence:
+          type: object
+          additionalProperties: true
+    PeriodReopenRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          maxLength: 1000
+    PeriodReopenResult:
+      allOf:
+        - $ref: "#/components/schemas/Period"
+        - type: object
+          required: [approval_id]
+          properties:
+            approval_id:
+              type: string
+              format: uuid

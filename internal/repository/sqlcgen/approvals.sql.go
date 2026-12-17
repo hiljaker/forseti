@@ -142,6 +142,61 @@ func (q *Queries) GetApproval(ctx context.Context, arg GetApprovalParams) (Appro
 	return i, err
 }
 
+const listApprovals = `-- name: ListApprovals :many
+SELECT id, organization_id, entity_type, entity_id, requested_by_type, requested_by, approved_by_type, approved_by, payload, status, note, created_at, decided_at FROM approvals
+WHERE organization_id = $1
+  AND ($3::text IS NULL OR entity_type = $3::text)
+  AND ($4::text IS NULL OR status = $4::text)
+ORDER BY created_at DESC, id DESC
+LIMIT $2
+`
+
+type ListApprovalsParams struct {
+	OrganizationID uuid.UUID
+	Limit          int32
+	EntityType     pgtype.Text
+	Status         pgtype.Text
+}
+
+func (q *Queries) ListApprovals(ctx context.Context, arg ListApprovalsParams) ([]Approval, error) {
+	rows, err := q.db.Query(ctx, listApprovals,
+		arg.OrganizationID,
+		arg.Limit,
+		arg.EntityType,
+		arg.Status,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Approval{}
+	for rows.Next() {
+		var i Approval
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.EntityType,
+			&i.EntityID,
+			&i.RequestedByType,
+			&i.RequestedBy,
+			&i.ApprovedByType,
+			&i.ApprovedBy,
+			&i.Payload,
+			&i.Status,
+			&i.Note,
+			&i.CreatedAt,
+			&i.DecidedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockApproval = `-- name: LockApproval :one
 SELECT id, organization_id, entity_type, entity_id, requested_by_type, requested_by, approved_by_type, approved_by, payload, status, note, created_at, decided_at FROM approvals
 WHERE id = $1 AND organization_id = $2

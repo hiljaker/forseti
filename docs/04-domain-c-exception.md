@@ -172,6 +172,15 @@ Threshold dan toleransi adalah konfigurasi, bukan hardcode.
 
 Approval record memakai `entity_type`/`entity_id`, sehingga bisa menempel ke exception, manual match di atas threshold, atau period reopen.
 
+Catatan implementasi Sprint 10: endpoint `GET /v1/approvals` dan
+`GET /v1/approvals/{id}` (supervisor) membaca approval yang bisa difilter
+`entity_type`/`status`. `POST /v1/approvals/{id}/approve|reject` bersifat
+generik dan men-dispatch berdasarkan `entity_type`: `manual_match` memakai
+alur allocation yang sudah ada, `exception` menerapkan resolution atau reopen,
+dan `period_reopen` memulihkan periode. Approval yang sudah diputuskan ditolak
+`409`. Keputusan approval menulis audit `approval.decide` dan audit/action pada
+entity terkait.
+
 ## C.8 Closure
 
 Exception boleh `closed` jika:
@@ -192,6 +201,15 @@ Exception tidak boleh ditutup hanya karena "sudah lama".
 - Status lama disimpan; reopen adalah event baru.
 - Hasil rekonsiliasi lama tidak dihapus.
 - Jika periode sudah closed, reopen periode mengikuti Domain D.
+
+Catatan implementasi: `POST /v1/exceptions/{id}/reopen` (supervisor) menerima
+`reason` dan `evidence` opsional, lalu membuat approval `entity_type=exception`
+tanpa mengubah status exception. Approve memulihkan exception ke `reopened`
+dengan `resolved_at`/`closed_at`/resolution dikosongkan; reject
+mempertahankan status resolved/closed. Before/after action dan audit lama tidak
+dihapus. `POST /v1/exceptions/{id}/request-approval` (analyst/supervisor) memakai
+payload resolution yang sama dengan `/actions` tetapi selalu membuat approval
+pending, termasuk untuk resolution yang biasanya tidak butuh approval.
 
 ## C.10 Audit
 

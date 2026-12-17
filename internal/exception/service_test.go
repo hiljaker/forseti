@@ -75,6 +75,11 @@ type fakeStore struct {
 	resolutionResult repository.SubmitExceptionResolutionResult
 	resolutionErr    error
 	resolutionCalled bool
+
+	reopenParams repository.RequestExceptionReopenParams
+	reopenResult repository.RequestExceptionReopenResult
+	reopenErr    error
+	reopenCalled bool
 }
 
 func (f *fakeStore) ListExceptions(_ context.Context, params repository.ListExceptionsParams) ([]domain.ExceptionCase, error) {
@@ -179,6 +184,12 @@ func (f *fakeStore) SubmitExceptionResolution(_ context.Context, params reposito
 	f.resolutionParams = params
 	f.resolutionCalled = true
 	return f.resolutionResult, f.resolutionErr
+}
+
+func (f *fakeStore) RequestExceptionReopen(_ context.Context, params repository.RequestExceptionReopenParams) (repository.RequestExceptionReopenResult, error) {
+	f.reopenParams = params
+	f.reopenCalled = true
+	return f.reopenResult, f.reopenErr
 }
 
 func testTenant(t *testing.T) repository.Tenant {
@@ -666,6 +677,60 @@ func TestSubmitActionApprovalMatrixAndVisibility(t *testing.T) {
 		ResolutionType: "auto_matched", ReasonCode: "BANK_FEE", Note: "ok", Evidence: json.RawMessage(`{"ref":"1"}`),
 	}); !errors.Is(err, repository.ErrNotFound) {
 		t.Fatalf("invisible exception action error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestRequestApprovalAndReopen(t *testing.T) {
+	ctx := context.Background()
+	tenant := testTenant(t)
+	analystID := uuid.New()
+	supervisorID := uuid.New()
+	store := &fakeStore{
+		exception: domain.ExceptionCase{ID: uuid.New(), Status: domain.ExceptionStatusOpen},
+		resolutionResult: repository.SubmitExceptionResolutionResult{
+			Exception: domain.ExceptionCase{ID: uuid.New(), Status: domain.ExceptionStatusPendingApproval},
+			Approval:  &domain.Approval{ID: uuid.New(), Status: domain.ApprovalStatusPending},
+		},
+		reopenResult: repository.RequestExceptionReopenResult{
+			Exception: domain.ExceptionCase{ID: uuid.New(), Status: domain.ExceptionStatusClosed},
+			Approval:  domain.Approval{ID: uuid.New(), Status: domain.ApprovalStatusPending},
+		},
+	}
+	service := NewService(store, Config{})
+	audit := repository.AuditInfo{ActorType: domain.AuditActorUser, ActorID: &analystID}
+	result, err := service.RequestApproval(ctx, tenant, analystViewer(analystID), audit, store.exception.ID, ActionInput{
+		ResolutionType: "auto_matched",
+		ReasonCode:     "BANK_FEE",
+		Note:           "minta approval",
+		Evidence:       json.RawMessage(`{"ref":"1"}`),
+	})
+	if err != nil {
+		t.Fatalf("RequestApproval() error = %v", err)
+	}
+	if !store.resolutionParams.RequiresApproval || result.Approval == nil {
+		t.Errorf("request approval params=%+v result=%+v", store.resolutionParams, result)
+	}
+	if _, err := service.RequestApproval(ctx, tenant, analystViewer(analystID), audit, store.exception.ID, ActionInput{
+		ResolutionType: "escalate", ReasonCode: "BANK_FEE", Note: "naik",
+	}); err == nil {
+		t.Fatal("RequestApproval(escalate) succeeded, want validation error")
+	}
+
+	supervisor := Viewer{UserID: &supervisorID, Roles: []domain.Role{{Name: domain.RoleSupervisor}}}
+	if _, err := service.RequestReopen(ctx, tenant, analystViewer(analystID), audit, store.exception.ID, ReopenInput{Reason: "bukti baru"}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("RequestReopen(analyst) error = %v, want ErrForbidden", err)
+	}
+	if _, err := service.RequestReopen(ctx, tenant, supervisor, audit, store.exception.ID, ReopenInput{Reason: ""}); err == nil {
+		t.Fatal("RequestReopen(empty reason) succeeded, want validation error")
+	}
+	reopened, err := service.RequestReopen(ctx, tenant, supervisor, audit, store.exception.ID, ReopenInput{
+		Reason: "bukti baru", Evidence: json.RawMessage(`{"provider_ref":"P-1"}`),
+	})
+	if err != nil {
+		t.Fatalf("RequestReopen() error = %v", err)
+	}
+	if !store.reopenCalled || store.reopenParams.Reason != "bukti baru" || reopened.Approval.ID == uuid.Nil {
+		t.Errorf("reopen params=%+v result=%+v", store.reopenParams, reopened)
 	}
 }
 
