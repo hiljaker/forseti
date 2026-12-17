@@ -724,6 +724,11 @@ Catatan implementasi Sprint 4:
 
 ### exception_actions
 
+Catatan implementasi Sprint 10: tabel dibuat di migration `000029`. Setiap
+pembuatan exception melalui service generik menulis action `create`; assignment,
+resolution, closure, approval, dan reopen menulis action berikutnya. Audit event
+tetap menjadi jejak immutable terpisah.
+
 | Kolom           | Tipe        | Catatan     |
 | --------------- | ----------- | ----------- |
 | id              | UUID        | PK          |

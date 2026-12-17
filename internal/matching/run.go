@@ -2,6 +2,7 @@ package matching
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -43,6 +44,7 @@ type RunStore interface {
 	CreateBankMatchGroup(ctx context.Context, params repository.CreateBankMatchGroupParams) (repository.CreateBankMatchGroupResult, error)
 	CountBankMatchesForRun(ctx context.Context, tenant repository.Tenant, runID uuid.UUID) (int, error)
 	GetRunSummary(ctx context.Context, tenant repository.Tenant, runID uuid.UUID) (domain.RunSummary, error)
+	CreateExceptionIfAbsent(ctx context.Context, params repository.CreateExceptionParams) (domain.ExceptionCase, bool, error)
 }
 
 type RunService struct {
@@ -328,6 +330,43 @@ func (s *RunService) executePaymentRun(ctx context.Context, tenant repository.Te
 		}
 	}
 
+	for _, item := range expected {
+		remaining := expectedRemaining[item.Payment.ID]
+		if remaining <= 0 || !item.Payment.DueAt.Before(run.CreatedAt) {
+			continue
+		}
+		amount := remaining
+		evidence, err := json.Marshal(map[string]any{
+			"provider_account_id":   item.Payment.ProviderAccountID,
+			"merchant_order_ref":    item.Payment.MerchantOrderRef,
+			"merchant_invoice_ref":  item.Payment.MerchantInvoiceRef,
+			"merchant_expected_ref": item.Payment.MerchantExpectedRef,
+			"due_at":                item.Payment.DueAt.UTC().Format(time.RFC3339),
+			"remaining_minor":       remaining,
+			"run_id":                run.ID,
+		})
+		if err != nil {
+			return fmt.Errorf("marshal missing provider exception evidence: %w", err)
+		}
+		_, created, err := s.store.CreateExceptionIfAbsent(ctx, repository.CreateExceptionParams{
+			Tenant:      tenant,
+			ReasonCode:  string(domain.ExceptionReasonMissingProviderRecord),
+			EntityType:  "expected_payment",
+			EntityID:    item.Payment.ID,
+			AmountMinor: &amount,
+			Currency:    item.Payment.Currency,
+			Evidence:    evidence,
+			RunID:       &run.ID,
+			EvaluatedAt: run.CreatedAt,
+			Audit:       audit,
+		})
+		if err != nil {
+			return err
+		}
+		if created {
+			exceptionCount++
+		}
+	}
 	if _, err := s.store.CompleteReconciliationRun(ctx, tenant, run.ID, exceptionCount, audit); err != nil {
 		return err
 	}

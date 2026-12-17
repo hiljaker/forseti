@@ -167,6 +167,19 @@ type CandidateMatch struct {
 	CreatedAt          pgtype.Timestamptz
 }
 
+type ExceptionAction struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	ExceptionID    uuid.UUID
+	Action         string
+	ActorType      string
+	ActorID        pgtype.UUID
+	Note           string
+	Before         []byte
+	After          []byte
+	CreatedAt      pgtype.Timestamptz
+}
+
 type ExceptionCase struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID

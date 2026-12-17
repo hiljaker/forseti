@@ -58,3 +58,31 @@ type ExceptionCase struct {
 	ResolutionNote *string
 	Evidence       json.RawMessage
 }
+
+type ExceptionAction struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	ExceptionID    uuid.UUID
+	Action         string
+	ActorType      AuditActorType
+	ActorID        *uuid.UUID
+	Note           string
+	Before         json.RawMessage
+	After          json.RawMessage
+	CreatedAt      time.Time
+}
+
+// ExceptionStatusOpenForDedupe melaporkan apakah exception masih terbuka dan
+// boleh mencegah pembuatan exception duplikat untuk reason + entity yang sama.
+func ExceptionStatusOpenForDedupe(status ExceptionStatus) bool {
+	switch status {
+	case ExceptionStatusOpen,
+		ExceptionStatusAssigned,
+		ExceptionStatusInReview,
+		ExceptionStatusPendingApproval,
+		ExceptionStatusReopened:
+		return true
+	default:
+		return false
+	}
+}

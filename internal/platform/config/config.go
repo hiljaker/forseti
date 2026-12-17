@@ -29,14 +29,17 @@ const (
 )
 
 const (
-	defaultDevelopmentDatabaseURL = "postgres://forseti:forseti@localhost:5432/forseti?sslmode=disable" // #nosec G101 -- local development default, not a production secret
-	defaultDBMaxConns             = 10
-	defaultSessionTTL             = 24 * time.Hour
-	defaultImportMaxBytes         = 100 << 20
-	defaultWebhookMaxBytes        = 1 << 20
-	defaultManualMatchThreshold   = 0
-	defaultWorkerMetricsAddr      = ":9091"
-	webhookSecretPrefix           = "WEBHOOK_SECRET_"
+	defaultDevelopmentDatabaseURL  = "postgres://forseti:forseti@localhost:5432/forseti?sslmode=disable" // #nosec G101 -- local development default, not a production secret
+	defaultDBMaxConns              = 10
+	defaultSessionTTL              = 24 * time.Hour
+	defaultImportMaxBytes          = 100 << 20
+	defaultWebhookMaxBytes         = 1 << 20
+	defaultManualMatchThreshold    = 0
+	defaultExceptionCriticalAmount = 100_000_000
+	defaultExceptionHighAmount     = 10_000_000
+	defaultExceptionVarianceTol    = 0
+	defaultWorkerMetricsAddr       = ":9091"
+	webhookSecretPrefix            = "WEBHOOK_SECRET_"
 )
 
 type Config struct {
@@ -52,6 +55,9 @@ type Config struct {
 	WebhookMaxBytes                   int64
 	WebhookSecrets                    map[string]string
 	ManualMatchApprovalThresholdMinor int64
+	ExceptionCriticalAmountMinor      int64
+	ExceptionHighAmountMinor          int64
+	ExceptionVarianceToleranceMinor   int64
 	WorkerMetricsAddr                 string
 	RabbitMQURL                       string
 	S3Endpoint                        string
@@ -77,6 +83,9 @@ func Load() (Config, error) {
 		WebhookMaxBytes:                   defaultWebhookMaxBytes,
 		WebhookSecrets:                    make(map[string]string),
 		ManualMatchApprovalThresholdMinor: defaultManualMatchThreshold,
+		ExceptionCriticalAmountMinor:      defaultExceptionCriticalAmount,
+		ExceptionHighAmountMinor:          defaultExceptionHighAmount,
+		ExceptionVarianceToleranceMinor:   defaultExceptionVarianceTol,
 		WorkerMetricsAddr:                 defaultWorkerMetricsAddr,
 	}
 
@@ -162,6 +171,27 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("MANUAL_MATCH_APPROVAL_THRESHOLD_MINOR must be an integer: %q", value)
 		}
 		cfg.ManualMatchApprovalThresholdMinor = threshold
+	}
+	if value := strings.TrimSpace(os.Getenv("EXCEPTION_CRITICAL_AMOUNT_MINOR")); value != "" {
+		threshold, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || threshold < 0 {
+			return Config{}, fmt.Errorf("EXCEPTION_CRITICAL_AMOUNT_MINOR must be a non-negative integer: %q", value)
+		}
+		cfg.ExceptionCriticalAmountMinor = threshold
+	}
+	if value := strings.TrimSpace(os.Getenv("EXCEPTION_HIGH_AMOUNT_MINOR")); value != "" {
+		threshold, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || threshold < 0 {
+			return Config{}, fmt.Errorf("EXCEPTION_HIGH_AMOUNT_MINOR must be a non-negative integer: %q", value)
+		}
+		cfg.ExceptionHighAmountMinor = threshold
+	}
+	if value := strings.TrimSpace(os.Getenv("EXCEPTION_VARIANCE_TOLERANCE_MINOR")); value != "" {
+		threshold, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || threshold < 0 {
+			return Config{}, fmt.Errorf("EXCEPTION_VARIANCE_TOLERANCE_MINOR must be a non-negative integer: %q", value)
+		}
+		cfg.ExceptionVarianceToleranceMinor = threshold
 	}
 	for _, entry := range os.Environ() {
 		key, value, ok := strings.Cut(entry, "=")

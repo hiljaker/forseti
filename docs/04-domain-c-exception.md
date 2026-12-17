@@ -86,6 +86,13 @@ Open → Assigned → In review → Pending approval → Resolved → Closed
 
 Severity harus bisa dihitung dari nominal, tipe, dan umur. SLA adalah target, bukan jaminan.
 
+Catatan implementasi Sprint 10: katalog reason code berada di
+`internal/domain/exception_catalog.go`. Severity awal dihitung dari default
+reason, override nominal (`EXCEPTION_CRITICAL_AMOUNT_MINOR` dan
+`EXCEPTION_HIGH_AMOUNT_MINOR`), dan eskalasi umur melewati SLA. `due_at`
+memakai hari kerja GMT+7. Exception window-based tidak dibuat sebelum window
+berakhir (`ErrPendingWindow`); kode legacy tetap ada agar histori aman.
+
 ## C.5 Assignment
 
 - Exception baru masuk antrean `open`.

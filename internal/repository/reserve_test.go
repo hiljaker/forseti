@@ -298,7 +298,7 @@ func TestSettlementBatchCreatesReserveHold(t *testing.T) {
 	if result.ReserveHold.SourceKey != "reserve:hold:settlement:"+result.Batch.ID.String() {
 		t.Errorf("source key = %q", result.ReserveHold.SourceKey)
 	}
-	balance, err := repo.GetReserveBalance(ctx, fixture.tenant, fixture.account.ID, "IDR", fixture.occurredAt)
+	balance, err := repo.GetReserveBalance(ctx, fixture.tenant, fixture.account.ID, "IDR", gmtPlus7Date(fixture.occurredAt))
 	if err != nil {
 		t.Fatalf("GetReserveBalance() error = %v", err)
 	}

@@ -331,7 +331,7 @@ func (r *Repository) syncPayoutSuspense(ctx context.Context, queries *sqlcgen.Qu
 		Layer:          string(domain.ExceptionLayerSettlement),
 		Type:           "unallocated_payout",
 		ReasonCode:     "UNALLOCATED_PAYOUT",
-		Severity:       string(domain.ExceptionSeverityMedium),
+		Severity:       string(domain.ExceptionSeverityHigh),
 		Status:         string(domain.ExceptionStatusOpen),
 		EntityType:     "payout",
 		EntityID:       payout.ID,
