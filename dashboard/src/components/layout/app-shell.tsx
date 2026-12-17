@@ -11,6 +11,7 @@ import Divider from "@mui/material/Divider";
 import Drawer from "@mui/material/Drawer";
 import IconButton from "@mui/material/IconButton";
 import List from "@mui/material/List";
+import ListItem from "@mui/material/ListItem";
 import ListItemButton from "@mui/material/ListItemButton";
 import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
@@ -110,7 +111,7 @@ function SidebarContent({
           >
             FORSETI
           </Typography>
-          <Typography sx={{ fontSize: "0.68rem", color: "rgba(255, 252, 246, 0.58)", mt: 0.25 }}>
+          <Typography sx={{ fontSize: "0.68rem", color: "rgba(255, 252, 246, 0.72)", mt: 0.25 }}>
             Rekonsiliasi keuangan
           </Typography>
         </Box>
@@ -122,44 +123,44 @@ function SidebarContent({
             const Icon = item.icon;
             const isActive = activeNavItem(pathname)?.href === item.href;
             return (
-              <ListItemButton
-                key={item.href}
-                component={Link}
-                href={item.href}
-                selected={isActive}
-                aria-current={isActive ? "page" : undefined}
-                {...(onNavigate ? { onClick: onNavigate } : {})}
-                sx={{
-                  borderRadius: 1,
-                  mb: 0.5,
-                  minHeight: 38,
-                  px: 1.25,
-                  color: isActive ? ledgerPalette.paperRaised : "rgba(255, 252, 246, 0.72)",
-                  "&.Mui-selected": {
-                    backgroundColor: "rgba(255, 252, 246, 0.14)",
-                    color: ledgerPalette.paperRaised,
-                  },
-                  "&.Mui-selected:hover": {
-                    backgroundColor: "rgba(255, 252, 246, 0.18)",
-                  },
-                  "&:hover": {
-                    backgroundColor: "rgba(255, 252, 246, 0.08)",
-                  },
-                  "& .MuiListItemIcon-root": {
-                    minWidth: 30,
-                    color: "inherit",
-                  },
-                  "& .MuiListItemText-primary": {
-                    fontSize: "0.82rem",
-                    fontWeight: isActive ? 600 : 500,
-                  },
-                }}
-              >
-                <ListItemIcon>
-                  <Icon sx={{ fontSize: 19 }} />
-                </ListItemIcon>
-                <ListItemText primary={item.label} />
-              </ListItemButton>
+              <ListItem key={item.href} disablePadding sx={{ mb: 0.5 }}>
+                <ListItemButton
+                  component={Link}
+                  href={item.href}
+                  selected={isActive}
+                  aria-current={isActive ? "page" : undefined}
+                  {...(onNavigate ? { onClick: onNavigate } : {})}
+                  sx={{
+                    borderRadius: 1,
+                    minHeight: 38,
+                    px: 1.25,
+                    color: isActive ? ledgerPalette.paperRaised : "rgba(255, 252, 246, 0.72)",
+                    "&.Mui-selected": {
+                      backgroundColor: "rgba(255, 252, 246, 0.14)",
+                      color: ledgerPalette.paperRaised,
+                    },
+                    "&.Mui-selected:hover": {
+                      backgroundColor: "rgba(255, 252, 246, 0.18)",
+                    },
+                    "&:hover": {
+                      backgroundColor: "rgba(255, 252, 246, 0.08)",
+                    },
+                    "& .MuiListItemIcon-root": {
+                      minWidth: 30,
+                      color: "inherit",
+                    },
+                    "& .MuiListItemText-primary": {
+                      fontSize: "0.82rem",
+                      fontWeight: isActive ? 600 : 500,
+                    },
+                  }}
+                >
+                  <ListItemIcon>
+                    <Icon sx={{ fontSize: 19 }} />
+                  </ListItemIcon>
+                  <ListItemText primary={item.label} />
+                </ListItemButton>
+              </ListItem>
             );
           })}
         </List>
@@ -175,7 +176,7 @@ function SidebarContent({
           sx={{
             fontFamily: fontFamilies.mono,
             fontSize: "0.66rem",
-            color: "rgba(255, 252, 246, 0.52)",
+            color: "rgba(255, 252, 246, 0.74)",
           }}
         >
           {session.organization.slug} · GMT+7
