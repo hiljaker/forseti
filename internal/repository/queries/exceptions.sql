@@ -50,3 +50,15 @@ WHERE organization_id = $1
   )
 ORDER BY opened_at DESC, id DESC
 LIMIT $2;
+
+-- name: LockExceptionCase :one
+SELECT * FROM exception_cases
+WHERE id = $1 AND organization_id = $2
+FOR UPDATE;
+
+-- name: AssignExceptionCase :one
+UPDATE exception_cases
+SET assignee_id = $3,
+    status = $4
+WHERE id = $1 AND organization_id = $2
+RETURNING *;

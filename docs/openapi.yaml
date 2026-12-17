@@ -1926,6 +1926,40 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /v1/exceptions/{id}/assign:
+    post:
+      tags: [Exceptions]
+      operationId: assignException
+      summary: Assign atau reassign PIC exception
+      description: |
+        Analyst hanya boleh self-assign. Supervisor dapat assign/reassign ke
+        user analyst/supervisor aktif. Reassignment dicatat di action dan audit.
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExceptionAssignRequest"
+      responses:
+        "200":
+          description: Exception ter-assign
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
 components:
   securitySchemes:
     sessionCookie:
@@ -3644,9 +3678,18 @@ components:
         next_cursor:
           type: string
           nullable: true
+    ExceptionAssignRequest:
+      type: object
+      properties:
+        assignee_id:
+          type: string
+          format: uuid
+        note:
+          type: string
+          maxLength: 500
     ExceptionSummary:
       type: object
-      required: [id, layer, type, reason_code, severity, status, entity_type, entity_id, currency, opened_at]
+      required: [id, layer, type, reason_code, severity, status, entity_type, entity_id, currency, opened_at, aging_days, aging_bucket, is_overdue, is_escalated]
       properties:
         id:
           type: string
@@ -3704,6 +3747,16 @@ components:
         resolution_note:
           type: string
           nullable: true
+        aging_days:
+          type: integer
+          minimum: 0
+        aging_bucket:
+          type: string
+          enum: ["0-1d", "1-3d", "3-7d", ">7d"]
+        is_overdue:
+          type: boolean
+        is_escalated:
+          type: boolean
     ExceptionList:
       type: object
       required: [data, next_cursor]

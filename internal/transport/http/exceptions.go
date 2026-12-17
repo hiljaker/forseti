@@ -21,6 +21,12 @@ import (
 type ExceptionService interface {
 	List(ctx context.Context, tenant repository.Tenant, viewer exception.Viewer, input exception.ListInput) (exception.ListResult, error)
 	Get(ctx context.Context, tenant repository.Tenant, viewer exception.Viewer, id uuid.UUID) (exception.Detail, error)
+	Assign(ctx context.Context, tenant repository.Tenant, viewer exception.Viewer, audit repository.AuditInfo, id uuid.UUID, input exception.AssignInput) (domain.ExceptionCase, error)
+}
+
+type assignExceptionRequest struct {
+	AssigneeID string `json:"assignee_id"`
+	Note       string `json:"note"`
 }
 
 type exceptionSummaryResponse struct {
@@ -42,6 +48,10 @@ type exceptionSummaryResponse struct {
 	ClosedAt       *time.Time `json:"closed_at,omitempty"`
 	ResolutionType *string    `json:"resolution_type,omitempty"`
 	ResolutionNote *string    `json:"resolution_note,omitempty"`
+	AgingDays      int        `json:"aging_days"`
+	AgingBucket    string     `json:"aging_bucket"`
+	IsOverdue      bool       `json:"is_overdue"`
+	IsEscalated    bool       `json:"is_escalated"`
 }
 
 type exceptionActionResponse struct {
@@ -233,9 +243,10 @@ func handleListExceptions(service ExceptionService, logger *slog.Logger) gin.Han
 			handleExceptionError(c, logger, "list exceptions failed", err)
 			return
 		}
+		now := time.Now().UTC()
 		items := make([]exceptionSummaryResponse, 0, len(result.Exceptions))
 		for _, item := range result.Exceptions {
-			items = append(items, exceptionSummaryResponseFrom(item))
+			items = append(items, exceptionSummaryResponseFrom(item, now))
 		}
 		c.JSON(stdhttp.StatusOK, gin.H{"data": items, "next_cursor": nullableCursor(result.NextCursor)})
 	}
@@ -257,8 +268,63 @@ func handleGetException(service ExceptionService, logger *slog.Logger) gin.Handl
 			handleExceptionError(c, logger, "get exception failed", err)
 			return
 		}
-		c.JSON(stdhttp.StatusOK, exceptionDetailResponseFrom(detail))
+		c.JSON(stdhttp.StatusOK, exceptionDetailResponseFrom(detail, time.Now().UTC()))
 	}
+}
+
+func handleAssignException(service ExceptionService, logger *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenant, viewer, ok := exceptionRequestContext(c)
+		if !ok {
+			return
+		}
+		audit, ok := exceptionAuditInfo(c)
+		if !ok {
+			return
+		}
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			AbortValidation(c, []FieldError{{Field: "id", Message: "must be a valid UUID"}})
+			return
+		}
+		var request assignExceptionRequest
+		if c.Request.ContentLength != 0 {
+			if err := c.ShouldBindJSON(&request); err != nil {
+				AbortValidation(c, []FieldError{{Field: "body", Message: "must be valid JSON"}})
+				return
+			}
+		}
+		var assigneeID *uuid.UUID
+		if raw := strings.TrimSpace(request.AssigneeID); raw != "" {
+			parsed, err := uuid.Parse(raw)
+			if err != nil {
+				AbortValidation(c, []FieldError{{Field: "assignee_id", Message: "must be a valid UUID"}})
+				return
+			}
+			assigneeID = &parsed
+		}
+		updated, err := service.Assign(c.Request.Context(), tenant, viewer, audit, id, exception.AssignInput{
+			AssigneeID: assigneeID,
+			Note:       request.Note,
+		})
+		if err != nil {
+			handleExceptionError(c, logger, "assign exception failed", err)
+			return
+		}
+		c.JSON(stdhttp.StatusOK, exceptionSummaryResponseFrom(updated, time.Now().UTC()))
+	}
+}
+
+func exceptionAuditInfo(c *gin.Context) (repository.AuditInfo, bool) {
+	actorType, actorID, ok := requestAuditActor(c)
+	if !ok {
+		return repository.AuditInfo{}, false
+	}
+	return repository.AuditInfo{
+		ActorType: actorType,
+		ActorID:   actorID,
+		RequestID: RequestID(c),
+	}, true
 }
 
 func exceptionRequestContext(c *gin.Context) (repository.Tenant, exception.Viewer, bool) {
@@ -289,8 +355,12 @@ func handleExceptionError(c *gin.Context, logger *slog.Logger, action string, er
 			fields = append(fields, FieldError{Field: field.Field, Message: field.Message})
 		}
 		AbortValidation(c, fields)
+	case errors.Is(err, exception.ErrForbidden):
+		AbortForbidden(c)
 	case errors.Is(err, repository.ErrNotFound):
 		AbortNotFound(c)
+	case errors.Is(err, repository.ErrExceptionAssignmentNotAllowed):
+		AbortStateConflict(c, "exception cannot be assigned in its current status")
 	default:
 		if logger != nil {
 			logger.Error(action, "error", err, "request_id", RequestID(c))
@@ -299,7 +369,8 @@ func handleExceptionError(c *gin.Context, logger *slog.Logger, action string, er
 	}
 }
 
-func exceptionSummaryResponseFrom(exception domain.ExceptionCase) exceptionSummaryResponse {
+func exceptionSummaryResponseFrom(exception domain.ExceptionCase, now time.Time) exceptionSummaryResponse {
+	age := domain.ExceptionAge(exception, now)
 	return exceptionSummaryResponse{
 		ID:             exception.ID,
 		Layer:          string(exception.Layer),
@@ -319,12 +390,16 @@ func exceptionSummaryResponseFrom(exception domain.ExceptionCase) exceptionSumma
 		ClosedAt:       exception.ClosedAt,
 		ResolutionType: exception.ResolutionType,
 		ResolutionNote: exception.ResolutionNote,
+		AgingDays:      int(age / (24 * time.Hour)),
+		AgingBucket:    string(domain.ExceptionAgingBucketFor(age)),
+		IsOverdue:      domain.ExceptionIsOverdue(exception, now),
+		IsEscalated:    domain.ExceptionIsEscalated(exception, now),
 	}
 }
 
-func exceptionDetailResponseFrom(detail exception.Detail) exceptionDetailResponse {
+func exceptionDetailResponseFrom(detail exception.Detail, now time.Time) exceptionDetailResponse {
 	response := exceptionDetailResponse{
-		exceptionSummaryResponse: exceptionSummaryResponseFrom(detail.Exception),
+		exceptionSummaryResponse: exceptionSummaryResponseFrom(detail.Exception, now),
 		Evidence:                 detail.Exception.Evidence,
 		Merchant: exceptionMerchantResponse{
 			PaymentAttempts: make([]paymentAttemptResponse, 0, len(detail.Merchant.PaymentAttempts)),

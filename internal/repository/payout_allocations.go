@@ -325,6 +325,8 @@ func (r *Repository) syncPayoutSuspense(ctx context.Context, queries *sqlcgen.Qu
 	if err != nil {
 		return nil, err
 	}
+	now := time.Now().UTC()
+	dueAt := domain.ExceptionDueAt(now, domain.ExceptionSeverityHigh)
 	row, err := queries.CreateExceptionCase(ctx, sqlcgen.CreateExceptionCaseParams{
 		ID:             id,
 		OrganizationID: tenant.OrganizationID(),
@@ -338,7 +340,8 @@ func (r *Repository) syncPayoutSuspense(ctx context.Context, queries *sqlcgen.Qu
 		AmountMinor:    pgtype.Int8{Int64: payout.UnallocatedAmountMinor, Valid: true},
 		Currency:       payout.Currency,
 		Evidence:       evidence,
-		OpenedAt:       timestamptz(time.Now().UTC()),
+		OpenedAt:       timestamptz(now),
+		DueAt:          timestamptz(dueAt),
 	})
 	if err != nil {
 		return nil, mapError(err)

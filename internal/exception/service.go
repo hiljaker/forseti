@@ -20,6 +20,8 @@ const (
 	maxLimit     = 200
 )
 
+var ErrForbidden = errors.New("exception: forbidden")
+
 type Store interface {
 	ListExceptions(ctx context.Context, params repository.ListExceptionsParams) ([]domain.ExceptionCase, error)
 	GetExceptionCase(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.ExceptionCase, error)
@@ -40,6 +42,9 @@ type Store interface {
 	GetBankEntry(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.BankEntry, error)
 	GetPayout(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.Payout, error)
 	GetSettlementBatch(ctx context.Context, tenant repository.Tenant, id uuid.UUID) (domain.SettlementBatchDetail, error)
+	GetUserByID(ctx context.Context, tenant repository.Tenant, userID uuid.UUID) (domain.User, error)
+	ListRolesByUser(ctx context.Context, tenant repository.Tenant, userID uuid.UUID) ([]domain.Role, error)
+	AssignException(ctx context.Context, params repository.AssignExceptionParams) (domain.ExceptionCase, error)
 }
 
 type Service struct {
@@ -75,13 +80,23 @@ type Viewer struct {
 	Roles  []domain.Role
 }
 
-func (v Viewer) CanSeeAll() bool {
+func (v Viewer) hasRole(names ...domain.RoleName) bool {
 	for _, role := range v.Roles {
-		if role.Name == domain.RoleSupervisor || role.Name == domain.RoleAdmin {
-			return true
+		for _, name := range names {
+			if role.Name == name {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+func (v Viewer) CanSeeAll() bool {
+	return v.hasRole(domain.RoleSupervisor, domain.RoleAdmin)
+}
+
+func (v Viewer) CanInvestigate() bool {
+	return v.hasRole(domain.RoleAnalyst, domain.RoleSupervisor)
 }
 
 func (v Viewer) canView(exception domain.ExceptionCase) bool {
@@ -103,6 +118,99 @@ func (v Viewer) scopedUserID() *uuid.UUID {
 	}
 	id := *v.UserID
 	return &id
+}
+
+type AssignInput struct {
+	AssigneeID *uuid.UUID
+	Note       string
+}
+
+// Assign meng-assign atau me-reassign exception. Analyst hanya boleh
+// self-assign; supervisor boleh assign ke analyst/supervisor aktif lain.
+func (s *Service) Assign(ctx context.Context, tenant repository.Tenant, viewer Viewer, audit repository.AuditInfo, id uuid.UUID, input AssignInput) (domain.ExceptionCase, error) {
+	if !viewer.CanInvestigate() {
+		return domain.ExceptionCase{}, ErrForbidden
+	}
+	note := strings.TrimSpace(input.Note)
+	if len(note) > 500 {
+		return domain.ExceptionCase{}, &ValidationError{Fields: []FieldError{{Field: "note", Message: "must be at most 500 characters"}}}
+	}
+	current, err := s.store.GetExceptionCase(ctx, tenant, id)
+	if err != nil {
+		return domain.ExceptionCase{}, err
+	}
+	if !viewer.canView(current) {
+		return domain.ExceptionCase{}, repository.ErrNotFound
+	}
+	assigneeID, err := s.resolveAssignee(ctx, tenant, viewer, input.AssigneeID)
+	if err != nil {
+		return domain.ExceptionCase{}, err
+	}
+	return s.store.AssignException(ctx, repository.AssignExceptionParams{
+		Tenant:     tenant,
+		ID:         id,
+		AssigneeID: assigneeID,
+		Note:       note,
+		Audit:      audit,
+	})
+}
+
+func (s *Service) resolveAssignee(ctx context.Context, tenant repository.Tenant, viewer Viewer, requested *uuid.UUID) (uuid.UUID, error) {
+	self := viewer.scopedUserID()
+	if !viewer.CanSeeAll() {
+		if self == nil {
+			return uuid.Nil, ErrForbidden
+		}
+		if requested != nil && *requested != *self {
+			return uuid.Nil, ErrForbidden
+		}
+		if err := s.validateAssignee(ctx, tenant, *self); err != nil {
+			return uuid.Nil, err
+		}
+		return *self, nil
+	}
+	target := requested
+	if target == nil {
+		if self == nil {
+			return uuid.Nil, &ValidationError{Fields: []FieldError{{Field: "assignee_id", Message: "is required"}}}
+		}
+		target = self
+	}
+	if *target == uuid.Nil {
+		return uuid.Nil, &ValidationError{Fields: []FieldError{{Field: "assignee_id", Message: "must be a valid UUID"}}}
+	}
+	if err := s.validateAssignee(ctx, tenant, *target); err != nil {
+		return uuid.Nil, err
+	}
+	return *target, nil
+}
+
+func (s *Service) validateAssignee(ctx context.Context, tenant repository.Tenant, userID uuid.UUID) error {
+	user, err := s.store.GetUserByID(ctx, tenant, userID)
+	if errors.Is(err, repository.ErrNotFound) {
+		return &ValidationError{Fields: []FieldError{{Field: "assignee_id", Message: "does not exist in this organization"}}}
+	}
+	if err != nil {
+		return err
+	}
+	if user.Status != domain.UserStatusActive {
+		return &ValidationError{Fields: []FieldError{{Field: "assignee_id", Message: "must be an active user"}}}
+	}
+	roles, err := s.store.ListRolesByUser(ctx, tenant, userID)
+	if err != nil {
+		return err
+	}
+	allowed := false
+	for _, role := range roles {
+		if role.Name == domain.RoleAnalyst || role.Name == domain.RoleSupervisor {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return &ValidationError{Fields: []FieldError{{Field: "assignee_id", Message: "must be an analyst or supervisor"}}}
+	}
+	return nil
 }
 
 type ListInput struct {

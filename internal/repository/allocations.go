@@ -327,6 +327,8 @@ func (r *Repository) createOverpaymentException(ctx context.Context, queries *sq
 	if err != nil {
 		return domain.ExceptionCase{}, fmt.Errorf("marshal overpayment evidence: %w", err)
 	}
+	now := time.Now().UTC()
+	dueAt := domain.ExceptionDueAt(now, domain.ExceptionSeverityHigh)
 	row, err := queries.CreateExceptionCase(ctx, sqlcgen.CreateExceptionCaseParams{
 		ID:             id,
 		OrganizationID: params.Tenant.OrganizationID(),
@@ -340,7 +342,8 @@ func (r *Repository) createOverpaymentException(ctx context.Context, queries *sq
 		AmountMinor:    pgtype.Int8{Int64: overpayment, Valid: true},
 		Currency:       expected.Currency,
 		Evidence:       evidence,
-		OpenedAt:       pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true},
+		OpenedAt:       timestamptz(now),
+		DueAt:          timestamptz(dueAt),
 	})
 	if err != nil {
 		return domain.ExceptionCase{}, mapError(err)
@@ -422,31 +425,47 @@ func allocationAuditPayload(allocation domain.Allocation) allocationAudit {
 }
 
 type exceptionAudit struct {
-	ID          uuid.UUID       `json:"id"`
-	Layer       string          `json:"layer"`
-	Type        string          `json:"type"`
-	ReasonCode  string          `json:"reason_code"`
-	Severity    string          `json:"severity"`
-	Status      string          `json:"status"`
-	EntityType  string          `json:"entity_type"`
-	EntityID    uuid.UUID       `json:"entity_id"`
-	AmountMinor *int64          `json:"amount_minor,omitempty"`
-	Currency    string          `json:"currency"`
-	Evidence    json.RawMessage `json:"evidence"`
+	ID             uuid.UUID       `json:"id"`
+	Layer          string          `json:"layer"`
+	Type           string          `json:"type"`
+	ReasonCode     string          `json:"reason_code"`
+	Severity       string          `json:"severity"`
+	Status         string          `json:"status"`
+	EntityType     string          `json:"entity_type"`
+	EntityID       uuid.UUID       `json:"entity_id"`
+	AmountMinor    *int64          `json:"amount_minor,omitempty"`
+	Currency       string          `json:"currency"`
+	AssigneeID     *uuid.UUID      `json:"assignee_id,omitempty"`
+	RunID          *uuid.UUID      `json:"run_id,omitempty"`
+	OpenedAt       time.Time       `json:"opened_at"`
+	DueAt          *time.Time      `json:"due_at,omitempty"`
+	ResolvedAt     *time.Time      `json:"resolved_at,omitempty"`
+	ClosedAt       *time.Time      `json:"closed_at,omitempty"`
+	ResolutionType *string         `json:"resolution_type,omitempty"`
+	ResolutionNote *string         `json:"resolution_note,omitempty"`
+	Evidence       json.RawMessage `json:"evidence"`
 }
 
 func exceptionAuditPayload(exception domain.ExceptionCase) exceptionAudit {
 	return exceptionAudit{
-		ID:          exception.ID,
-		Layer:       string(exception.Layer),
-		Type:        exception.Type,
-		ReasonCode:  exception.ReasonCode,
-		Severity:    string(exception.Severity),
-		Status:      string(exception.Status),
-		EntityType:  exception.EntityType,
-		EntityID:    exception.EntityID,
-		AmountMinor: exception.AmountMinor,
-		Currency:    exception.Currency,
-		Evidence:    exception.Evidence,
+		ID:             exception.ID,
+		Layer:          string(exception.Layer),
+		Type:           exception.Type,
+		ReasonCode:     exception.ReasonCode,
+		Severity:       string(exception.Severity),
+		Status:         string(exception.Status),
+		EntityType:     exception.EntityType,
+		EntityID:       exception.EntityID,
+		AmountMinor:    exception.AmountMinor,
+		Currency:       exception.Currency,
+		AssigneeID:     exception.AssigneeID,
+		RunID:          exception.RunID,
+		OpenedAt:       exception.OpenedAt,
+		DueAt:          exception.DueAt,
+		ResolvedAt:     exception.ResolvedAt,
+		ClosedAt:       exception.ClosedAt,
+		ResolutionType: exception.ResolutionType,
+		ResolutionNote: exception.ResolutionNote,
+		Evidence:       exception.Evidence,
 	}
 }

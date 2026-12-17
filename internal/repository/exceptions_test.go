@@ -314,6 +314,168 @@ func TestListExceptionsFiltersAndAnalystScope(t *testing.T) {
 	}
 }
 
+func TestAssignExceptionAuditsAndReassigns(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Assign Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	tenant, _ := repository.NewTenant(org.ID)
+	otherOrg, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Other Assign Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization(other) error = %v", err)
+	}
+	otherTenant, _ := repository.NewTenant(otherOrg.ID)
+	createUser := func(tnt repository.Tenant, role domain.RoleName) domain.User {
+		t.Helper()
+		user, err := repo.CreateUser(ctx, repository.CreateUserParams{
+			Tenant:       tnt,
+			Email:        string(role) + "-" + uuid.NewString() + "@example.test",
+			PasswordHash: "hash",
+			Name:         "User",
+		})
+		if err != nil {
+			t.Fatalf("CreateUser() error = %v", err)
+		}
+		if err := repo.AssignRole(ctx, tnt, user.ID, role); err != nil {
+			t.Fatalf("AssignRole() error = %v", err)
+		}
+		return user
+	}
+	analyst1 := createUser(tenant, domain.RoleAnalyst)
+	analyst2 := createUser(tenant, domain.RoleAnalyst)
+	created, _, err := repo.CreateExceptionIfAbsent(ctx, repository.CreateExceptionParams{
+		Tenant:     tenant,
+		ReasonCode: "MISSING_PROVIDER_RECORD",
+		EntityType: "expected_payment",
+		EntityID:   uuid.New(),
+		Currency:   "IDR",
+		Audit:      testAuditInfo(),
+	})
+	if err != nil {
+		t.Fatalf("CreateExceptionIfAbsent() error = %v", err)
+	}
+	audit := testAuditInfo()
+	first, err := repo.AssignException(ctx, repository.AssignExceptionParams{
+		Tenant:     tenant,
+		ID:         created.ID,
+		AssigneeID: analyst1.ID,
+		Note:       "take it",
+		Audit:      audit,
+	})
+	if err != nil {
+		t.Fatalf("AssignException(first) error = %v", err)
+	}
+	if first.Status != domain.ExceptionStatusAssigned || first.AssigneeID == nil || *first.AssigneeID != analyst1.ID {
+		t.Errorf("first = %+v", first)
+	}
+	actions, err := repo.ListExceptionActions(ctx, tenant, created.ID)
+	if err != nil {
+		t.Fatalf("ListExceptionActions() error = %v", err)
+	}
+	if len(actions) != 2 || actions[1].Action != "assign" || actions[1].Note != "take it" {
+		t.Fatalf("actions = %+v", actions)
+	}
+	var after map[string]any
+	if err := json.Unmarshal(actions[1].After, &after); err != nil {
+		t.Fatalf("unmarshal action after: %v", err)
+	}
+	if after["assignee_id"] != analyst1.ID.String() || after["status"] != "assigned" {
+		t.Errorf("action after = %v", after)
+	}
+	events, err := repo.ListAuditEventsByEntity(ctx, tenant, "exception", created.ID)
+	if err != nil {
+		t.Fatalf("ListAuditEventsByEntity() error = %v", err)
+	}
+	if len(events) != 2 || events[1].Action != "exception.assign" || events[1].Reason != "take it" {
+		t.Fatalf("audit events = %+v", events)
+	}
+
+	second, err := repo.AssignException(ctx, repository.AssignExceptionParams{
+		Tenant:     tenant,
+		ID:         created.ID,
+		AssigneeID: analyst2.ID,
+		Note:       "reassign",
+		Audit:      audit,
+	})
+	if err != nil {
+		t.Fatalf("AssignException(reassign) error = %v", err)
+	}
+	if second.AssigneeID == nil || *second.AssigneeID != analyst2.ID {
+		t.Errorf("second = %+v", second)
+	}
+	actions, _ = repo.ListExceptionActions(ctx, tenant, created.ID)
+	if len(actions) != 3 {
+		t.Fatalf("actions after reassign = %d, want 3", len(actions))
+	}
+	var before map[string]any
+	if err := json.Unmarshal(actions[2].Before, &before); err != nil {
+		t.Fatalf("unmarshal reassign before: %v", err)
+	}
+	if before["assignee_id"] != analyst1.ID.String() {
+		t.Errorf("reassign before = %v, want assignee %s", before, analyst1.ID)
+	}
+
+	idempotent, err := repo.AssignException(ctx, repository.AssignExceptionParams{
+		Tenant:     tenant,
+		ID:         created.ID,
+		AssigneeID: analyst2.ID,
+		Note:       "again",
+		Audit:      audit,
+	})
+	if err != nil || idempotent.AssigneeID == nil || *idempotent.AssigneeID != analyst2.ID {
+		t.Fatalf("AssignException(idempotent) = %+v, err=%v", idempotent, err)
+	}
+	actions, _ = repo.ListExceptionActions(ctx, tenant, created.ID)
+	events, _ = repo.ListAuditEventsByEntity(ctx, tenant, "exception", created.ID)
+	if len(actions) != 3 || len(events) != 3 {
+		t.Errorf("idempotent added action/audit: actions=%d events=%d", len(actions), len(events))
+	}
+
+	if _, err := testPool.Exec(ctx, `UPDATE exception_cases SET status = 'closed' WHERE organization_id = $1 AND id = $2`, tenant.OrganizationID(), created.ID); err != nil {
+		t.Fatalf("close exception: %v", err)
+	}
+	if _, err := repo.AssignException(ctx, repository.AssignExceptionParams{
+		Tenant: tenant, ID: created.ID, AssigneeID: analyst1.ID, Audit: audit,
+	}); !errors.Is(err, repository.ErrExceptionAssignmentNotAllowed) {
+		t.Errorf("AssignException(closed) error = %v, want ErrExceptionAssignmentNotAllowed", err)
+	}
+	if _, err := repo.AssignException(ctx, repository.AssignExceptionParams{
+		Tenant: otherTenant, ID: created.ID, AssigneeID: analyst1.ID, Audit: audit,
+	}); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("AssignException(cross-org) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestRawExceptionCreationSetsDueAt(t *testing.T) {
+	repo := newTestRepository(t)
+	ctx := context.Background()
+	org, err := repo.CreateOrganization(ctx, repository.CreateOrganizationParams{Name: "Due Org", Slug: "org-" + uuid.NewString()})
+	if err != nil {
+		t.Fatalf("CreateOrganization() error = %v", err)
+	}
+	tenant, _ := repository.NewTenant(org.ID)
+	account := newProviderAccount(t, repo, tenant)
+	expected, transaction := allocationFixture(t, repo, tenant, account, 1_000_000, 2_000_000)
+	if _, err := repo.CreateAllocationWithConstraints(ctx, allocationParams(tenant, expected, transaction, 600_000)); err != nil {
+		t.Fatalf("CreateAllocation(first) error = %v", err)
+	}
+	_, err = repo.CreateAllocationWithConstraints(ctx, allocationParams(tenant, expected, transaction, 600_000))
+	var overpayment *repository.OverpaymentError
+	if !errors.As(err, &overpayment) {
+		t.Fatalf("CreateAllocation(overpay) error = %v, want OverpaymentError", err)
+	}
+	exception := overpayment.Exception
+	if exception.DueAt == nil {
+		t.Fatal("overpayment exception due_at is nil")
+	}
+	want := domain.ExceptionDueAt(exception.OpenedAt, exception.Severity)
+	if !exception.DueAt.Equal(want) {
+		t.Errorf("due_at = %s, want %s", exception.DueAt, want)
+	}
+}
+
 func TestListExceptionActionsAndBankGetters(t *testing.T) {
 	repo := newTestRepository(t)
 	ctx := context.Background()

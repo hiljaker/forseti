@@ -119,3 +119,71 @@ func ExceptionStatusOpenForDedupe(status ExceptionStatus) bool {
 		return false
 	}
 }
+
+type ExceptionAgingBucket string
+
+const (
+	ExceptionAgingBucket0To1  ExceptionAgingBucket = "0-1d"
+	ExceptionAgingBucket1To3  ExceptionAgingBucket = "1-3d"
+	ExceptionAgingBucket3To7  ExceptionAgingBucket = "3-7d"
+	ExceptionAgingBucketOver7 ExceptionAgingBucket = ">7d"
+)
+
+// ExceptionAge menghitung umur exception sampai resolved/closed, atau sampai
+// now bila exception masih aktif.
+func ExceptionAge(exception ExceptionCase, now time.Time) time.Duration {
+	end := now
+	switch {
+	case exception.ResolvedAt != nil:
+		end = *exception.ResolvedAt
+	case exception.ClosedAt != nil:
+		end = *exception.ClosedAt
+	}
+	if exception.OpenedAt.IsZero() || end.Before(exception.OpenedAt) {
+		return 0
+	}
+	return end.Sub(exception.OpenedAt)
+}
+
+// ExceptionAgingBucketFor memetakan umur ke bucket 0-1/1-3/3-7/>7 hari.
+// Batas atas tiap bucket inklusif sesuai label.
+func ExceptionAgingBucketFor(age time.Duration) ExceptionAgingBucket {
+	if age < 0 {
+		age = 0
+	}
+	switch {
+	case age <= 24*time.Hour:
+		return ExceptionAgingBucket0To1
+	case age <= 3*24*time.Hour:
+		return ExceptionAgingBucket1To3
+	case age <= 7*24*time.Hour:
+		return ExceptionAgingBucket3To7
+	default:
+		return ExceptionAgingBucketOver7
+	}
+}
+
+// ExceptionIsOverdue melaporkan apakah SLA exception sudah terlewati.
+// Exception terminal dinilai terhadap waktu penyelesaiannya.
+func ExceptionIsOverdue(exception ExceptionCase, now time.Time) bool {
+	if exception.DueAt == nil {
+		return false
+	}
+	end := now
+	switch {
+	case exception.ResolvedAt != nil:
+		end = *exception.ResolvedAt
+	case exception.ClosedAt != nil:
+		end = *exception.ClosedAt
+	}
+	return end.After(*exception.DueAt)
+}
+
+// ExceptionIsEscalated menandai exception aktif yang melewati SLA atau
+// critical. Exception resolved/closed tidak lagi dieskalasi.
+func ExceptionIsEscalated(exception ExceptionCase, now time.Time) bool {
+	if exception.Status == ExceptionStatusResolved || exception.Status == ExceptionStatusClosed {
+		return false
+	}
+	return ExceptionIsOverdue(exception, now) || exception.Severity == ExceptionSeverityCritical
+}

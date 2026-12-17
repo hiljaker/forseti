@@ -12,6 +12,54 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const assignExceptionCase = `-- name: AssignExceptionCase :one
+UPDATE exception_cases
+SET assignee_id = $3,
+    status = $4
+WHERE id = $1 AND organization_id = $2
+RETURNING id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence
+`
+
+type AssignExceptionCaseParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	AssigneeID     pgtype.UUID
+	Status         string
+}
+
+func (q *Queries) AssignExceptionCase(ctx context.Context, arg AssignExceptionCaseParams) (ExceptionCase, error) {
+	row := q.db.QueryRow(ctx, assignExceptionCase,
+		arg.ID,
+		arg.OrganizationID,
+		arg.AssigneeID,
+		arg.Status,
+	)
+	var i ExceptionCase
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Layer,
+		&i.Type,
+		&i.ReasonCode,
+		&i.Severity,
+		&i.Status,
+		&i.EntityType,
+		&i.EntityID,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.AssigneeID,
+		&i.RunID,
+		&i.OpenedAt,
+		&i.DueAt,
+		&i.ResolvedAt,
+		&i.ClosedAt,
+		&i.ResolutionType,
+		&i.ResolutionNote,
+		&i.Evidence,
+	)
+	return i, err
+}
+
 const createExceptionAction = `-- name: CreateExceptionAction :one
 INSERT INTO exception_actions (
     id, organization_id, exception_id, action, actor_type, actor_id,
@@ -317,4 +365,43 @@ func (q *Queries) ListExceptions(ctx context.Context, arg ListExceptionsParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockExceptionCase = `-- name: LockExceptionCase :one
+SELECT id, organization_id, layer, type, reason_code, severity, status, entity_type, entity_id, amount_minor, currency, assignee_id, run_id, opened_at, due_at, resolved_at, closed_at, resolution_type, resolution_note, evidence FROM exception_cases
+WHERE id = $1 AND organization_id = $2
+FOR UPDATE
+`
+
+type LockExceptionCaseParams struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+}
+
+func (q *Queries) LockExceptionCase(ctx context.Context, arg LockExceptionCaseParams) (ExceptionCase, error) {
+	row := q.db.QueryRow(ctx, lockExceptionCase, arg.ID, arg.OrganizationID)
+	var i ExceptionCase
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Layer,
+		&i.Type,
+		&i.ReasonCode,
+		&i.Severity,
+		&i.Status,
+		&i.EntityType,
+		&i.EntityID,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.AssigneeID,
+		&i.RunID,
+		&i.OpenedAt,
+		&i.DueAt,
+		&i.ResolvedAt,
+		&i.ClosedAt,
+		&i.ResolutionType,
+		&i.ResolutionNote,
+		&i.Evidence,
+	)
+	return i, err
 }

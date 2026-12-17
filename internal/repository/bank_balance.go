@@ -163,6 +163,8 @@ func (r *Repository) CheckBankStatementBalances(ctx context.Context, tenant Tena
 		if err != nil {
 			return err
 		}
+		now := time.Now().UTC()
+		dueAt := domain.ExceptionDueAt(now, domain.ExceptionSeverityMedium)
 		row, err := queries.CreateExceptionCase(ctx, sqlcgen.CreateExceptionCaseParams{
 			ID:             id,
 			OrganizationID: tenant.OrganizationID(),
@@ -176,7 +178,8 @@ func (r *Repository) CheckBankStatementBalances(ctx context.Context, tenant Tena
 			AmountMinor:    pgtypeInt8(totalVariance),
 			Currency:       currency,
 			Evidence:       evidence,
-			OpenedAt:       timestamptz(time.Now().UTC()),
+			OpenedAt:       timestamptz(now),
+			DueAt:          timestamptz(dueAt),
 		})
 		if err != nil {
 			return mapError(err)

@@ -18,15 +18,19 @@ import (
 )
 
 type fakeExceptionService struct {
-	result     exception.ListResult
-	detail     exception.Detail
-	err        error
-	lastList   exception.ListInput
-	lastViewer exception.Viewer
-	lastTenant repository.Tenant
-	lastID     uuid.UUID
-	listCalled bool
-	getCalled  bool
+	result       exception.ListResult
+	detail       exception.Detail
+	assigned     domain.ExceptionCase
+	err          error
+	lastList     exception.ListInput
+	lastViewer   exception.Viewer
+	lastTenant   repository.Tenant
+	lastID       uuid.UUID
+	lastAssign   exception.AssignInput
+	lastAudit    repository.AuditInfo
+	listCalled   bool
+	getCalled    bool
+	assignCalled bool
 }
 
 func (f *fakeExceptionService) List(_ context.Context, tenant repository.Tenant, viewer exception.Viewer, input exception.ListInput) (exception.ListResult, error) {
@@ -43,6 +47,16 @@ func (f *fakeExceptionService) Get(_ context.Context, tenant repository.Tenant, 
 	f.lastID = id
 	f.getCalled = true
 	return f.detail, f.err
+}
+
+func (f *fakeExceptionService) Assign(_ context.Context, tenant repository.Tenant, viewer exception.Viewer, audit repository.AuditInfo, id uuid.UUID, input exception.AssignInput) (domain.ExceptionCase, error) {
+	f.lastTenant = tenant
+	f.lastViewer = viewer
+	f.lastAudit = audit
+	f.lastID = id
+	f.lastAssign = input
+	f.assignCalled = true
+	return f.assigned, f.err
 }
 
 func TestListExceptionsForwardsFiltersAndViewer(t *testing.T) {
@@ -191,6 +205,85 @@ func TestListExceptionsValidationAndErrors(t *testing.T) {
 	router.ServeHTTP(response, authenticatedRequest(http.MethodGet, "/v1/exceptions", ""))
 	if response.Code != http.StatusInternalServerError {
 		t.Fatalf("internal status = %d, want 500; body=%s", response.Code, response.Body.String())
+	}
+}
+
+func TestAssignExceptionEndpoint(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	exceptionID := uuid.New()
+	assigneeID := uuid.New()
+	service := &fakeExceptionService{assigned: domain.ExceptionCase{
+		ID:         exceptionID,
+		Status:     domain.ExceptionStatusAssigned,
+		AssigneeID: &assigneeID,
+		OpenedAt:   time.Now().UTC().Add(-2 * time.Hour),
+	}}
+	principal := principalWithRoles(domain.RoleSupervisor)
+	router := NewRouter(RouterConfig{
+		Auth:      &fakeAuthService{principal: principal},
+		Exception: service,
+	})
+	request := authenticatedRequest(http.MethodPost, "/v1/exceptions/"+exceptionID.String()+"/assign",
+		`{"assignee_id":"`+assigneeID.String()+`","note":"investigate"}`)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", response.Code, response.Body.String())
+	}
+	if !service.assignCalled || service.lastID != exceptionID {
+		t.Fatalf("assign called=%v id=%s", service.assignCalled, service.lastID)
+	}
+	if service.lastAssign.AssigneeID == nil || *service.lastAssign.AssigneeID != assigneeID {
+		t.Errorf("assignee = %v, want %s", service.lastAssign.AssigneeID, assigneeID)
+	}
+	if service.lastAssign.Note != "investigate" {
+		t.Errorf("note = %q", service.lastAssign.Note)
+	}
+	if service.lastAudit.ActorType != domain.AuditActorUser || service.lastAudit.ActorID == nil || *service.lastAudit.ActorID != principal.User.ID {
+		t.Errorf("audit = %+v", service.lastAudit)
+	}
+	var body exceptionSummaryResponse
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.AssigneeID == nil || *body.AssigneeID != assigneeID {
+		t.Errorf("response assignee = %v", body.AssigneeID)
+	}
+	if body.AgingBucket != "0-1d" {
+		t.Errorf("aging bucket = %q, want 0-1d", body.AgingBucket)
+	}
+}
+
+func TestAssignExceptionPermissionsAndErrors(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tests := []struct {
+		name       string
+		role       domain.RoleName
+		body       string
+		err        error
+		wantStatus int
+	}{
+		{name: "analyst self assign", role: domain.RoleAnalyst, body: "", wantStatus: http.StatusOK},
+		{name: "admin forbidden", role: domain.RoleAdmin, body: `{}`, wantStatus: http.StatusForbidden},
+		{name: "analyst assigning other forbidden", role: domain.RoleAnalyst, body: `{"assignee_id":"` + uuid.NewString() + `"}`, err: exception.ErrForbidden, wantStatus: http.StatusForbidden},
+		{name: "invalid assignee uuid", role: domain.RoleSupervisor, body: `{"assignee_id":"bad"}`, wantStatus: http.StatusBadRequest},
+		{name: "state conflict", role: domain.RoleSupervisor, body: `{}`, err: repository.ErrExceptionAssignmentNotAllowed, wantStatus: http.StatusConflict},
+		{name: "not found", role: domain.RoleSupervisor, body: `{}`, err: repository.ErrNotFound, wantStatus: http.StatusNotFound},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			service := &fakeExceptionService{assigned: domain.ExceptionCase{ID: uuid.New(), OpenedAt: time.Now().UTC()}, err: test.err}
+			router := NewRouter(RouterConfig{
+				Auth:      &fakeAuthService{principal: principalWithRoles(test.role)},
+				Exception: service,
+			})
+			request := authenticatedRequest(http.MethodPost, "/v1/exceptions/"+uuid.NewString()+"/assign", test.body)
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", response.Code, test.wantStatus, response.Body.String())
+			}
+		})
 	}
 }
 

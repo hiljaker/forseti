@@ -90,8 +90,15 @@ Catatan implementasi Sprint 10: katalog reason code berada di
 `internal/domain/exception_catalog.go`. Severity awal dihitung dari default
 reason, override nominal (`EXCEPTION_CRITICAL_AMOUNT_MINOR` dan
 `EXCEPTION_HIGH_AMOUNT_MINOR`), dan eskalasi umur melewati SLA. `due_at`
-memakai hari kerja GMT+7. Exception window-based tidak dibuat sebelum window
-berakhir (`ErrPendingWindow`); kode legacy tetap ada agar histori aman.
+memakai hari kerja GMT+7 dan diisi di semua jalur pembuatan exception. Exception
+window-based tidak dibuat sebelum window berakhir (`ErrPendingWindow`); kode
+legacy tetap ada agar histori aman.
+
+Flag turunan exception: `aging_days` dan `aging_bucket`
+(`0-1d`/`1-3d`/`3-7d`/`>7d`) dihitung dari `opened_at` sampai
+`resolved_at`/`closed_at` atau waktu sekarang; `is_overdue` membandingkan
+`due_at` dengan waktu penyelesaian tersebut; `is_escalated` aktif untuk
+exception yang belum `resolved`/`closed` bila overdue atau severity `critical`.
 
 ## C.5 Assignment
 
@@ -100,6 +107,14 @@ berakhir (`ErrPendingWindow`); kode legacy tetap ada agar histori aman.
 - Satu exception punya satu PIC aktif.
 - Reassignment dicatat di audit.
 - Analyst melihat exception unassigned + assigned ke dirinya; tidak melihat milik analyst lain. Supervisor melihat semua dalam organisasi.
+
+Catatan implementasi: `POST /v1/exceptions/{id}/assign` menerima
+`assignee_id` (opsional untuk self-assign) dan `note`. Analyst hanya boleh
+self-assign; supervisor dapat assign/reassign ke user `analyst`/`supervisor`
+aktif dalam organisasi. Assignment mengubah status ke `assigned` dan menulis
+action `assign` serta audit `exception.assign` dengan before/after. Assign ke PIC
+yang sama pada status `assigned`/`in_review` bersifat idempotent tanpa action
+atau audit baru. Exception `pending_approval`/`resolved`/`closed` ditolak `409`.
 
 ## C.6 Resolution types
 

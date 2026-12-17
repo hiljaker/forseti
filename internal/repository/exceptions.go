@@ -16,7 +16,10 @@ import (
 	"github.com/hiljaker/forseti/internal/repository/sqlcgen"
 )
 
-var ErrPendingWindow = errors.New("repository: exception window is still pending")
+var (
+	ErrPendingWindow                 = errors.New("repository: exception window is still pending")
+	ErrExceptionAssignmentNotAllowed = errors.New("repository: exception cannot be assigned in its current status")
+)
 
 type CreateExceptionParams struct {
 	Tenant       Tenant
@@ -142,6 +145,89 @@ func (r *Repository) CreateExceptionIfAbsent(ctx context.Context, params CreateE
 		return domain.ExceptionCase{}, false, err
 	}
 	return created, wasCreated, nil
+}
+
+type AssignExceptionParams struct {
+	Tenant     Tenant
+	ID         uuid.UUID
+	AssigneeID uuid.UUID
+	Note       string
+	Audit      AuditInfo
+}
+
+// AssignException meng-assign atau me-reassign PIC exception. Assignment
+// idempotent untuk PIC yang sama pada status assigned/in_review tidak menulis
+// action/audit baru. Reassignment mencatat action dan audit before/after.
+func (r *Repository) AssignException(ctx context.Context, params AssignExceptionParams) (domain.ExceptionCase, error) {
+	if !params.Tenant.Valid() {
+		return domain.ExceptionCase{}, fmt.Errorf("%w: tenant is required", ErrInvalidReference)
+	}
+	if params.AssigneeID == uuid.Nil {
+		return domain.ExceptionCase{}, fmt.Errorf("%w: assignee is required", ErrInvalidReference)
+	}
+	var result domain.ExceptionCase
+	err := r.withTx(ctx, func(queries *sqlcgen.Queries) error {
+		row, err := queries.LockExceptionCase(ctx, sqlcgen.LockExceptionCaseParams{
+			ID:             params.ID,
+			OrganizationID: params.Tenant.OrganizationID(),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		current := exceptionCaseFromRow(row)
+		switch current.Status {
+		case domain.ExceptionStatusOpen,
+			domain.ExceptionStatusAssigned,
+			domain.ExceptionStatusInReview,
+			domain.ExceptionStatusReopened:
+		default:
+			return ErrExceptionAssignmentNotAllowed
+		}
+		if current.AssigneeID != nil && *current.AssigneeID == params.AssigneeID &&
+			(current.Status == domain.ExceptionStatusAssigned || current.Status == domain.ExceptionStatusInReview) {
+			result = current
+			return nil
+		}
+		updatedRow, err := queries.AssignExceptionCase(ctx, sqlcgen.AssignExceptionCaseParams{
+			ID:             params.ID,
+			OrganizationID: params.Tenant.OrganizationID(),
+			AssigneeID:     nullableUUID(&params.AssigneeID),
+			Status:         string(domain.ExceptionStatusAssigned),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		updated := exceptionCaseFromRow(updatedRow)
+		before, err := json.Marshal(exceptionAuditPayload(current))
+		if err != nil {
+			return fmt.Errorf("marshal exception assign before: %w", err)
+		}
+		after, err := json.Marshal(exceptionAuditPayload(updated))
+		if err != nil {
+			return fmt.Errorf("marshal exception assign after: %w", err)
+		}
+		if _, err := insertExceptionAction(ctx, queries, params.Tenant, updated.ID, "assign", params.Note, before, after, params.Audit); err != nil {
+			return err
+		}
+		if err := r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+			Tenant:     params.Tenant,
+			Audit:      params.Audit,
+			Action:     auditActionExceptionAssign,
+			EntityType: auditEntityException,
+			EntityID:   updated.ID,
+			Before:     before,
+			After:      after,
+			Reason:     params.Note,
+		}); err != nil {
+			return err
+		}
+		result = updated
+		return nil
+	})
+	if err != nil {
+		return domain.ExceptionCase{}, err
+	}
+	return result, nil
 }
 
 type ListExceptionsParams struct {

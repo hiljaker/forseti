@@ -61,6 +61,15 @@ type fakeStore struct {
 	payoutErr          error
 	settlementBatch    domain.SettlementBatchDetail
 	settlementBatchErr error
+
+	user         domain.User
+	userErr      error
+	roles        []domain.Role
+	rolesErr     error
+	assignParams repository.AssignExceptionParams
+	assigned     domain.ExceptionCase
+	assignErr    error
+	assignCalled bool
 }
 
 func (f *fakeStore) ListExceptions(_ context.Context, params repository.ListExceptionsParams) ([]domain.ExceptionCase, error) {
@@ -145,6 +154,20 @@ func (f *fakeStore) GetPayout(context.Context, repository.Tenant, uuid.UUID) (do
 
 func (f *fakeStore) GetSettlementBatch(context.Context, repository.Tenant, uuid.UUID) (domain.SettlementBatchDetail, error) {
 	return f.settlementBatch, f.settlementBatchErr
+}
+
+func (f *fakeStore) GetUserByID(context.Context, repository.Tenant, uuid.UUID) (domain.User, error) {
+	return f.user, f.userErr
+}
+
+func (f *fakeStore) ListRolesByUser(context.Context, repository.Tenant, uuid.UUID) ([]domain.Role, error) {
+	return f.roles, f.rolesErr
+}
+
+func (f *fakeStore) AssignException(_ context.Context, params repository.AssignExceptionParams) (domain.ExceptionCase, error) {
+	f.assignParams = params
+	f.assignCalled = true
+	return f.assigned, f.assignErr
 }
 
 func testTenant(t *testing.T) repository.Tenant {
@@ -407,6 +430,98 @@ func TestGetBuildsBankSources(t *testing.T) {
 	}
 	if len(detail.Bank.BankEntries) != 1 || detail.Bank.BankEntries[0].ID != bankEntryID {
 		t.Errorf("bank entries = %+v", detail.Bank.BankEntries)
+	}
+}
+
+func TestAssignAnalystSelfOnly(t *testing.T) {
+	ctx := context.Background()
+	tenant := testTenant(t)
+	userID := uuid.New()
+	otherID := uuid.New()
+	store := &fakeStore{
+		exception: domain.ExceptionCase{ID: uuid.New(), Status: domain.ExceptionStatusOpen},
+		user:      domain.User{ID: userID, Status: domain.UserStatusActive},
+		roles:     []domain.Role{{Name: domain.RoleAnalyst}},
+		assigned:  domain.ExceptionCase{ID: uuid.New(), Status: domain.ExceptionStatusAssigned, AssigneeID: &userID},
+	}
+	service := NewService(store)
+	audit := repository.AuditInfo{ActorType: domain.AuditActorUser, ActorID: &userID}
+	updated, err := service.Assign(ctx, tenant, analystViewer(userID), audit, store.exception.ID, AssignInput{Note: "  self assign  "})
+	if err != nil {
+		t.Fatalf("Assign() error = %v", err)
+	}
+	if !store.assignCalled || store.assignParams.AssigneeID != userID || store.assignParams.Note != "self assign" {
+		t.Errorf("assign params = %+v", store.assignParams)
+	}
+	if updated.Status != domain.ExceptionStatusAssigned {
+		t.Errorf("status = %s", updated.Status)
+	}
+
+	store.assignCalled = false
+	_, err = service.Assign(ctx, tenant, analystViewer(userID), audit, store.exception.ID, AssignInput{AssigneeID: &otherID})
+	if !errors.Is(err, ErrForbidden) {
+		t.Fatalf("Assign(other) error = %v, want ErrForbidden", err)
+	}
+	if store.assignCalled {
+		t.Error("repository must not be called for forbidden assignment")
+	}
+
+	store.exception.AssigneeID = &otherID
+	_, err = service.Assign(ctx, tenant, analystViewer(userID), audit, store.exception.ID, AssignInput{})
+	if !errors.Is(err, repository.ErrNotFound) {
+		t.Fatalf("Assign(invisible) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestAssignSupervisorValidation(t *testing.T) {
+	ctx := context.Background()
+	tenant := testTenant(t)
+	supervisorID := uuid.New()
+	targetID := uuid.New()
+	store := &fakeStore{
+		exception: domain.ExceptionCase{ID: uuid.New(), Status: domain.ExceptionStatusOpen},
+		user:      domain.User{ID: targetID, Status: domain.UserStatusActive},
+		roles:     []domain.Role{{Name: domain.RoleAnalyst}},
+		assigned:  domain.ExceptionCase{ID: uuid.New(), Status: domain.ExceptionStatusAssigned, AssigneeID: &targetID},
+	}
+	service := NewService(store)
+	supervisor := Viewer{UserID: &supervisorID, Roles: []domain.Role{{Name: domain.RoleSupervisor}}}
+	audit := repository.AuditInfo{ActorType: domain.AuditActorUser, ActorID: &supervisorID}
+	if _, err := service.Assign(ctx, tenant, supervisor, audit, store.exception.ID, AssignInput{AssigneeID: &targetID}); err != nil {
+		t.Fatalf("Assign(supervisor) error = %v", err)
+	}
+	if !store.assignCalled || store.assignParams.AssigneeID != targetID {
+		t.Errorf("assign params = %+v", store.assignParams)
+	}
+
+	store.assignCalled = false
+	store.roles = []domain.Role{{Name: domain.RoleAdmin}}
+	_, err := service.Assign(ctx, tenant, supervisor, audit, store.exception.ID, AssignInput{AssigneeID: &targetID})
+	var validation *ValidationError
+	if !errors.As(err, &validation) || len(validation.Fields) == 0 || validation.Fields[0].Field != "assignee_id" {
+		t.Fatalf("Assign(admin target) error = %v, want assignee_id ValidationError", err)
+	}
+	if store.assignCalled {
+		t.Error("repository must not be called for invalid assignee")
+	}
+
+	store.roles = []domain.Role{{Name: domain.RoleAnalyst}}
+	store.userErr = repository.ErrNotFound
+	_, err = service.Assign(ctx, tenant, supervisor, audit, store.exception.ID, AssignInput{AssigneeID: &targetID})
+	if !errors.As(err, &validation) {
+		t.Fatalf("Assign(missing user) error = %v, want ValidationError", err)
+	}
+
+	store.userErr = nil
+	store.user.Status = domain.UserStatusDisabled
+	_, err = service.Assign(ctx, tenant, supervisor, audit, store.exception.ID, AssignInput{AssigneeID: &targetID})
+	if !errors.As(err, &validation) {
+		t.Fatalf("Assign(disabled user) error = %v, want ValidationError", err)
+	}
+
+	admin := Viewer{UserID: &supervisorID, Roles: []domain.Role{{Name: domain.RoleAdmin}}}
+	if _, err := service.Assign(ctx, tenant, admin, audit, store.exception.ID, AssignInput{AssigneeID: &targetID}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("Assign(admin actor) error = %v, want ErrForbidden", err)
 	}
 }
 
