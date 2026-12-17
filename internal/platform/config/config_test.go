@@ -2,6 +2,7 @@ package config
 
 import (
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 )
@@ -251,6 +252,20 @@ func TestLoadProductionRequiresDatabaseURL(t *testing.T) {
 
 	if _, err := Load(); err == nil {
 		t.Fatal("Load() error = nil, want error")
+	}
+}
+
+func TestWebhookSecretValidationDoesNotLeakSecret(t *testing.T) {
+	clearEnv(t)
+	secret := "short-secret-value-do-not-leak"
+	t.Setenv("WEBHOOK_SECRET_ALPHA", secret)
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("Load() error = nil, want short secret validation error")
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Errorf("validation error leaks secret value: %v", err)
 	}
 }
 

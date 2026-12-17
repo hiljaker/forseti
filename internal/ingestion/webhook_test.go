@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -107,6 +108,9 @@ func TestWebhookRejectsInvalidInput(t *testing.T) {
 			_, err := service.Accept(context.Background(), test.input)
 			if !errors.Is(err, test.want) {
 				t.Errorf("error = %v, want %v", err, test.want)
+			}
+			if err != nil && strings.Contains(err.Error(), secret) {
+				t.Errorf("error leaks webhook secret: %v", err)
 			}
 		})
 	}
