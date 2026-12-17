@@ -142,6 +142,15 @@ for _ in $(seq 1 60); do
 done
 curl -fsS -o /dev/null "http://localhost:${WEB_PORT}/login"
 
+echo "checking dashboard security headers"
+login_headers="$(curl -fsSI "http://localhost:${WEB_PORT}/login")"
+for header in "x-content-type-options: nosniff" "x-frame-options: deny" "referrer-policy: no-referrer" "strict-transport-security: max-age=31536000"; do
+	if ! grep -qi "$header" <<<"$login_headers"; then
+		echo "missing security header: $header" >&2
+		exit 1
+	fi
+done
+
 echo "running Playwright"
 (
 	cd "$ROOT/dashboard"

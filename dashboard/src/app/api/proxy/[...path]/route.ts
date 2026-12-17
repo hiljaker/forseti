@@ -1,10 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { stripCookieDomain } from "@/lib/api/proxy-cookie";
 import { buildProxyUrl, ProxyPathError } from "@/lib/api/proxy-url";
 import { getApiInternalUrl } from "@/lib/config/env";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+export const preferredRegion = "sin1";
+export const maxDuration = 30;
 
 const forwardedRequestHeaders = [
   "accept",
@@ -13,6 +16,10 @@ const forwardedRequestHeaders = [
   "authorization",
   "idempotency-key",
   "x-request-id",
+  "origin",
+  "referer",
+  "x-forwarded-for",
+  "x-real-ip",
 ] as const;
 
 const forwardedResponseHeaders = [
@@ -87,7 +94,10 @@ async function proxyRequest(request: NextRequest, context: RouteContext): Promis
     }
   }
   for (const cookie of upstream.headers.getSetCookie()) {
-    responseHeaders.append("set-cookie", cookie);
+    const sanitized = stripCookieDomain(cookie);
+    if (sanitized) {
+      responseHeaders.append("set-cookie", sanitized);
+    }
   }
 
   const body = upstream.status === 204 || upstream.status === 304 ? null : await upstream.arrayBuffer();

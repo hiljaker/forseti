@@ -404,7 +404,7 @@ Prasyarat akun: Vercel, Render, Neon, CloudAMQP, Cloudflare, UptimeRobot, opsion
 2. Buat CloudAMQP RabbitMQ; simpan `RABBITMQ_URL` (`amqps`).
 3. Buat bucket R2; aktifkan CORS untuk origin Vercel; simpan endpoint/key.
 4. Deploy Render web service memakai Blueprint [`render.yaml`](../render.yaml): image `deploy/docker/Dockerfile`, region `singapore`, plan free, health check `/healthz`, `preDeployCommand: /app/migrate up`, dan `RUN_WORKER=true` (API + worker dalam satu proses). Isi env `sync: false` mengikuti `.env.render.example`; readiness `/readyz`.
-5. Deploy Vercel dari folder `dashboard` dengan `API_INTERNAL_URL` ke URL Render.
+5. Deploy Vercel dari folder `dashboard` dengan `API_INTERNAL_URL` ke URL Render. `dashboard/vercel.json` memakai region `sin1`; route `/api/proxy` berjalan same-origin (`preferredRegion = sin1`, `maxDuration = 30`), meneruskan `Origin`/`Set-Cookie`, menghapus atribut `Domain` (cookie host-only, `HttpOnly`, `Secure`, `SameSite=Lax`), dan `next.config.ts` memasang security headers (nosniff, frame DENY, referrer no-referrer, HSTS, permissions policy).
 6. Pasang UptimeRobot ping `/healthz` tiap 5–10 menit.
 7. Smoke test: login → import → run → exception → approval → close.
 8. Opsional: OTel ke Grafana Cloud.

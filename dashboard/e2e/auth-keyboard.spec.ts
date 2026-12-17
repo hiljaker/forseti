@@ -36,6 +36,15 @@ test.describe("login dan keyboard navigation", () => {
     await expect(page.getByRole("heading", { name: "Ringkasan operasional" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Lima angka utama" })).toBeVisible();
 
+    const sessionCookie = (await page.context().cookies()).find(
+      (cookie) => cookie.name === "forseti_session",
+    );
+    expect(sessionCookie).toBeTruthy();
+    expect(sessionCookie?.domain).toBe("localhost");
+    expect(sessionCookie?.path).toBe("/");
+    expect(sessionCookie?.httpOnly).toBe(true);
+    expect(sessionCookie?.sameSite).toBe("Lax");
+
     const skipLink = page.getByRole("link", { name: "Lewati ke konten utama" });
     await page.goto("/dashboard");
     await tabUntilFocused(page, skipLink);
