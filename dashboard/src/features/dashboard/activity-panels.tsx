@@ -21,7 +21,7 @@ import {
 } from "@/lib/domain/status";
 import { formatDateTime, formatDateRange, formatDuration } from "@/lib/format/date";
 import { formatCount } from "@/lib/format/money";
-import { fontFamilies, ledgerPalette } from "@/theme/tokens";
+import { fontFamilies, palette } from "@/theme/tokens";
 
 function PanelShell({
   title,
@@ -35,7 +35,7 @@ function PanelShell({
   children: ReactNode;
 }) {
   return (
-    <Paper component="section" sx={{ p: 2.5, height: "100%" }}>
+    <Paper component="section" sx={{ p: { xs: 2, md: 2.5 }, height: "100%" }}>
       <Box
         sx={{
           display: "flex",
@@ -47,7 +47,7 @@ function PanelShell({
         <Typography variant="h3" component="h2">
           {title}
         </Typography>
-        <Link href={linkHref} className="link-accent" style={{ fontSize: "0.78rem" }}>
+        <Link href={linkHref} className="link-accent" style={{ fontSize: "0.75rem" }}>
           {linkLabel}
         </Link>
       </Box>
@@ -62,9 +62,9 @@ export function RecentRunsPanel({ runs }: { runs: ReconciliationRun[] }) {
     .reverse()
     .map((run) => ({
       id: run.id,
-      label: `${run.layer.slice(0, 3)}#${run.run_number}`,
+      label: `${run.layer.slice(0, 3)}#${run.run_number} · ${run.id.slice(-4)}`,
       value: run.exception_count,
-      color: run.exception_count > 0 ? ledgerPalette.rust : ledgerPalette.green,
+      color: run.exception_count > 0 ? palette.danger : palette.inkFaint,
     }));
 
   return (
@@ -125,12 +125,12 @@ function importChartItems(imports: ImportBatch[]): MiniBarItem[] {
     counts.set(item.status, (counts.get(item.status) ?? 0) + 1);
   }
   const order = [
-    ["completed", ledgerPalette.green],
-    ["completed_with_errors", ledgerPalette.ochre],
-    ["failed", ledgerPalette.rust],
-    ["received", ledgerPalette.slate],
-    ["parsing", ledgerPalette.slate],
-    ["validating", ledgerPalette.slate],
+    ["completed", palette.tieAccent],
+    ["completed_with_errors", palette.warning],
+    ["failed", palette.danger],
+    ["received", palette.info],
+    ["parsing", palette.info],
+    ["validating", palette.info],
   ] as const;
   return order
     .map(([status, color]) => ({

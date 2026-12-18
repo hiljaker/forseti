@@ -380,7 +380,7 @@ export function SettingsRulesWindowsSection({
             onClick={() => {
               void toggleWindow(row.original);
             }}
-            sx={{ minHeight: 28, px: 1.25, fontSize: "0.74rem" }}
+            sx={{ px: 1.25, fontSize: "0.74rem" }}
           >
             {row.original.status === "active" ? "Nonaktifkan" : "Aktifkan"}
           </Button>
@@ -453,7 +453,7 @@ export function SettingsRulesWindowsSection({
             onClick={() => {
               void toggleRule(row.original);
             }}
-            sx={{ minHeight: 28, px: 1.25, fontSize: "0.74rem" }}
+            sx={{ px: 1.25, fontSize: "0.74rem" }}
           >
             {row.original.status === "active" ? "Nonaktifkan" : "Aktifkan"}
           </Button>
@@ -478,7 +478,7 @@ export function SettingsRulesWindowsSection({
         {windowsQuery.isPending ? (
           <TableSkeleton rows={3} columns={7} />
         ) : windowsQuery.isError ? (
-          <QueryErrorNotice message="Expected windows tidak dapat dimuat." />
+          <QueryErrorNotice message="Expected windows tidak dapat dimuat." onRetry={() => { void windowsQuery.refetch(); }} />
         ) : (
           <DataTable
             columns={windowColumns}
@@ -513,7 +513,7 @@ export function SettingsRulesWindowsSection({
         {rulesQuery.isPending ? (
           <TableSkeleton rows={3} columns={6} />
         ) : rulesQuery.isError ? (
-          <QueryErrorNotice message="Matching rules tidak dapat dimuat." />
+          <QueryErrorNotice message="Matching rules tidak dapat dimuat." onRetry={() => { void rulesQuery.refetch(); }} />
         ) : (
           <DataTable
             columns={ruleColumns}

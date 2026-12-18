@@ -139,7 +139,7 @@ export function DataTable<TData extends RowData>({
           <TableBody>
             {rows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={columnCount} sx={{ py: 5, textAlign: "center" }}>
+                <TableCell colSpan={columnCount} sx={{ py: 6, px: 2, textAlign: "center" }}>
                   {emptyState ?? (
                     <Typography variant="body2" color="text.secondary">
                       Belum ada data untuk ditampilkan.
@@ -158,7 +158,11 @@ export function DataTable<TData extends RowData>({
                         sx={{
                           ...alignmentSx(meta?.align),
                           ...(meta?.mono
-                            ? { fontFamily: fontFamilies.mono, fontSize: "0.78rem" }
+                            ? {
+                                fontFamily: fontFamilies.mono,
+                                fontSize: "0.76rem",
+                                fontVariantNumeric: "tabular-nums",
+                              }
                             : {}),
                         }}
                       >

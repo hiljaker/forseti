@@ -1,6 +1,7 @@
 "use client";
 
 import Box from "@mui/material/Box";
+import Paper from "@mui/material/Paper";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
 import Typography from "@mui/material/Typography";
@@ -76,7 +77,7 @@ export function SettingsView({
         </Typography>
       </Box>
 
-      <Box sx={{ borderBottom: "1px solid", borderColor: "divider" }}>
+      <Paper sx={{ px: 1.5, pt: 0.5 }}>
         <Tabs
           value={currentTab}
           onChange={(_, value: SettingsTab) => handleTabChange(value)}
@@ -90,7 +91,7 @@ export function SettingsView({
               <Tab key={item.value} label={item.label} value={item.value} />
             ))}
         </Tabs>
-      </Box>
+      </Paper>
 
       {currentTab === "accounts" ? (
         <SettingsAccountsSection

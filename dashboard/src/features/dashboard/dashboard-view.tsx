@@ -24,6 +24,7 @@ import { DashboardExceptionsPanel } from "./exceptions-panel";
 import { DashboardKpiStrip } from "./kpi-strip";
 import { DashboardLayerCards } from "./layer-cards";
 import { NeedsAttentionPanel } from "./needs-attention";
+import { DashboardPositionPanel } from "./position-panel";
 
 function errorMessage(error: unknown, fallback: string): string {
   return error ? normalizeApiError(error).message : fallback;
@@ -78,9 +79,9 @@ function KpiSkeleton() {
   );
 }
 
-function PanelSkeleton({ lines = 4 }: { lines?: number }) {
+function PanelSkeleton({ lines = 4, height }: { lines?: number; height?: number | string }) {
   return (
-    <Paper sx={{ p: 2.5, height: "100%" }}>
+    <Paper sx={{ p: 2.5, height: height ?? "100%" }}>
       <Skeleton variant="text" width="34%" height={28} />
       <Stack spacing={1.25} sx={{ mt: 2 }}>
         {Array.from({ length: lines }, (_, index) => (
@@ -91,18 +92,17 @@ function PanelSkeleton({ lines = 4 }: { lines?: number }) {
   );
 }
 
-function LayerCardsSkeleton() {
+function SummaryPositionSkeleton() {
   return (
     <Box
       sx={{
         display: "grid",
-        gridTemplateColumns: { xs: "1fr", md: "repeat(3, minmax(0, 1fr))" },
-        gap: 2,
+        gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1.35fr) minmax(320px, 0.85fr)" },
+        gap: 3,
       }}
     >
-      {Array.from({ length: 3 }, (_, index) => (
-        <PanelSkeleton key={index} lines={4} />
-      ))}
+      <PanelSkeleton lines={6} height={260} />
+      <PanelSkeleton lines={5} height={260} />
     </Box>
   );
 }
@@ -175,26 +175,38 @@ export function DashboardView({ canDecideApprovals }: { canDecideApprovals: bool
         component="header"
         sx={{
           display: "flex",
-          alignItems: "flex-start",
+          alignItems: "flex-end",
           justifyContent: "space-between",
           gap: 2,
           flexWrap: "wrap",
         }}
       >
-        <Box>
-          <Typography variant="h2" component="h2">
+        <Box sx={{ minWidth: 0 }}>
+          <Typography
+            variant="h2"
+            component="h2"
+            sx={{
+              fontSize: { xs: "1.75rem", md: "2rem" },
+              lineHeight: 1.05,
+              letterSpacing: "-0.035em",
+            }}
+          >
             Ringkasan operasional
           </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            sx={{ mt: 1, maxWidth: "65ch" }}
+          >
             Posisi rekonsiliasi seluruh provider dan bank.
           </Typography>
           {summaryQuery.data ? (
-            <Box sx={{ mt: 1 }}>
+            <Box sx={{ mt: 1.25 }}>
               <LastRunNote lastRun={summaryQuery.data.last_run} />
             </Box>
           ) : null}
         </Box>
-        <LinkButton href="/exceptions" variant="outlined" size="small">
+        <LinkButton href="/exceptions" variant="contained">
           Buka exception
         </LinkButton>
       </Box>
@@ -221,15 +233,30 @@ export function DashboardView({ canDecideApprovals }: { canDecideApprovals: bool
             error={summaryQuery.error}
             onRetry={retryAll}
             errorFallback="Rincian layer tidak dapat dimuat."
-            skeleton={<LayerCardsSkeleton />}
+            skeleton={<SummaryPositionSkeleton />}
           >
-            {summaryQuery.data ? <DashboardLayerCards layers={summaryQuery.data.layers} /> : null}
+            {summaryQuery.data ? (
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: {
+                    xs: "1fr",
+                    lg: "minmax(0, 1.35fr) minmax(320px, 0.85fr)",
+                  },
+                  gap: 3,
+                  alignItems: "stretch",
+                }}
+              >
+                <DashboardLayerCards layers={summaryQuery.data.layers} />
+                <DashboardPositionPanel summary={summaryQuery.data} />
+              </Box>
+            ) : null}
           </SectionState>
 
           <Box
             sx={{
               display: "grid",
-              gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 0.95fr) minmax(0, 1.05fr)" },
+              gridTemplateColumns: { xs: "1fr", lg: "repeat(2, minmax(0, 1fr))" },
               gap: 3,
               alignItems: "stretch",
             }}

@@ -147,7 +147,7 @@ export function SettingsAPIKeysSection() {
             onClick={() => {
               void revoke(row.original);
             }}
-            sx={{ minHeight: 28, px: 1.25, fontSize: "0.74rem" }}
+            sx={{ px: 1.25, fontSize: "0.74rem" }}
           >
             Revoke
           </Button>
@@ -184,7 +184,7 @@ export function SettingsAPIKeysSection() {
       {keysQuery.isPending ? (
         <TableSkeleton rows={3} columns={5} />
       ) : keysQuery.isError ? (
-        <QueryErrorNotice message="API keys tidak dapat dimuat." />
+        <QueryErrorNotice message="API keys tidak dapat dimuat." onRetry={() => { void keysQuery.refetch(); }} />
       ) : (
         <DataTable
           columns={columns}

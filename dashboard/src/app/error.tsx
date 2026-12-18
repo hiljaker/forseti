@@ -28,26 +28,35 @@ export default function AppError({
         display: "grid",
         placeItems: "center",
         px: 2,
+        py: 6,
         backgroundColor: "background.default",
       }}
     >
-      <Paper sx={{ p: 3, maxWidth: 480 }}>
-        <Typography variant="h2" component="h1">
-          Halaman tidak dapat dimuat
+      <Box sx={{ width: "100%", maxWidth: 480 }}>
+        <Typography
+          component="p"
+          sx={{ mb: 3, fontSize: "1.0625rem", fontWeight: 700, letterSpacing: "-0.03em" }}
+        >
+          FORSETI
         </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          API atau sesi mungkin sedang bermasalah. Coba muat ulang halaman; bila masih
-          gagal, periksa koneksi ke server FORSETI.
-        </Typography>
-        <Stack direction="row" spacing={1} sx={{ mt: 2.5 }}>
-          <Button variant="contained" size="small" onClick={reset}>
-            Coba lagi
-          </Button>
-          <LinkButton href="/dashboard" variant="outlined" size="small">
-            Kembali ke dashboard
-          </LinkButton>
-        </Stack>
-      </Paper>
+        <Paper sx={{ p: { xs: 3, sm: 4 } }}>
+          <Typography variant="h2" component="h1" sx={{ fontSize: "1.5rem" }}>
+            Halaman tidak dapat dimuat
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1, maxWidth: "44ch" }}>
+            API atau sesi mungkin sedang bermasalah. Coba muat ulang halaman; bila masih
+            gagal, periksa koneksi ke server FORSETI.
+          </Typography>
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} sx={{ mt: 3 }}>
+            <Button variant="contained" onClick={reset}>
+              Coba lagi
+            </Button>
+            <LinkButton href="/dashboard" variant="outlined">
+              Kembali ke dashboard
+            </LinkButton>
+          </Stack>
+        </Paper>
+      </Box>
     </Box>
   );
 }

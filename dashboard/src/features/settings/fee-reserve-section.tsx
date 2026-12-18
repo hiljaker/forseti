@@ -473,7 +473,7 @@ export function SettingsFeeReserveSection({
             {feeQuery.isPending ? (
               <TableSkeleton rows={3} columns={7} />
             ) : feeQuery.isError ? (
-              <QueryErrorNotice message="Fee schedule tidak dapat dimuat." />
+              <QueryErrorNotice message="Fee schedule tidak dapat dimuat." onRetry={() => { void feeQuery.refetch(); }} />
             ) : (
               <DataTable
                 columns={feeColumns}
@@ -503,7 +503,7 @@ export function SettingsFeeReserveSection({
             {reserveQuery.isPending ? (
               <TableSkeleton rows={3} columns={8} />
             ) : reserveQuery.isError ? (
-              <QueryErrorNotice message="Reserve policy tidak dapat dimuat." />
+              <QueryErrorNotice message="Reserve policy tidak dapat dimuat." onRetry={() => { void reserveQuery.refetch(); }} />
             ) : (
               <DataTable
                 columns={reserveColumns}

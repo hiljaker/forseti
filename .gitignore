@@ -20,3 +20,6 @@ e2e-compose.log
 .DS_Store
 .idea/
 .vscode/
+
+# Impeccable working material
+.impeccable/

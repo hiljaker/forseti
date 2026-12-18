@@ -1,11 +1,10 @@
 "use client";
 
 import Box from "@mui/material/Box";
-import MenuItem from "@mui/material/MenuItem";
+import Button from "@mui/material/Button";
 import Paper from "@mui/material/Paper";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
-import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { useQuery } from "@tanstack/react-query";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -14,10 +13,9 @@ import { QueryErrorNotice } from "@/components/feedback/query-error-notice";
 import { getBrowserQueries } from "@/lib/query/browser";
 
 import { ApprovalCard } from "./approval-card";
+import { ApprovalFilterBar } from "./filter-bar";
 import {
   approvalApiFilters,
-  approvalEntityFilters,
-  approvalStatusFilters,
   buildApprovalQueryString,
   parseApprovalSearchParams,
   type ApprovalQueueQuery,
@@ -62,52 +60,14 @@ export function ApprovalsView() {
         </Typography>
       </Box>
 
-      <Paper component="section" aria-label="Filter approval" sx={{ p: 2 }}>
-        <Box
-          sx={{
-            display: "grid",
-            gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 220px))" },
-            gap: 1.5,
-          }}
-        >
-          <TextField
-            select
-            label="Entity type"
-            value={query.entity_type ?? ""}
-            onChange={(event) => {
-              const value = event.target.value;
-              const entityType = approvalEntityFilters.find((item) => item.value === value)?.value;
-              goTo({ ...query, ...(entityType ? { entity_type: entityType } : {}) });
-            }}
-            fullWidth
-          >
-            <MenuItem value="">Semua entity</MenuItem>
-            {approvalEntityFilters.map((item) => (
-              <MenuItem key={item.value} value={item.value}>
-                {item.label}
-              </MenuItem>
-            ))}
-          </TextField>
-          <TextField
-            select
-            label="Status"
-            value={query.status}
-            onChange={(event) => {
-              const status = approvalStatusFilters.find((item) => item.value === event.target.value);
-              if (status) {
-                goTo({ ...query, status: status.value });
-              }
-            }}
-            fullWidth
-          >
-            {approvalStatusFilters.map((item) => (
-              <MenuItem key={item.value} value={item.value}>
-                {item.label}
-              </MenuItem>
-            ))}
-          </TextField>
-        </Box>
-      </Paper>
+      <ApprovalFilterBar
+        key={buildApprovalQueryString(query)}
+        query={query}
+        onApply={(next) => {
+          goTo({ entity_type: next.entity_type, status: next.status });
+        }}
+        onReset={() => goTo({ status: "pending" })}
+      />
 
       {approvalsQuery.isPending ? (
         <ApprovalSkeleton />
@@ -120,9 +80,38 @@ export function ApprovalsView() {
         />
       ) : approvals.length === 0 ? (
         <Paper sx={{ p: 3 }}>
-          <Typography variant="body2" color="text.secondary">
-            Tidak ada approval untuk filter ini.
-          </Typography>
+          <Stack spacing={1.5} alignItems="flex-start">
+            <Typography variant="body2" color="text.secondary">
+              {query.entity_type || query.status !== "pending"
+                ? "Tidak ada approval untuk filter ini."
+                : "Tidak ada approval pending saat ini."}
+            </Typography>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+              {query.entity_type || query.status !== "pending" ? (
+                <Button
+                  variant="outlined"
+                  size="small"
+                  onClick={() => goTo({ status: "pending" })}
+                >
+                  Reset filter
+                </Button>
+              ) : null}
+              {query.status !== "all" ? (
+                <Button
+                  variant="text"
+                  size="small"
+                  onClick={() =>
+                    goTo({
+                      ...(query.entity_type ? { entity_type: query.entity_type } : {}),
+                      status: "all",
+                    })
+                  }
+                >
+                  Lihat semua status
+                </Button>
+              ) : null}
+            </Stack>
+          </Stack>
         </Paper>
       ) : (
         <Stack spacing={2}>

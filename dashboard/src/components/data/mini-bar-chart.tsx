@@ -4,7 +4,7 @@ import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 
-import { fontFamilies } from "@/theme/tokens";
+import { fontFamilies, palette } from "@/theme/tokens";
 
 export type MiniBarItem = {
   id?: string;
@@ -17,18 +17,30 @@ export function MiniBarChart({
   title,
   items,
   valueFormatter,
+  dark = false,
 }: {
   title: string;
   items: MiniBarItem[];
   valueFormatter?: (value: number) => string;
+  dark?: boolean;
 }) {
   const maxValue = Math.max(1, ...items.map((item) => item.value));
+  const labelColor = dark ? palette.onDarkMuted : palette.inkMuted;
+  const trackColor = dark ? palette.darkLine : palette.surface3;
   return (
     <Box>
-      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+      <Typography
+        sx={{
+          fontSize: "0.6875rem",
+          fontWeight: 600,
+          letterSpacing: "0.06em",
+          textTransform: "uppercase",
+          color: labelColor,
+        }}
+      >
         {title}
       </Typography>
-      <Stack spacing={0.75} sx={{ mt: 1 }}>
+      <Stack spacing={0.85} sx={{ mt: 1.25 }}>
         {items.map((item, index) => {
           const widthPercent = item.value === 0 ? 0 : Math.max(4, (item.value / maxValue) * 100);
           return (
@@ -36,23 +48,29 @@ export function MiniBarChart({
               key={item.id ?? `${item.label}-${index}`}
               sx={{
                 display: "grid",
-                gridTemplateColumns: "72px minmax(0, 1fr) 36px",
+                gridTemplateColumns: "104px minmax(0, 1fr) 40px",
                 alignItems: "center",
-                gap: 1,
+                gap: 1.25,
               }}
             >
-              <Typography variant="caption" color="text.secondary" noWrap>
+              <Typography
+                sx={{
+                  fontSize: "0.72rem",
+                  lineHeight: 1.25,
+                  color: labelColor,
+                  whiteSpace: "normal",
+                  overflowWrap: "anywhere",
+                }}
+              >
                 {item.label}
               </Typography>
               <Box
                 role="img"
                 aria-label={`${item.label}: ${valueFormatter ? valueFormatter(item.value) : item.value}`}
                 sx={{
-                  height: 7,
-                  borderRadius: 1,
-                  backgroundColor: "background.default",
-                  border: "1px solid",
-                  borderColor: "divider",
+                  height: 6,
+                  borderRadius: 3,
+                  backgroundColor: trackColor,
                   overflow: "hidden",
                 }}
               >
@@ -60,17 +78,18 @@ export function MiniBarChart({
                   sx={{
                     width: `${widthPercent}%`,
                     height: "100%",
-                    backgroundColor: item.color ?? "primary.main",
-                    transition: "width 160ms cubic-bezier(0.2, 0, 0, 1)",
+                    backgroundColor: item.color ?? palette.tieAccent,
+                    transition: `width ${dark ? "240ms" : "180ms"} cubic-bezier(0.2, 0, 0, 1)`,
                   }}
                 />
               </Box>
               <Typography
                 sx={{
                   fontFamily: fontFamilies.mono,
-                  fontSize: "0.72rem",
+                  fontSize: "0.7rem",
                   textAlign: "right",
                   fontVariantNumeric: "tabular-nums",
+                  color: dark ? palette.onDark : palette.ink,
                 }}
               >
                 {valueFormatter ? valueFormatter(item.value) : item.value}

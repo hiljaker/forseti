@@ -3,12 +3,10 @@
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import LinearProgress from "@mui/material/LinearProgress";
-import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
-import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -29,13 +27,13 @@ import { layerLabel } from "@/lib/domain/status";
 import { formatDate, formatDateRange } from "@/lib/format/date";
 import { formatCount, formatMinor, formatPercent, formatSignedMinor } from "@/lib/format/money";
 import { getBrowserQueries } from "@/lib/query/browser";
-import { ledgerPalette } from "@/theme/tokens";
+import { fontFamilies, palette } from "@/theme/tokens";
 
+import { ReportsFilterBar } from "./filter-bar";
 import {
   buildReportsQueryString,
   parseReportsSearchParams,
   reportExportHref,
-  reportLayerValues,
   reportSections,
   reportsApiFilters,
   type ReportsQuery,
@@ -59,7 +57,7 @@ function Fact({ label, value }: { label: string; value: string }) {
       <Typography
         sx={{
           mt: 0.5,
-          fontFamily: "var(--font-plex-mono)",
+          fontFamily: fontFamilies.mono,
           fontSize: "1.05rem",
           fontWeight: 600,
           fontVariantNumeric: "tabular-nums",
@@ -73,10 +71,10 @@ function Fact({ label, value }: { label: string; value: string }) {
 
 function AgingSection({ report }: { report: ExceptionAgingReport }) {
   const bucketColors: Record<string, string> = {
-    "0-1d": ledgerPalette.green,
-    "1-3d": ledgerPalette.slate,
-    "3-7d": ledgerPalette.ochre,
-    ">7d": ledgerPalette.rust,
+    "0-1d": palette.info,
+    "1-3d": palette.inkMuted,
+    "3-7d": palette.warning,
+    ">7d": palette.danger,
   };
   return (
     <Stack spacing={2}>
@@ -101,7 +99,7 @@ function AgingSection({ report }: { report: ExceptionAgingReport }) {
             items={report.buckets.map((bucket) => ({
               label: bucket.bucket,
               value: bucket.count,
-              color: bucketColors[bucket.bucket] ?? ledgerPalette.slate,
+              color: bucketColors[bucket.bucket] ?? palette.info,
             }))}
           />
         </Box>
@@ -229,7 +227,7 @@ function SettlementVarianceSection({ report }: { report: SettlementVarianceRepor
         <span
           style={{
             color:
-              row.original.variance_minor !== 0 ? ledgerPalette.rust : "inherit",
+              row.original.variance_minor !== 0 ? palette.danger : "inherit",
             fontWeight: row.original.variance_minor !== 0 ? 600 : 400,
           }}
         >
@@ -328,7 +326,7 @@ function BankStatusSection({ report }: { report: BankStatusReport }) {
       cell: ({ row }) => (
         <span
           style={{
-            color: row.original.awaiting_minor > 0 ? ledgerPalette.rust : "inherit",
+            color: row.original.awaiting_minor > 0 ? palette.danger : "inherit",
             fontWeight: row.original.awaiting_minor > 0 ? 600 : 400,
           }}
         >
@@ -455,81 +453,21 @@ export function ReportsView() {
         </Tabs>
       </Paper>
 
-      <Paper component="section" aria-label="Filter laporan" sx={{ p: 2 }}>
-        <Box
-          sx={{
-            display: "grid",
-            gridTemplateColumns: { xs: "1fr", sm: "repeat(3, minmax(0, 220px)) auto" },
-            gap: 1.5,
-            alignItems: "center",
-          }}
-        >
-          <TextField
-            select
-            label="Periode"
-            value={query.period_id ?? ""}
-            onChange={(event) =>
-              goTo({ ...query, period_id: event.target.value || undefined })
-            }
-            fullWidth
-          >
-            <MenuItem value="">Semua periode</MenuItem>
-            {periods.map((period) => (
-              <MenuItem key={period.id} value={period.id}>
-                {formatDateRange(period.start_date, period.end_date)}
-              </MenuItem>
-            ))}
-          </TextField>
-          <TextField
-            select
-            label="Provider account"
-            value={query.provider_account_id ?? ""}
-            onChange={(event) =>
-              goTo({ ...query, provider_account_id: event.target.value || undefined })
-            }
-            fullWidth
-          >
-            <MenuItem value="">Semua provider</MenuItem>
-            {providerAccounts.map((account) => (
-              <MenuItem key={account.id} value={account.id}>
-                {account.name}
-              </MenuItem>
-            ))}
-          </TextField>
-          <TextField
-            select
-            label="Layer"
-            value={query.layer ?? ""}
-            onChange={(event) => {
-              const value = event.target.value;
-              goTo({
-                ...query,
-                layer: reportLayerValues.find((item) => item === value),
-              });
-            }}
-            fullWidth
-          >
-            <MenuItem value="">Semua layer</MenuItem>
-            {reportLayerValues.map((value) => (
-              <MenuItem key={value} value={value}>
-                {layerLabel(value)}
-              </MenuItem>
-            ))}
-          </TextField>
-          <Box>
-            <Button
-              variant="text"
-              size="small"
-              disabled={!query.period_id && !query.provider_account_id && !query.layer}
-              onClick={() =>
-                goTo({ section: query.section, layer: undefined, period_id: undefined, provider_account_id: undefined })
-              }
-            >
-              Reset
-            </Button>
-          </Box>
-        </Box>
-      </Paper>
+      <ReportsFilterBar
+        key={buildReportsQueryString({ ...query, section: "aging" })}
+        query={query}
+        periods={periods}
+        providerAccounts={providerAccounts}
+        onApply={(next) => {
+          goTo({
+            ...query,
+            period_id: next.period_id,
+            provider_account_id: next.provider_account_id,
+            layer: next.layer,
+          });
+        }}
+        onReset={() => goTo({ section: query.section })}
+      />
 
       {activeQuery.isFetching && !activeQuery.isPending ? (
         <LinearProgress aria-label="Memuat laporan" />

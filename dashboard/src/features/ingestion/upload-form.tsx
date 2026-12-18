@@ -182,26 +182,101 @@ export function ImportUploadForm({
           <Controller
             control={control}
             name="file"
-            render={({ field: { ref, onChange, onBlur, name }, fieldState: { error } }) => (
-              <TextField
-                inputRef={ref}
-                name={name}
-                type="file"
-                label="File CSV/XLSX"
-                fullWidth
-                disabled={isSubmitting}
-                onChange={(event) => {
-                  const target = event.target;
-                  onChange(target instanceof HTMLInputElement ? (target.files?.[0] ?? null) : null);
-                }}
-                onBlur={onBlur}
-                error={Boolean(error)}
-                helperText={error?.message}
-                slotProps={{
-                  htmlInput: { accept: ".csv,.xlsx" },
-                  inputLabel: { shrink: true },
-                }}
-              />
+            render={({ field: { ref, onChange, onBlur, name, value }, fieldState: { error } }) => (
+              <Box>
+                <Typography
+                  component="label"
+                  htmlFor="import-file"
+                  sx={{
+                    display: "block",
+                    mb: 0.75,
+                    fontSize: "0.8125rem",
+                    color: "text.secondary",
+                  }}
+                >
+                  File CSV/XLSX
+                </Typography>
+                <Box
+                  sx={{
+                    position: "relative",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 1.5,
+                    minHeight: 48,
+                    px: 1.5,
+                    py: 1,
+                    border: "1px solid",
+                    borderColor: error ? "error.main" : "divider",
+                    borderRadius: 1,
+                    backgroundColor: "background.paper",
+                    "&:focus-within": {
+                      outline: "2px solid",
+                      outlineColor: "primary.main",
+                      outlineOffset: 2,
+                    },
+                  }}
+                >
+                  <Box
+                    component="span"
+                    aria-hidden="true"
+                    sx={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      minHeight: 30,
+                      px: 1.5,
+                      border: "1px solid",
+                      borderColor: "divider",
+                      borderRadius: 1,
+                      fontSize: "0.78125rem",
+                      fontWeight: 600,
+                      flexShrink: 0,
+                    }}
+                  >
+                    Pilih file
+                  </Box>
+                  <Typography
+                    variant="body2"
+                    color={value ? "text.primary" : "text.secondary"}
+                    noWrap
+                    sx={{ minWidth: 0, flex: 1 }}
+                  >
+                    {value ? value.name : "Belum ada file dipilih"}
+                  </Typography>
+                  <Box
+                    component="input"
+                    ref={ref}
+                    id="import-file"
+                    name={name}
+                    type="file"
+                    accept=".csv,.xlsx"
+                    disabled={isSubmitting}
+                    aria-label="File CSV/XLSX"
+                    onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
+                      onChange(event.target.files?.[0] ?? null);
+                    }}
+                    onBlur={onBlur}
+                    sx={{
+                      position: "absolute",
+                      inset: 0,
+                      width: "100%",
+                      height: "100%",
+                      opacity: 0,
+                      cursor: isSubmitting ? "not-allowed" : "pointer",
+                      "&:disabled": { cursor: "not-allowed" },
+                    }}
+                  />
+                </Box>
+                {error?.message ? (
+                  <Typography
+                    variant="caption"
+                    color="error"
+                    sx={{ display: "block", mt: 0.75 }}
+                  >
+                    {error.message}
+                  </Typography>
+                ) : null}
+              </Box>
             )}
           />
 

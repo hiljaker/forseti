@@ -8,8 +8,6 @@ import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import LinearProgress from "@mui/material/LinearProgress";
-import MenuItem from "@mui/material/MenuItem";
-import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
@@ -33,10 +31,10 @@ import { getBrowserQueries } from "@/lib/query/browser";
 import { queryKeys } from "@/lib/query/keys";
 import { useSnackbar } from "@/providers/snackbar-provider";
 
+import { PeriodsFilterBar } from "./filter-bar";
 import {
   buildPeriodsQueryString,
   parsePeriodsSearchParams,
-  periodStatusValues,
   periodsApiFilters,
   type PeriodsQueueQuery,
 } from "./filters";
@@ -216,7 +214,7 @@ export function PeriodsView({
                 variant="outlined"
                 size="small"
                 onClick={() => openCloseDialog(period)}
-                sx={{ minHeight: 28, px: 1.25, fontSize: "0.74rem" }}
+                sx={{ px: 1.25, fontSize: "0.74rem" }}
               >
                 Tutup periode
               </Button>
@@ -226,7 +224,7 @@ export function PeriodsView({
                 variant="outlined"
                 size="small"
                 onClick={() => openReopenDialog(period)}
-                sx={{ minHeight: 28, px: 1.25, fontSize: "0.74rem" }}
+                sx={{ px: 1.25, fontSize: "0.74rem" }}
               >
                 Minta reopen
               </Button>
@@ -259,39 +257,12 @@ export function PeriodsView({
         />
       ) : null}
 
-      <Paper component="section" aria-label="Filter periode" sx={{ p: 2 }}>
-        <Box
-          sx={{
-            display: "grid",
-            gridTemplateColumns: { xs: "1fr", sm: "minmax(0, 220px) auto" },
-            gap: 1.5,
-            alignItems: "center",
-          }}
-        >
-          <TextField
-            select
-            label="Status"
-            value={query.status ?? ""}
-            onChange={(event) => {
-              const value = event.target.value;
-              goTo({ status: periodStatusValues.find((item) => item === value) });
-            }}
-            fullWidth
-          >
-            <MenuItem value="">Semua status</MenuItem>
-            {periodStatusValues.map((value) => (
-              <MenuItem key={value} value={value}>
-                {periodStatusLabel(value)}
-              </MenuItem>
-            ))}
-          </TextField>
-          <Box>
-            <Button variant="text" size="small" disabled={!query.status} onClick={() => goTo({})}>
-              Reset
-            </Button>
-          </Box>
-        </Box>
-      </Paper>
+      <PeriodsFilterBar
+        key={buildPeriodsQueryString(query)}
+        query={query}
+        onApply={(next) => goTo(next)}
+        onReset={() => goTo({})}
+      />
 
       {periodsQuery.isFetching && !periodsQuery.isPending ? (
         <LinearProgress aria-label="Memuat periode" />

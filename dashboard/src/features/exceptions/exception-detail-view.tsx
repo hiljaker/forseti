@@ -240,8 +240,7 @@ export function ExceptionDetailView({
             {canAssign ? (
               <Box sx={{ mt: 1.25 }}>
                 <Button
-                  variant="outlined"
-                  size="small"
+                  variant="contained"
                   loading={isAssigning}
                   disabled={isAssigning}
                   onClick={() => {

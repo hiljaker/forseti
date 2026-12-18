@@ -6,7 +6,7 @@ import Link from "next/link";
 import type { ReportSummary } from "@/api/client";
 import { StatusDot } from "@/components/data/status-dot";
 import { formatCount, formatMinor, formatPercent } from "@/lib/format/money";
-import { fontFamilies, ledgerPalette } from "@/theme/tokens";
+import { fontFamilies, palette } from "@/theme/tokens";
 
 type LayerSummary = ReportSummary["layers"][number];
 
@@ -18,6 +18,7 @@ function MetricRow({ label, value, strong = false }: { label: string; value: str
         alignItems: "baseline",
         justifyContent: "space-between",
         gap: 2,
+        py: 0.75,
       }}
     >
       <Typography variant="body2" color="text.secondary">
@@ -26,7 +27,7 @@ function MetricRow({ label, value, strong = false }: { label: string; value: str
       <Typography
         sx={{
           fontFamily: fontFamilies.mono,
-          fontSize: "0.8rem",
+          fontSize: "0.78rem",
           fontWeight: strong ? 600 : 500,
           fontVariantNumeric: "tabular-nums",
         }}
@@ -47,7 +48,11 @@ function RatioBar({ label, value }: { label: string; value: number }) {
         </Typography>
         <Typography
           variant="caption"
-          sx={{ fontFamily: fontFamilies.mono, fontVariantNumeric: "tabular-nums" }}
+          sx={{
+            fontFamily: fontFamilies.mono,
+            fontVariantNumeric: "tabular-nums",
+            color: "text.primary",
+          }}
         >
           {formatPercent(clamped)}
         </Typography>
@@ -61,8 +66,8 @@ function RatioBar({ label, value }: { label: string; value: number }) {
         sx={{
           mt: 0.75,
           height: 6,
-          borderRadius: 1,
-          backgroundColor: ledgerPalette.paperMuted,
+          borderRadius: 3,
+          backgroundColor: palette.surface3,
           overflow: "hidden",
         }}
       >
@@ -70,8 +75,8 @@ function RatioBar({ label, value }: { label: string; value: number }) {
           sx={{
             width: `${clamped}%`,
             height: "100%",
-            backgroundColor: ledgerPalette.green,
-            transition: "width 160ms cubic-bezier(0.2, 0, 0, 1)",
+            backgroundColor: palette.tieAccent,
+            transition: "width 240ms cubic-bezier(0.2, 0, 0, 1)",
           }}
         />
       </Box>
@@ -79,64 +84,67 @@ function RatioBar({ label, value }: { label: string; value: number }) {
   );
 }
 
-function LayerCard({
+function LayerBlock({
   title,
-  layer,
   openExceptions,
   children,
   footerHref,
   footerLabel,
   ratio,
+  hasDivider,
 }: {
   title: string;
-  layer: string;
   openExceptions: number;
   children: React.ReactNode;
   footerHref: string;
   footerLabel: string;
   ratio?: { label: string; value: number };
+  hasDivider: boolean;
 }) {
   return (
-    <Paper
+    <Box
       component="section"
       aria-label={`Layer ${title}`}
       sx={{
-        p: 2.25,
         display: "flex",
         flexDirection: "column",
-        gap: 1.75,
-        height: "100%",
-        transition: "border-color 140ms cubic-bezier(0.2, 0, 0, 1)",
-        "&:hover": { borderColor: "primary.main" },
+        justifyContent: "space-between",
+        gap: 1.5,
+        p: { xs: 2, md: 2.25 },
+        background: palette.surface1,
+        borderTop: hasDivider ? { xs: `1px solid ${palette.line}`, md: 0 } : 0,
+        borderLeft: { xs: 0, md: hasDivider ? `1px solid ${palette.line}` : 0 },
       }}
     >
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
-        <Box>
-          <Typography variant="h3" component="h3">
-            {title}
-          </Typography>
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            sx={{ fontFamily: fontFamilies.mono }}
-          >
-            {layer}
-          </Typography>
-        </Box>
+        <Typography variant="h3" component="h3">
+          {title}
+        </Typography>
         <StatusDot
           tone={openExceptions > 0 ? "warning" : "success"}
           label={`${formatCount(openExceptions)} open exception`}
         />
       </Box>
 
-      <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>{children}</Box>
+      <Box
+        sx={{
+          display: "flex",
+          flexDirection: "column",
+          "& > :not(:last-child)": {
+            borderBottom: "1px solid",
+            borderColor: "divider",
+          },
+        }}
+      >
+        {children}
+      </Box>
       {ratio ? <RatioBar label={ratio.label} value={ratio.value} /> : null}
-      <Box sx={{ mt: "auto", pt: 0.5 }}>
-        <Link href={footerHref} className="link-accent" style={{ fontSize: "0.78rem" }}>
+      <Box>
+        <Link href={footerHref} className="link-accent" style={{ fontSize: "0.75rem" }}>
           {footerLabel}
         </Link>
       </Box>
-    </Paper>
+    </Box>
   );
 }
 
@@ -152,69 +160,60 @@ export function DashboardLayerCards({ layers }: { layers: LayerSummary[] }) {
       : 0;
 
   return (
-    <Box
+    <Paper
       component="section"
       aria-label="Tiga lapis rekonsiliasi"
       sx={{
         display: "grid",
         gridTemplateColumns: { xs: "1fr", md: "repeat(3, minmax(0, 1fr))" },
-        gap: 2,
+        overflow: "hidden",
+        height: "100%",
       }}
     >
-      <LayerCard
+      <LayerBlock
         title="Payment"
-        layer="payment"
         openExceptions={payment?.open_exception_count ?? 0}
         footerHref="/exceptions?layer=payment"
         footerLabel="Lihat exception payment"
         ratio={{ label: "Rasio match", value: paymentRatio }}
+        hasDivider={false}
       >
-        <MetricRow
-          label="Expected"
-          value={formatMinor(payment?.expected_minor ?? 0)}
-        />
+        <MetricRow label="Expected" value={formatMinor(payment?.expected_minor ?? 0)} />
         <MetricRow label="Matched" value={formatMinor(payment?.matched_minor ?? 0)} />
         <MetricRow label="Pending" value={formatMinor(payment?.pending_minor ?? 0)} />
-      </LayerCard>
+      </LayerBlock>
 
-      <LayerCard
+      <LayerBlock
         title="Settlement"
-        layer="settlement"
         openExceptions={settlement?.open_exception_count ?? 0}
         footerHref="/reports?section=settlement-variance"
         footerLabel="Lihat variance settlement"
+        hasDivider
       >
         <MetricRow label="Gross" value={formatMinor(settlement?.gross_minor ?? 0)} />
         <MetricRow label="Fee" value={formatMinor(settlement?.fee_minor ?? 0)} />
         <MetricRow label="Tax" value={formatMinor(settlement?.tax_minor ?? 0)} />
-        <MetricRow
-          label="Net"
-          value={formatMinor(settlement?.net_minor ?? 0)}
-          strong
-        />
+        <MetricRow label="Net" value={formatMinor(settlement?.net_minor ?? 0)} strong />
         <MetricRow
           label="Batch"
           value={`${formatCount(settlement?.batch_count ?? 0)} batch`}
         />
-      </LayerCard>
+      </LayerBlock>
 
-      <LayerCard
+      <LayerBlock
         title="Bank"
-        layer="bank"
         openExceptions={bank?.open_exception_count ?? 0}
         footerHref="/reports?section=bank-status"
         footerLabel="Lihat bank status"
+        hasDivider
       >
-        <MetricRow
-          label="Bank credit"
-          value={formatMinor(bank?.bank_credit_minor ?? 0)}
-        />
+        <MetricRow label="Bank credit" value={formatMinor(bank?.bank_credit_minor ?? 0)} />
         <MetricRow
           label="Awaiting"
           value={formatMinor(bank?.bank_awaiting_minor ?? 0)}
           strong
         />
-      </LayerCard>
-    </Box>
+      </LayerBlock>
+    </Paper>
   );
 }
