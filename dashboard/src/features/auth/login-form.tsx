@@ -109,10 +109,11 @@ export function LoginForm({ redirectTo }: LoginFormProps) {
           type="submit"
           variant="contained"
           size="large"
+          fullWidth
           disabled={isSubmitting}
           aria-busy={isSubmitting}
           startIcon={isSubmitting ? <CircularProgress size={14} color="inherit" /> : undefined}
-          sx={{ mt: 0.5, minHeight: 40 }}
+          sx={{ mt: 0.5 }}
         >
           {isSubmitting ? "Memeriksa kredensial..." : "Masuk"}
         </Button>

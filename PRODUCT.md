@@ -44,7 +44,7 @@ Rekonsiliasi tiga lapis yang report-first dan dapat diaudit: setiap keputusan pu
 
 ## Brand Commitments
 
-Nama **FORSETI** dengan arah visual **"ledger room"** dari ADR-0011: kertas hangat, ink, accent deep green, rust untuk exception; hairline rules bukan shadow; nominal rata kanan dengan angka tabular; status dot + label, bukan pill di semua tempat; motion 140–160ms tanpa page transition dekoratif; tanpa default MUI blue/Roboto.
+Nama **FORSETI** dengan arah visual **"The Exact Instrument"** (dunia *Monochrome Product Marketing* yang di-adaptasi untuk mode Operate): skala netral near-white, ink-black sebagai panel counterweight, satu aksen olive untuk state tied/verified, hairline border tanpa shadow di panel, Manrope + Azeret Mono untuk angka/ID, nominal rata kanan dengan angka tabular, status dot + label, motion 160–240ms tanpa page transition dekoratif; menghindari default MUI blue/Roboto dan kostum "ledger room" lama.
 
 ## Evidence on Hand
 

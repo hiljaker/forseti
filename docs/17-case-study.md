@@ -149,17 +149,19 @@ Detail: [test strategy](14-test-strategy.md), [acceptance](15-acceptance.md), [r
 
 ### 8.1 Frontend dashboard (design QA & bundle review)
 
-Dashboard Next.js dibangun dengan arah **"ledger room"** (lihat [DESIGN.md](../DESIGN.md)): kertas hangat, ink, deep green, rust untuk exception, hairline rules tanpa shadow, IBM Plex Sans + Mono self-hosted, status dot + label, nominal rata kanan tabular.
+Dashboard Next.js dibangun dengan arah **"The Exact Instrument"** (lihat [DESIGN.md](../DESIGN.md) dan [ADR-0023](adr/0023-monochrome-instrument-redesign.md)): skala netral near-white, ink-black sebagai panel counterweight, satu aksen olive untuk state tied/verified, hairline border tanpa shadow di panel, Manrope + Azeret Mono self-hosted, status dot + label, nominal rata kanan dengan angka tabular. Ini adalah adaptasi dunia *Monochrome Product Marketing* untuk mode Operate.
 
 Temuan design QA yang diperbaiki sebelum selesai:
 
-- Kontras teks sekunder sidebar di bawah AA dinaikkan (alpha ≥ 0.72) dan footer `slug · GMT+7` terverifikasi AA.
-- Navigasi sidebar dibungkus `ListItem` agar struktur `ul > li > a` valid (axe rule `list`).
-- KPI strip mobile: sel terakhir (Bank awaiting) dibuat full width sehingga tidak ada sel kosong berlatar divider.
-- Nomor dekoratif 01/02/03 di panel login dihapus; copy login menyebut "slug organisasi".
-- Empty state dashboard menjelaskan langkah berikutnya (trigger run dari Runs, upload dari Ingestion); settings organisasi memakai skeleton, bukan render kosong.
-- Ditambahkan error boundary route (`error.tsx`) untuk kegagalan API/sesi.
-- Font weight 700 yang tidak terpakai dihapus dari konfigurasi `next/font`.
+- Seluruh surface memakai token baru; sisa warna, font, dan komponen "ledger room" dihapus.
+- Dashboard memakai metric strip 5 sel, panel tiga lapis putih, dan panel gelap Posisi rekonsiliasi dengan match rate besar, progress tie, serta tie mark olive.
+- Tabel, filter bar, form, tab, dialog, menu, dan empty/error/loading state diseragamkan: panel datar radius 14px, kontrol radius 8px, shadow hanya untuk overlay, nominal rata kanan tabular.
+- Upload ingestion memakai kontrol file yang konsisten dan tetap dapat diakses keyboard; dialog konfirmasi periode memakai overlay tanah dengan shadow lembut.
+- Drawer navigasi mobile berada di atas topbar sehingga brand dan tombol tutup terlihat; rail desktop menjadi 212px terang dengan pill aktif hitam.
+- Focus ring 2px, selection, caret, dan scrollbar mengikuti palet; `prefers-reduced-motion` mematikan animasi progress tie.
+- Kontras teks sekunder dan label tabel diverifikasi AA; `ink-faint` hanya untuk ikon dekoratif/disabled.
+- Filter bar di Ingestion, Runs, Periods, Reports, dan Approvals disatukan ke pola draft → Terapkan → Reset; parameter URL lain (section, detail terpilih) dipertahankan dan bug clear `entity_type` di Approvals diperbaiki.
+- Target sentuh mobile 44px diberlakukan pada tombol, ikon, item drawer, input, dan tautan aksi tabel; retry `Coba lagi` tersedia di seluruh error state settings; favicon diperbarui ke palet ink/olive.
 
 Aksesibilitas:
 
@@ -168,12 +170,12 @@ Aksesibilitas:
 
 Review bundle (build produksi Next.js 16.5.3, Turbopack):
 
-- Root main JS: 434,6 KB raw / **130,3 KB gzip**.
-- Seluruh 36 file chunk JS: 1.531 KB raw / **475 KB gzip** (semua route, bukan hanya first load).
-- Font self-hosted WOFF2 total 238,8 KB; tidak ada request runtime ke Google Fonts; hanya icon SVG dan tidak ada library chart (chart kecil memakai CSS/SVG ringan).
+- Root main JS: 434,6 KB raw / **130,0 KB gzip**.
+- Seluruh 36 file chunk JS: 1.546 KB raw / **478 KB gzip** (semua route, bukan hanya first load).
+- Font self-hosted WOFF2 total 112,5 KB; tidak ada request runtime ke Google Fonts; hanya icon SVG dan tidak ada library chart (chart kecil memakai CSS/SVG ringan).
 - `optimizePackageImports` aktif untuk `@mui/material`, `@mui/icons-material`, `@mui/system`; import icon/MUI dilakukan per modul.
 
-Screenshot hasil build (fixture sintetis):
+Screenshot hasil build (data demo sintetis):
 
 - [Dashboard desktop](screenshots/dashboard-desktop.png)
 - [Dashboard mobile](screenshots/dashboard-mobile.png)

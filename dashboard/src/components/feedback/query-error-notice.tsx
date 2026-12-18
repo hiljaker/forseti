@@ -1,7 +1,12 @@
 "use client";
 
-import Alert from "@mui/material/Alert";
+import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
+import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import Paper from "@mui/material/Paper";
+import Typography from "@mui/material/Typography";
+
+import { palette } from "@/theme/tokens";
 
 export function QueryErrorNotice({
   message,
@@ -11,19 +16,33 @@ export function QueryErrorNotice({
   onRetry?: () => void;
 }) {
   return (
-    <Alert
-      severity="error"
-      variant="outlined"
+    <Paper
       role="alert"
-      action={
-        onRetry ? (
-          <Button color="inherit" size="small" onClick={onRetry}>
+      sx={{
+        display: "flex",
+        alignItems: "center",
+        gap: 1.5,
+        flexWrap: "wrap",
+        px: 2,
+        py: 1.75,
+        backgroundColor: palette.dangerSoft,
+        borderColor: palette.danger,
+      }}
+    >
+      <ErrorOutlineIcon sx={{ color: palette.danger, fontSize: 20 }} aria-hidden="true" />
+      <Typography
+        variant="body2"
+        sx={{ flex: "1 1 220px", minWidth: 0, color: palette.ink }}
+      >
+        {message}
+      </Typography>
+      {onRetry ? (
+        <Box sx={{ ml: "auto" }}>
+          <Button variant="outlined" size="small" onClick={onRetry}>
             Coba lagi
           </Button>
-        ) : undefined
-      }
-    >
-      {message}
-    </Alert>
+        </Box>
+      ) : null}
+    </Paper>
   );
 }

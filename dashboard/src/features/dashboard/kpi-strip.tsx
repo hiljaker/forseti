@@ -4,7 +4,7 @@ import Typography from "@mui/material/Typography";
 
 import type { ReportSummary } from "@/api/client";
 import { formatCount, formatMinor, formatPercent } from "@/lib/format/money";
-import { fontFamilies, ledgerPalette } from "@/theme/tokens";
+import { fontFamilies, palette } from "@/theme/tokens";
 
 function KpiCell({
   label,
@@ -18,14 +18,14 @@ function KpiCell({
   emphasis?: boolean;
 }) {
   return (
-    <Box sx={{ backgroundColor: "background.paper", px: 2.25, py: 2 }}>
+    <Box sx={{ backgroundColor: palette.surface1, px: { xs: 2, md: 2.5 }, py: 2 }}>
       <Typography
         sx={{
-          fontSize: "0.7rem",
+          fontSize: "0.6875rem",
           fontWeight: 600,
-          letterSpacing: "0.03em",
+          letterSpacing: "0.06em",
           textTransform: "uppercase",
-          color: "text.secondary",
+          color: palette.inkMuted,
         }}
       >
         {label}
@@ -33,18 +33,22 @@ function KpiCell({
       <Typography
         component="p"
         sx={{
-          mt: 0.75,
+          mt: 1,
           fontFamily: fontFamilies.mono,
-          fontSize: { xs: "1.05rem", md: "1.25rem" },
+          fontSize: { xs: "1.125rem", md: "1.375rem" },
           fontWeight: 600,
           lineHeight: 1.2,
+          letterSpacing: "-0.02em",
           fontVariantNumeric: "tabular-nums",
-          color: emphasis ? ledgerPalette.rust : "text.primary",
+          color: emphasis ? palette.danger : palette.ink,
         }}
       >
         {value}
       </Typography>
-      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.75 }}>
+      <Typography
+        variant="caption"
+        sx={{ display: "block", mt: 0.75, color: palette.inkMuted }}
+      >
         {note}
       </Typography>
     </Box>

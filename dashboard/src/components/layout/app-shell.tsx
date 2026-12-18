@@ -27,11 +27,9 @@ import { getBrowserApi } from "@/api/browser";
 import type { AuthResponse } from "@/api/client";
 import { normalizeApiError } from "@/api/http";
 import { useSnackbar } from "@/providers/snackbar-provider";
-import { fontFamilies, ledgerPalette } from "@/theme/tokens";
+import { fontFamilies, layout, palette, radii } from "@/theme/tokens";
 
 import { activeNavItem, visibleNavItems, type NavItem } from "./nav-items";
-
-const sidebarWidth = 236;
 
 const roleLabels: Record<string, string> = {
   analyst: "Analyst",
@@ -48,32 +46,6 @@ function initials(name: string): string {
   const first = parts[0]?.[0] ?? "?";
   const last = parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? "") : "";
   return `${first}${last}`.toUpperCase();
-}
-
-function BrandMark() {
-  return (
-    <Box
-      aria-hidden="true"
-      sx={{
-        width: 30,
-        height: 30,
-        borderRadius: 1,
-        border: "1px solid rgba(255, 252, 246, 0.36)",
-        display: "grid",
-        placeItems: "center",
-        flexShrink: 0,
-      }}
-    >
-      <svg width="17" height="17" viewBox="0 0 17 17" fill="none">
-        <path
-          d="M2.5 4.5h12M2.5 8.5h12M2.5 12.5h8"
-          stroke="#FFFCF6"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-        />
-      </svg>
-    </Box>
-  );
 }
 
 function SidebarContent({
@@ -93,37 +65,38 @@ function SidebarContent({
         height: "100%",
         display: "flex",
         flexDirection: "column",
-        backgroundColor: ledgerPalette.greenDark,
-        color: ledgerPalette.paperRaised,
+        backgroundColor: palette.surface0,
+        color: palette.ink,
       }}
     >
-      <Box sx={{ px: 2.5, py: 2.25, display: "flex", alignItems: "center", gap: 1.5 }}>
-        <BrandMark />
-        <Box>
-          <Typography
-            sx={{
-              fontFamily: fontFamilies.mono,
-              fontSize: "0.82rem",
-              fontWeight: 600,
-              letterSpacing: "0.12em",
-              lineHeight: 1.2,
-            }}
-          >
-            FORSETI
-          </Typography>
-          <Typography sx={{ fontSize: "0.68rem", color: "rgba(255, 252, 246, 0.72)", mt: 0.25 }}>
-            Rekonsiliasi keuangan
-          </Typography>
-        </Box>
+      <Box sx={{ px: 2.5, pt: 2.5, pb: 2 }}>
+        <Typography
+          component="span"
+          sx={{
+            display: "block",
+            fontSize: "1.0625rem",
+            fontWeight: 700,
+            letterSpacing: "-0.03em",
+            lineHeight: 1.15,
+          }}
+        >
+          FORSETI
+        </Typography>
+        <Typography
+          component="span"
+          sx={{ display: "block", mt: 0.25, fontSize: "0.6875rem", color: palette.inkMuted }}
+        >
+          Rekonsiliasi keuangan
+        </Typography>
       </Box>
-      <Divider sx={{ borderColor: "rgba(255, 252, 246, 0.14)" }} />
-      <Box component="nav" aria-label="Navigasi utama" sx={{ flex: 1, overflowY: "auto", p: 1.25 }}>
-        <List disablePadding>
+
+      <Box component="nav" aria-label="Navigasi utama" sx={{ flex: 1, overflowY: "auto", px: 1.5 }}>
+        <List disablePadding sx={{ display: "grid", gap: 0.5 }}>
           {items.map((item) => {
             const Icon = item.icon;
             const isActive = activeNavItem(pathname)?.href === item.href;
             return (
-              <ListItem key={item.href} disablePadding sx={{ mb: 0.5 }}>
+              <ListItem key={item.href} disablePadding>
                 <ListItemButton
                   component={Link}
                   href={item.href}
@@ -131,32 +104,34 @@ function SidebarContent({
                   aria-current={isActive ? "page" : undefined}
                   {...(onNavigate ? { onClick: onNavigate } : {})}
                   sx={{
-                    borderRadius: 1,
-                    minHeight: 38,
-                    px: 1.25,
-                    color: isActive ? ledgerPalette.paperRaised : "rgba(255, 252, 246, 0.72)",
+                    minHeight: { xs: 44, lg: 40 },
+                    px: 1.5,
+                    py: 0.75,
+                    color: isActive ? palette.surface0 : palette.inkMuted,
+                    backgroundColor: isActive ? palette.ink : "transparent",
                     "&.Mui-selected": {
-                      backgroundColor: "rgba(255, 252, 246, 0.14)",
-                      color: ledgerPalette.paperRaised,
+                      backgroundColor: palette.ink,
+                      color: palette.surface0,
                     },
                     "&.Mui-selected:hover": {
-                      backgroundColor: "rgba(255, 252, 246, 0.18)",
+                      backgroundColor: palette.inkSoft,
                     },
                     "&:hover": {
-                      backgroundColor: "rgba(255, 252, 246, 0.08)",
+                      backgroundColor: isActive ? palette.inkSoft : palette.surface2,
+                      color: isActive ? palette.surface0 : palette.ink,
                     },
                     "& .MuiListItemIcon-root": {
                       minWidth: 30,
                       color: "inherit",
                     },
                     "& .MuiListItemText-primary": {
-                      fontSize: "0.82rem",
+                      fontSize: "0.8125rem",
                       fontWeight: isActive ? 600 : 500,
                     },
                   }}
                 >
                   <ListItemIcon>
-                    <Icon sx={{ fontSize: 19 }} />
+                    <Icon sx={{ fontSize: 18 }} />
                   </ListItemIcon>
                   <ListItemText primary={item.label} />
                 </ListItemButton>
@@ -165,18 +140,37 @@ function SidebarContent({
           })}
         </List>
       </Box>
+
       <Box
         sx={{
-          px: 2.5,
-          py: 1.75,
-          borderTop: "1px solid rgba(255, 252, 246, 0.14)",
+          m: 1.5,
+          p: 1.5,
+          borderRadius: `${radii.panel}px`,
+          border: "1px solid",
+          borderColor: "divider",
+          backgroundColor: palette.surface1,
         }}
       >
         <Typography
           sx={{
+            fontSize: "0.625rem",
+            fontWeight: 600,
+            letterSpacing: "0.06em",
+            textTransform: "uppercase",
+            color: palette.inkMuted,
+          }}
+        >
+          Organisasi
+        </Typography>
+        <Typography sx={{ mt: 0.5, fontSize: "0.78rem", fontWeight: 600 }}>
+          {session.organization.name}
+        </Typography>
+        <Typography
+          sx={{
+            mt: 0.25,
             fontFamily: fontFamilies.mono,
-            fontSize: "0.66rem",
-            color: "rgba(255, 252, 246, 0.74)",
+            fontSize: "0.68rem",
+            color: palette.inkMuted,
           }}
         >
           {session.organization.slug} · GMT+7
@@ -233,11 +227,12 @@ export function AppShell({ session, children }: { session: AuthResponse; childre
           zIndex: 2000,
           px: 2,
           py: 1,
-          backgroundColor: "background.paper",
+          backgroundColor: palette.surface1,
           border: "1px solid",
-          borderColor: "primary.main",
+          borderColor: palette.ink,
           borderRadius: 1,
           fontSize: "0.8rem",
+          fontWeight: 600,
           textDecoration: "none",
           "&:focus": { left: 8 },
         }}
@@ -249,11 +244,13 @@ export function AppShell({ session, children }: { session: AuthResponse; childre
         component="aside"
         sx={{
           display: { xs: "none", lg: "block" },
-          width: sidebarWidth,
+          width: layout.railWidth,
           flexShrink: 0,
           position: "sticky",
           top: 0,
           height: "100dvh",
+          borderRight: "1px solid",
+          borderColor: "divider",
         }}
       >
         <SidebarContent session={session} items={items} pathname={pathname} />
@@ -266,9 +263,9 @@ export function AppShell({ session, children }: { session: AuthResponse; childre
         sx={{
           display: { xs: "block", lg: "none" },
           "& .MuiDrawer-paper": {
-            width: 250,
+            width: 280,
             border: 0,
-            backgroundColor: ledgerPalette.greenDark,
+            backgroundColor: palette.surface0,
           },
         }}
       >
@@ -278,10 +275,10 @@ export function AppShell({ session, children }: { session: AuthResponse; childre
             onClick={() => setMobileOpen(false)}
             sx={{
               position: "absolute",
-              top: 12,
+              top: 10,
               right: 10,
               zIndex: 1,
-              color: ledgerPalette.paperRaised,
+              color: palette.ink,
             }}
           >
             <CloseIcon fontSize="small" />
@@ -296,18 +293,13 @@ export function AppShell({ session, children }: { session: AuthResponse; childre
       </Drawer>
 
       <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
-        <AppBar
-          position="sticky"
-          sx={{
-            zIndex: (theme) => theme.zIndex.drawer + 1,
-          }}
-        >
+        <AppBar position="sticky">
           <Toolbar
             sx={{
-              minHeight: 58,
+              minHeight: `${layout.topbarHeight}px !important`,
               justifyContent: "space-between",
               gap: 2,
-              px: { xs: 2, md: 3 },
+              px: { xs: 2, sm: 3.5, xl: 4 },
             }}
           >
             <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0 }}>
@@ -316,20 +308,29 @@ export function AppShell({ session, children }: { session: AuthResponse; childre
                 onClick={() => setMobileOpen(true)}
                 sx={{
                   display: { xs: "inline-flex", lg: "none" },
-                  color: "text.primary",
+                  color: palette.ink,
+                  ml: -0.75,
                 }}
               >
                 <MenuIcon fontSize="small" />
               </IconButton>
               <Typography
                 component="h1"
-                sx={{ fontSize: "1rem", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+                sx={{
+                  fontSize: "0.8125rem",
+                  fontWeight: 600,
+                  letterSpacing: 0,
+                  color: palette.inkMuted,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
               >
                 {pageTitle}
               </Typography>
             </Box>
 
-            <Box sx={{ display: "flex", alignItems: "center", gap: { xs: 0.5, sm: 1.5 } }}>
+            <Box sx={{ display: "flex", alignItems: "center", gap: { xs: 1, sm: 2 } }}>
               <Box
                 sx={{
                   display: { xs: "none", sm: "flex" },
@@ -340,22 +341,33 @@ export function AppShell({ session, children }: { session: AuthResponse; childre
                   border: "1px solid",
                   borderColor: "divider",
                   borderRadius: 1,
-                  backgroundColor: "background.default",
+                  backgroundColor: palette.surface1,
                 }}
               >
-                <Typography sx={{ fontSize: "0.68rem", color: "text.secondary" }}>
+                <Typography sx={{ fontSize: "0.6875rem", color: palette.inkMuted }}>
                   Organisasi
                 </Typography>
                 <Typography
                   sx={{
                     fontFamily: fontFamilies.mono,
-                    fontSize: "0.72rem",
+                    fontSize: "0.7rem",
                     fontWeight: 600,
                   }}
                 >
                   {session.organization.slug}
                 </Typography>
               </Box>
+
+              <Typography
+                sx={{
+                  display: { xs: "none", md: "block" },
+                  fontFamily: fontFamilies.mono,
+                  fontSize: "0.6875rem",
+                  color: palette.inkMuted,
+                }}
+              >
+                GMT+7
+              </Typography>
 
               <Button
                 id="user-menu-button"
@@ -364,14 +376,35 @@ export function AppShell({ session, children }: { session: AuthResponse; childre
                 aria-expanded={userMenuAnchor ? "true" : undefined}
                 onClick={handleOpenUserMenu}
                 color="inherit"
-                endIcon={<ExpandMoreIcon sx={{ fontSize: 18 }} />}
+                endIcon={<ExpandMoreIcon sx={{ fontSize: 17, color: palette.inkMuted }} />}
                 sx={{
-                  minHeight: 36,
-                  px: 1,
+                  minHeight: { xs: 44, sm: 36 },
+                  px: 0.75,
+                  gap: 0.5,
                   fontWeight: 500,
-                  "&:hover": { backgroundColor: "background.default" },
+                  "&:hover": { backgroundColor: palette.surface2 },
                 }}
               >
+                <Box
+                  component="span"
+                  aria-hidden="true"
+                  sx={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: 30,
+                    height: 30,
+                    borderRadius: "50%",
+                    backgroundColor: palette.surface1,
+                    border: "1px solid",
+                    borderColor: palette.lineStrong,
+                    fontSize: "0.6875rem",
+                    fontWeight: 600,
+                    flexShrink: 0,
+                  }}
+                >
+                  {initials(session.user.name)}
+                </Box>
                 <Box sx={{ textAlign: "left", display: { xs: "none", sm: "block" } }}>
                   <Typography sx={{ fontSize: "0.78rem", fontWeight: 600, lineHeight: 1.2 }}>
                     {session.user.name}
@@ -379,23 +412,6 @@ export function AppShell({ session, children }: { session: AuthResponse; childre
                   <Typography sx={{ fontSize: "0.66rem", color: "text.secondary", lineHeight: 1.3 }}>
                     {roleSummary(session.roles)}
                   </Typography>
-                </Box>
-                <Box
-                  component="span"
-                  sx={{
-                    display: { xs: "inline-flex", sm: "none" },
-                    alignItems: "center",
-                    justifyContent: "center",
-                    width: 28,
-                    height: 28,
-                    borderRadius: 1,
-                    border: "1px solid",
-                    borderColor: "divider",
-                    fontSize: "0.7rem",
-                    fontWeight: 600,
-                  }}
-                >
-                  {initials(session.user.name)}
                 </Box>
               </Button>
               <Menu
@@ -407,18 +423,18 @@ export function AppShell({ session, children }: { session: AuthResponse; childre
                 transformOrigin={{ vertical: "top", horizontal: "right" }}
                 slotProps={{ list: { "aria-labelledby": "user-menu-button" } }}
               >
-                <Box sx={{ px: 2, py: 1.25, maxWidth: 280 }}>
-                  <Typography sx={{ fontSize: "0.8rem", fontWeight: 600 }}>
+                <Box sx={{ px: 2, py: 1.5, maxWidth: 280 }}>
+                  <Typography sx={{ fontSize: "0.8125rem", fontWeight: 600 }}>
                     {session.user.name}
                   </Typography>
                   <Typography
-                    sx={{ fontSize: "0.72rem", color: "text.secondary", wordBreak: "break-all" }}
+                    sx={{ mt: 0.25, fontSize: "0.75rem", color: "text.secondary", wordBreak: "break-all" }}
                   >
                     {session.user.email}
                   </Typography>
                   <Typography
                     sx={{
-                      mt: 0.75,
+                      mt: 1,
                       fontFamily: fontFamilies.mono,
                       fontSize: "0.66rem",
                       color: "text.secondary",
@@ -446,9 +462,9 @@ export function AppShell({ session, children }: { session: AuthResponse; childre
           sx={{
             flex: 1,
             width: "100%",
-            maxWidth: 1520,
+            maxWidth: layout.contentMaxWidth,
             mx: "auto",
-            px: { xs: 2, sm: 3, lg: 4 },
+            px: { xs: 2, sm: 3.5, xl: 4 },
             py: { xs: 2.5, md: 3.5 },
             outline: "none",
           }}

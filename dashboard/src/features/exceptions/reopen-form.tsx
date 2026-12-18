@@ -116,7 +116,7 @@ export function ExceptionReopenForm({
             disabled={isPending}
           />
           <Box>
-            <Button type="submit" variant="outlined" loading={isPending} disabled={isPending}>
+            <Button type="submit" variant="contained" loading={isPending} disabled={isPending}>
               Ajukan reopen
             </Button>
           </Box>

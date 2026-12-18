@@ -26,7 +26,7 @@ Backend Go tetap sumber kebenaran. Frontend tidak menghitung net settlement, pay
 - **MUI v7 + custom theme** untuk komponen, aksesibilitas, dan perilaku.
 - MUI dipakai sebagai primitif perilaku, **bukan** identitas visual default.
 - `AppRouterCacheProvider`, `ThemeProvider`, `CssBaseline`, `cssVariables`.
-- Font via `next/font`: IBM Plex Sans untuk UI, IBM Plex Mono untuk nominal/ID/periode.
+- Font via `next/font`: Manrope untuk UI, Azeret Mono untuk nominal/ID/periode (diganti dari IBM Plex oleh ADR-0023).
 
 ### Data dan HTTP
 
@@ -68,7 +68,9 @@ Backend Go tetap sumber kebenaran. Frontend tidak menghitung net settlement, pay
 
 ### Design direction
 
-Mode **Operate** dengan arah **"ledger room"**:
+> Arah visual di bagian ini digantikan oleh **ADR-0023** dan [`DESIGN.md`](../../DESIGN.md) (2026-12-18). Keputusan stack, data, form, tabel, auth, dan testing di atas tetap berlaku.
+
+Mode **Operate** dengan arah **"ledger room"** (historis):
 
 - kertas hangat, ink, accent deep green, rust untuk exception;
 - hairline rules, bukan shadow;

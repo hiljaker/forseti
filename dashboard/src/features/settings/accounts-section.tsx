@@ -309,7 +309,7 @@ export function SettingsAccountsSection({
             onClick={() => {
               void toggleProvider(row.original);
             }}
-            sx={{ minHeight: 28, px: 1.25, fontSize: "0.74rem" }}
+            sx={{ px: 1.25, fontSize: "0.74rem" }}
           >
             {row.original.status === "active" ? "Nonaktifkan" : "Aktifkan"}
           </Button>
@@ -355,7 +355,7 @@ export function SettingsAccountsSection({
             onClick={() => {
               void toggleBank(row.original);
             }}
-            sx={{ minHeight: 28, px: 1.25, fontSize: "0.74rem" }}
+            sx={{ px: 1.25, fontSize: "0.74rem" }}
           >
             {row.original.status === "active" ? "Nonaktifkan" : "Aktifkan"}
           </Button>
@@ -381,7 +381,7 @@ export function SettingsAccountsSection({
         {providerQuery.isPending ? (
           <TableSkeleton rows={3} columns={3} />
         ) : providerQuery.isError ? (
-          <QueryErrorNotice message="Provider accounts tidak dapat dimuat." />
+          <QueryErrorNotice message="Provider accounts tidak dapat dimuat." onRetry={() => { void providerQuery.refetch(); }} />
         ) : (
           <DataTable
             columns={providerColumns}
@@ -411,7 +411,7 @@ export function SettingsAccountsSection({
         {bankQuery.isPending ? (
           <TableSkeleton rows={3} columns={3} />
         ) : bankQuery.isError ? (
-          <QueryErrorNotice message="Bank accounts tidak dapat dimuat." />
+          <QueryErrorNotice message="Bank accounts tidak dapat dimuat." onRetry={() => { void bankQuery.refetch(); }} />
         ) : (
           <DataTable
             columns={bankColumns}

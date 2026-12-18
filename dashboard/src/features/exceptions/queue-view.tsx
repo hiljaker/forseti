@@ -104,7 +104,7 @@ function buildColumns(currentUserId: string): ColumnDef<ExceptionSummary, unknow
           <Typography
             variant="caption"
             sx={{
-              color: row.original.is_overdue ? "secondary.main" : "text.secondary",
+              color: row.original.is_overdue ? "error.main" : "text.secondary",
               fontWeight: row.original.is_overdue ? 600 : 400,
             }}
           >

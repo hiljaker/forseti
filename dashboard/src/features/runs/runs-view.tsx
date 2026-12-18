@@ -4,11 +4,9 @@ import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import LinearProgress from "@mui/material/LinearProgress";
-import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
-import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -33,10 +31,10 @@ import { getBrowserQueries } from "@/lib/query/browser";
 import { queryKeys } from "@/lib/query/keys";
 import { useSnackbar } from "@/providers/snackbar-provider";
 
+import { RunsFilterBar } from "./filter-bar";
 import {
   buildRunsQueryString,
   parseRunsSearchParams,
-  runStatusValues,
   runsApiFilters,
   type RunsQueueQuery,
 } from "./filters";
@@ -173,7 +171,7 @@ function buildRunColumns(
             label={runStatusLabel(row.original.status)}
           />
           {row.original.error_message ? (
-            <Typography variant="caption" color="secondary.main" sx={{ display: "block", mt: 0.25 }}>
+            <Typography variant="caption" color="error.main" sx={{ display: "block", mt: 0.25 }}>
               {row.original.error_message}
             </Typography>
           ) : null}
@@ -230,7 +228,7 @@ function buildRunColumns(
               loading={rerunningId === row.original.id}
               disabled={rerunningId !== null}
               onClick={() => onRerun(row.original)}
-              sx={{ minHeight: 28, px: 1.25, fontSize: "0.74rem" }}
+              sx={{ px: 1.25, fontSize: "0.74rem" }}
             >
               Rerun
             </Button>
@@ -324,68 +322,21 @@ export function RunsView({ canWrite }: { canWrite: boolean }) {
         />
       ) : null}
 
-      <Paper component="section" aria-label="Filter runs" sx={{ p: 2 }}>
-        <Box
-          sx={{
-            display: "grid",
-            gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 240px)) auto" },
-            gap: 1.5,
-            alignItems: "center",
-          }}
-        >
-          <TextField
-            select
-            label="Provider account"
-            value={query.provider_account_id ?? ""}
-            onChange={(event) =>
-              goTo({
-                ...query,
-                provider_account_id: event.target.value || undefined,
-                run_id: query.run_id,
-              })
-            }
-            fullWidth
-          >
-            <MenuItem value="">Semua provider</MenuItem>
-            {providerAccounts.map((account) => (
-              <MenuItem key={account.id} value={account.id}>
-                {account.name}
-              </MenuItem>
-            ))}
-          </TextField>
-          <TextField
-            select
-            label="Status"
-            value={query.status ?? ""}
-            onChange={(event) => {
-              const value = event.target.value;
-              goTo({
-                ...query,
-                status: runStatusValues.find((item) => item === value),
-                run_id: undefined,
-              });
-            }}
-            fullWidth
-          >
-            <MenuItem value="">Semua status</MenuItem>
-            {runStatusValues.map((value) => (
-              <MenuItem key={value} value={value}>
-                {runStatusLabel(value)}
-              </MenuItem>
-            ))}
-          </TextField>
-          <Box>
-            <Button
-              variant="text"
-              size="small"
-              disabled={!query.provider_account_id && !query.status && !query.run_id}
-              onClick={() => goTo({})}
-            >
-              Reset
-            </Button>
-          </Box>
-        </Box>
-      </Paper>
+      <RunsFilterBar
+        key={buildRunsQueryString({ ...query, run_id: undefined })}
+        query={query}
+        providerAccounts={providerAccounts}
+        onApply={(next) => {
+          goTo({
+            ...query,
+            provider_account_id: next.provider_account_id,
+            status: next.status,
+          });
+        }}
+        onReset={() =>
+          goTo({ ...query, provider_account_id: undefined, status: undefined })
+        }
+      />
 
       {runsQuery.isFetching && !runsQuery.isPending ? (
         <LinearProgress aria-label="Memuat runs" />

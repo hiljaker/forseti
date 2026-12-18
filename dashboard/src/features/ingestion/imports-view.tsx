@@ -2,13 +2,10 @@
 
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
 import LinearProgress from "@mui/material/LinearProgress";
-import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
-import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -31,11 +28,10 @@ import { getBrowserQueries } from "@/lib/query/browser";
 import { queryKeys } from "@/lib/query/keys";
 import { fontFamilies } from "@/theme/tokens";
 
+import { IngestionFilterBar } from "./filter-bar";
 import {
   buildIngestionQueryString,
   ingestionApiFilters,
-  ingestionSourceValues,
-  ingestionStatusValues,
   parseIngestionSearchParams,
   type IngestionQueueQuery,
 } from "./filters";
@@ -111,7 +107,7 @@ function buildImportColumns(
           <Typography
             variant="caption"
             sx={{
-              color: row.original.invalid_rows > 0 ? "secondary.main" : "text.secondary",
+              color: row.original.invalid_rows > 0 ? "error.main" : "text.secondary",
               fontWeight: row.original.invalid_rows > 0 ? 600 : 400,
             }}
           >
@@ -400,63 +396,14 @@ export function ImportsView({ canUpload }: { canUpload: boolean }) {
         />
       ) : null}
 
-      <Paper component="section" aria-label="Filter import" sx={{ p: 2 }}>
-        <Box
-          sx={{
-            display: "grid",
-            gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 220px)) auto" },
-            gap: 1.5,
-            alignItems: "center",
-          }}
-        >
-          <TextField
-            select
-            label="Status"
-            value={query.status ?? ""}
-            onChange={(event) => {
-              const value = event.target.value;
-              const status = ingestionStatusValues.find((item) => item === value);
-              goTo({ ...query, status, import_id: undefined });
-            }}
-            fullWidth
-          >
-            <MenuItem value="">Semua status</MenuItem>
-            {ingestionStatusValues.map((value) => (
-              <MenuItem key={value} value={value}>
-                {importStatusLabel(value)}
-              </MenuItem>
-            ))}
-          </TextField>
-          <TextField
-            select
-            label="Source type"
-            value={query.source_type ?? ""}
-            onChange={(event) => {
-              const value = event.target.value;
-              const sourceType = ingestionSourceValues.find((item) => item === value);
-              goTo({ ...query, source_type: sourceType, import_id: undefined });
-            }}
-            fullWidth
-          >
-            <MenuItem value="">Semua source</MenuItem>
-            {ingestionSourceValues.map((value) => (
-              <MenuItem key={value} value={value}>
-                {importSourceLabel(value)}
-              </MenuItem>
-            ))}
-          </TextField>
-          <Box>
-            <Button
-              variant="text"
-              size="small"
-              onClick={() => goTo({})}
-              disabled={!query.status && !query.source_type && !query.import_id}
-            >
-              Reset
-            </Button>
-          </Box>
-        </Box>
-      </Paper>
+      <IngestionFilterBar
+        key={buildIngestionQueryString({ ...query, import_id: undefined })}
+        query={query}
+        onApply={(next) => {
+          goTo({ ...query, status: next.status, source_type: next.source_type });
+        }}
+        onReset={() => goTo({ ...query, status: undefined, source_type: undefined })}
+      />
 
       {importsQuery.isFetching && !importsQuery.isPending ? (
         <LinearProgress aria-label="Memuat import" />

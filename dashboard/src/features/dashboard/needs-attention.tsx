@@ -9,15 +9,15 @@ import Link from "next/link";
 import type { ExceptionAgingReport } from "@/api/client";
 import { MiniBarChart } from "@/components/data/mini-bar-chart";
 import { ToneDot } from "@/components/data/status-dot";
-import { ledgerPalette } from "@/theme/tokens";
+import { palette } from "@/theme/tokens";
 
 import type { AttentionItem } from "./attention";
 
 const bucketColors: Record<string, string> = {
-  "0-1d": ledgerPalette.green,
-  "1-3d": ledgerPalette.slate,
-  "3-7d": ledgerPalette.ochre,
-  ">7d": ledgerPalette.rust,
+  "0-1d": palette.info,
+  "1-3d": palette.inkMuted,
+  "3-7d": palette.warning,
+  ">7d": palette.danger,
 };
 
 export function NeedsAttentionPanel({
@@ -28,7 +28,7 @@ export function NeedsAttentionPanel({
   aging?: ExceptionAgingReport | undefined;
 }) {
   return (
-    <Paper component="section" aria-label="Perlu perhatian" sx={{ p: 2.5, height: "100%" }}>
+    <Paper component="section" aria-label="Perlu perhatian" sx={{ p: { xs: 2, md: 2.5 }, height: "100%" }}>
       <Typography variant="h3" component="h2">
         Perlu perhatian
       </Typography>
@@ -50,15 +50,16 @@ export function NeedsAttentionPanel({
                 borderBottom: index === items.length - 1 ? 0 : "1px solid",
                 borderColor: "divider",
                 display: "flex",
-                alignItems: "flex-start",
+                flexDirection: { xs: "column", sm: "row" },
+                alignItems: { xs: "flex-start", sm: "flex-start" },
                 justifyContent: "space-between",
-                gap: 2,
+                gap: { xs: 0.75, sm: 2 },
               }}
             >
               <Box sx={{ minWidth: 0 }}>
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
                   <ToneDot tone={item.tone} />
-                  <Typography sx={{ fontSize: "0.84rem", fontWeight: 600 }}>
+                  <Typography sx={{ fontSize: "0.8125rem", fontWeight: 600 }}>
                     {item.title}
                   </Typography>
                 </Box>
@@ -69,7 +70,7 @@ export function NeedsAttentionPanel({
               <Link
                 href={item.href}
                 className="link-accent"
-                style={{ fontSize: "0.78rem", whiteSpace: "nowrap" }}
+                style={{ fontSize: "0.75rem", whiteSpace: "nowrap" }}
               >
                 {item.actionLabel}
               </Link>
@@ -85,7 +86,7 @@ export function NeedsAttentionPanel({
             items={aging.buckets.map((bucket) => ({
               label: bucket.bucket,
               value: bucket.count,
-              color: bucketColors[bucket.bucket] ?? ledgerPalette.slate,
+              color: bucketColors[bucket.bucket] ?? palette.info,
             }))}
           />
         </Box>

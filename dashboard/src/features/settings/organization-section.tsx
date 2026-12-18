@@ -133,7 +133,7 @@ export function SettingsOrganizationSection() {
     );
   }
   if (organizationQuery.isError) {
-    return <QueryErrorNotice message="Organisasi tidak dapat dimuat." />;
+    return <QueryErrorNotice message="Organisasi tidak dapat dimuat." onRetry={() => { void organizationQuery.refetch(); }} />;
   }
   return <OrganizationForm organization={organizationQuery.data} />;
 }

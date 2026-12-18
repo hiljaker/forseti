@@ -17,6 +17,7 @@ import {
 } from "@/lib/domain/status";
 import { formatDate } from "@/lib/format/date";
 import { formatMinor } from "@/lib/format/money";
+import { palette } from "@/theme/tokens";
 
 const columns: ColumnDef<ExceptionSummary, unknown>[] = [
   {
@@ -77,7 +78,7 @@ const columns: ColumnDef<ExceptionSummary, unknown>[] = [
         <Typography
           variant="caption"
           sx={{
-            color: row.original.is_overdue ? "secondary.main" : "text.secondary",
+            color: row.original.is_overdue ? palette.danger : "text.secondary",
             fontWeight: row.original.is_overdue ? 600 : 400,
           }}
         >
@@ -112,7 +113,7 @@ export function DashboardExceptionsPanel({ exceptions }: { exceptions: Exception
         <Typography variant="h3" component="h2">
           Exception terbaru
         </Typography>
-        <Link href="/exceptions" className="link-accent" style={{ fontSize: "0.78rem" }}>
+        <Link href="/exceptions" className="link-accent" style={{ fontSize: "0.75rem" }}>
           Lihat semua
         </Link>
       </Box>
