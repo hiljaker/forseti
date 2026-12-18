@@ -7,6 +7,7 @@ import Typography from "@mui/material/Typography";
 import { fontFamilies } from "@/theme/tokens";
 
 export type MiniBarItem = {
+  id?: string;
   label: string;
   value: number;
   color?: string;
@@ -28,11 +29,11 @@ export function MiniBarChart({
         {title}
       </Typography>
       <Stack spacing={0.75} sx={{ mt: 1 }}>
-        {items.map((item) => {
+        {items.map((item, index) => {
           const widthPercent = item.value === 0 ? 0 : Math.max(4, (item.value / maxValue) * 100);
           return (
             <Box
-              key={item.label}
+              key={item.id ?? `${item.label}-${index}`}
               sx={{
                 display: "grid",
                 gridTemplateColumns: "72px minmax(0, 1fr) 36px",
