@@ -204,10 +204,12 @@ Script yang sama dijalankan otomatis di harness `make test-e2e` sebelum test E2E
 
 ```bash
 cd dashboard
-cp .env.example .env    # API_INTERNAL_URL=http://localhost:8080
+cp .env.example .env    # API_INTERNAL_URL=http://127.0.0.1:8080 (hindari IPv6 ::1)
 npm ci
-npm run dev             # http://localhost:3000
+npm run dev             # dipaksa ke http://localhost:3000; jangan pakai PORT=8080 dari .env API
 ```
+
+Catatan: `npm run dev` menjalankan Next di port 3000. Jangan menjalankan `next dev` tanpa `-p 3000` di shell yang sudah mengekspor `PORT=8080` dari `.env` backend; Next akan merebut port API. Jika API Docker hanya bind IPv4, gunakan `API_INTERNAL_URL=http://127.0.0.1:8080`.
 
 Perintah verifikasi frontend:
 
@@ -404,7 +406,7 @@ Prasyarat akun: Vercel, Render, Neon, CloudAMQP, Cloudflare, UptimeRobot, opsion
 2. Buat CloudAMQP RabbitMQ; simpan `RABBITMQ_URL` (`amqps`).
 3. Buat bucket R2; aktifkan CORS untuk origin Vercel; simpan endpoint/key.
 4. Deploy Render web service memakai Blueprint [`render.yaml`](../render.yaml): image `deploy/docker/Dockerfile`, region `singapore`, plan free, health check `/healthz`, `preDeployCommand: /app/migrate up`, dan `RUN_WORKER=true` (API + worker dalam satu proses). Isi env `sync: false` mengikuti `.env.render.example`, termasuk `ALLOWED_ORIGINS` = origin Vercel (wajib di production); `TRUSTED_PROXIES` opsional untuk `X-Forwarded-For`; readiness `/readyz`.
-5. Deploy Vercel dari folder `dashboard` dengan `API_INTERNAL_URL` ke URL Render. `dashboard/vercel.json` memakai region `sin1`; route `/api/proxy` berjalan same-origin (`preferredRegion = sin1`, `maxDuration = 30`), meneruskan `Origin`/`Set-Cookie`, menghapus atribut `Domain` (cookie host-only, `HttpOnly`, `Secure`, `SameSite=Lax`), dan `next.config.ts` memasang security headers (nosniff, frame DENY, referrer no-referrer, HSTS, permissions policy).
+5. Deploy Vercel dari folder `dashboard` dengan `API_INTERNAL_URL` ke URL Render. `dashboard/vercel.json` memakai region `sin1`; route `/api/proxy` berjalan same-origin (`maxDuration = 30`), meneruskan `Origin`/`Set-Cookie`, menghapus atribut `Domain` (cookie host-only, `HttpOnly`, `Secure`, `SameSite=Lax`), dan `next.config.ts` memasang security headers (nosniff, frame DENY, referrer no-referrer, HSTS, permissions policy).
 6. Pasang UptimeRobot ping `/healthz` tiap 5–10 menit.
 7. Aktifkan Vercel Deployment Protection untuk Preview Deployment. Preview hanya boleh memakai backend demo/sintetis terpisah (jangan `API_INTERNAL_URL`/secret Neon/Render production); build non-production otomatis mengirim `X-Robots-Tag: noindex, nofollow`.
 8. Smoke test: login → import → run → exception → approval → close.

@@ -61,6 +61,7 @@ export function RecentRunsPanel({ runs }: { runs: ReconciliationRun[] }) {
     .slice(0, 6)
     .reverse()
     .map((run) => ({
+      id: run.id,
       label: `${run.layer.slice(0, 3)}#${run.run_number}`,
       value: run.exception_count,
       color: run.exception_count > 0 ? ledgerPalette.rust : ledgerPalette.green,
