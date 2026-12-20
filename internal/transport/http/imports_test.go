@@ -7,6 +7,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,13 +26,28 @@ type fakeImportService struct {
 	rowErrors []domain.ImportRowError
 	err       error
 
-	lastInput  ingestion.UploadInput
-	lastTenant repository.Tenant
+	lastInput         ingestion.UploadInput
+	lastTenant        repository.Tenant
+	presignResult     ingestion.PresignUploadResult
+	lastPresignInput  ingestion.PresignUploadInput
+	lastCompleteInput ingestion.CompletePresignedUploadInput
 }
 
 func (f *fakeImportService) Upload(_ context.Context, tenant repository.Tenant, input ingestion.UploadInput) (ingestion.UploadResult, error) {
 	f.lastTenant = tenant
 	f.lastInput = input
+	return f.result, f.err
+}
+
+func (f *fakeImportService) PresignUpload(_ context.Context, tenant repository.Tenant, input ingestion.PresignUploadInput) (ingestion.PresignUploadResult, error) {
+	f.lastTenant = tenant
+	f.lastPresignInput = input
+	return f.presignResult, f.err
+}
+
+func (f *fakeImportService) CompletePresignedUpload(_ context.Context, tenant repository.Tenant, input ingestion.CompletePresignedUploadInput) (ingestion.UploadResult, error) {
+	f.lastTenant = tenant
+	f.lastCompleteInput = input
 	return f.result, f.err
 }
 
@@ -286,5 +302,143 @@ func TestImportListAndErrorsResponse(t *testing.T) {
 	}
 	if len(errorsBody.Data) != 1 || errorsBody.Data[0].ErrorCode != "INVALID_AMOUNT" {
 		t.Errorf("errors data = %+v", errorsBody.Data)
+	}
+}
+
+func jsonImportRequest(t *testing.T, path, body string) *http.Request {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "session-token"})
+	return request
+}
+
+func TestImportPresignPermissions(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	providerID := uuid.New()
+	service := &fakeImportService{
+		presignResult: ingestion.PresignUploadResult{
+			UploadURL:   "https://r2.example/upload",
+			ObjectKey:   "org/1/provider_report/2026/12/abc",
+			ContentType: "text/csv",
+			ExpiresAt:   time.Now().UTC().Add(15 * time.Minute),
+		},
+		result: ingestion.UploadResult{Batch: domain.ImportBatch{ID: uuid.New(), Status: domain.ImportStatusReceived}},
+	}
+	body := `{"source_type":"provider_report","provider_account_id":"` + providerID.String() + `","filename":"report.csv","size_bytes":128}`
+	completeBody := `{"source_type":"provider_report","provider_account_id":"` + providerID.String() + `","filename":"report.csv","size_bytes":128,"object_key":"org/1/provider_report/2026/12/abc"}`
+	tests := []struct {
+		name       string
+		role       domain.RoleName
+		path       string
+		body       string
+		wantStatus int
+	}{
+		{name: "analyst can presign", role: domain.RoleAnalyst, path: "/v1/import-uploads", body: body, wantStatus: http.StatusCreated},
+		{name: "supervisor can presign", role: domain.RoleSupervisor, path: "/v1/import-uploads", body: body, wantStatus: http.StatusCreated},
+		{name: "admin cannot presign", role: domain.RoleAdmin, path: "/v1/import-uploads", body: body, wantStatus: http.StatusForbidden},
+		{name: "analyst can complete", role: domain.RoleAnalyst, path: "/v1/import-uploads/complete", body: completeBody, wantStatus: http.StatusAccepted},
+		{name: "admin cannot complete", role: domain.RoleAdmin, path: "/v1/import-uploads/complete", body: completeBody, wantStatus: http.StatusForbidden},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			router := NewRouter(RouterConfig{
+				Auth:           &fakeAuthService{principal: principalWithRoles(test.role)},
+				Imports:        service,
+				ImportMaxBytes: 1 << 20,
+			})
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, jsonImportRequest(t, test.path, test.body))
+			if response.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", response.Code, test.wantStatus, response.Body.String())
+			}
+		})
+	}
+}
+
+func TestPresignImportUploadResponse(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	providerID := uuid.New()
+	expiresAt := time.Date(2026, 12, 20, 4, 0, 0, 0, time.UTC)
+	service := &fakeImportService{
+		presignResult: ingestion.PresignUploadResult{
+			UploadURL:   "https://account.r2.cloudflarestorage.com/forseti-raw/key?X-Amz-Signature=abc",
+			ObjectKey:   "org/11111111-1111-4111-8111-111111111111/provider_report/2026/12/raw",
+			ContentType: "text/csv",
+			ExpiresAt:   expiresAt,
+		},
+	}
+	router := NewRouter(RouterConfig{
+		Auth:           &fakeAuthService{principal: principalWithRoles(domain.RoleAnalyst)},
+		Imports:        service,
+		ImportMaxBytes: 1 << 20,
+	})
+	body := `{"source_type":"provider_report","provider_account_id":"` + providerID.String() + `","filename":"report.csv","size_bytes":128}`
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, jsonImportRequest(t, "/v1/import-uploads", body))
+	if response.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want %d; body=%s", response.Code, http.StatusCreated, response.Body.String())
+	}
+	var responseBody importPresignResponse
+	if err := json.NewDecoder(response.Body).Decode(&responseBody); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if responseBody.Method != "PUT" || responseBody.UploadURL != service.presignResult.UploadURL || responseBody.ObjectKey != service.presignResult.ObjectKey {
+		t.Errorf("response = %+v", responseBody)
+	}
+	if responseBody.Headers["Content-Type"] != "text/csv" {
+		t.Errorf("headers = %+v", responseBody.Headers)
+	}
+	if !responseBody.ExpiresAt.Equal(expiresAt) {
+		t.Errorf("expires_at = %v, want %v", responseBody.ExpiresAt, expiresAt)
+	}
+	if service.lastPresignInput.Filename != "report.csv" || service.lastPresignInput.Size != 128 {
+		t.Errorf("input = %+v", service.lastPresignInput)
+	}
+	if service.lastPresignInput.ProviderAccountID == nil || *service.lastPresignInput.ProviderAccountID != providerID {
+		t.Errorf("provider id = %v", service.lastPresignInput.ProviderAccountID)
+	}
+	if service.lastPresignInput.Audit.ActorType != domain.AuditActorUser {
+		t.Errorf("audit actor = %q", service.lastPresignInput.Audit.ActorType)
+	}
+}
+
+func TestCompletePresignedImportResponse(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	providerID := uuid.New()
+	importID := uuid.New()
+	service := &fakeImportService{
+		result: ingestion.UploadResult{Batch: domain.ImportBatch{
+			ID:         importID,
+			Status:     domain.ImportStatusReceived,
+			Checksum:   "abc123",
+			Filename:   "report.csv",
+			SourceType: domain.ImportSourceTypeProviderReport,
+		}},
+	}
+	router := NewRouter(RouterConfig{
+		Auth:           &fakeAuthService{principal: principalWithRoles(domain.RoleAnalyst)},
+		Imports:        service,
+		ImportMaxBytes: 1 << 20,
+	})
+	objectKey := "org/11111111-1111-4111-8111-111111111111/provider_report/2026/12/abc"
+	body := `{"source_type":"provider_report","provider_account_id":"` + providerID.String() + `","filename":"report.csv","size_bytes":128,"object_key":"` + objectKey + `"}`
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, jsonImportRequest(t, "/v1/import-uploads/complete", body))
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want %d; body=%s", response.Code, http.StatusAccepted, response.Body.String())
+	}
+	var responseBody importUploadResponse
+	if err := json.NewDecoder(response.Body).Decode(&responseBody); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if responseBody.ImportID != importID || responseBody.Checksum != "abc123" {
+		t.Errorf("response = %+v", responseBody)
+	}
+	if service.lastCompleteInput.ObjectKey != objectKey || service.lastCompleteInput.Size != 128 {
+		t.Errorf("input = %+v", service.lastCompleteInput)
+	}
+	if service.lastCompleteInput.Audit.ActorType != domain.AuditActorUser {
+		t.Errorf("audit actor = %q", service.lastCompleteInput.Audit.ActorType)
 	}
 }

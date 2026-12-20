@@ -238,6 +238,8 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			protect(protected, http.MethodGet, "/imports", authz.PermissionFinancialRead, handleListImports(cfg.Imports, logger), logger)
 			protect(protected, http.MethodGet, "/imports/:id", authz.PermissionFinancialRead, handleGetImport(cfg.Imports, logger), logger)
 			protect(protected, http.MethodGet, "/imports/:id/errors", authz.PermissionFinancialRead, handleListImportErrors(cfg.Imports, logger), logger)
+			protect(protected, http.MethodPost, "/import-uploads", authz.PermissionFinancialWrite, handlePresignImportUpload(cfg.Imports, logger), logger)
+			protect(protected, http.MethodPost, "/import-uploads/complete", authz.PermissionFinancialWrite, handleCompletePresignedImport(cfg.Imports, logger), logger)
 		}
 
 		if cfg.Accounts != nil {

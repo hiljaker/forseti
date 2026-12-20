@@ -404,13 +404,23 @@ Prasyarat akun: Vercel, Render, Neon, CloudAMQP, Cloudflare, UptimeRobot, opsion
 
 1. Buat Neon Postgres; simpan `DATABASE_URL` pooled dan `MIGRATE_DATABASE_URL` direct dengan `sslmode=require`.
 2. Buat CloudAMQP RabbitMQ; simpan `RABBITMQ_URL` (`amqps`).
-3. Buat bucket R2; aktifkan CORS untuk origin Vercel; simpan endpoint/key.
+3. Buat bucket R2; aktifkan CORS untuk origin Vercel (method `GET, HEAD, PUT, POST`, header `*`, atau minimal `Content-Type`) untuk upload presigned; simpan endpoint/key.
 4. Deploy Render web service memakai Blueprint [`render.yaml`](../render.yaml): image `deploy/docker/Dockerfile`, region `singapore`, plan free, health check `/healthz`, `preDeployCommand: /app/migrate up`, dan `RUN_WORKER=true` (API + worker dalam satu proses). Isi env `sync: false` mengikuti `.env.render.example`, termasuk `ALLOWED_ORIGINS` = origin Vercel (wajib di production); `TRUSTED_PROXIES` opsional untuk `X-Forwarded-For`; readiness `/readyz`.
 5. Deploy Vercel dari folder `dashboard` dengan `API_INTERNAL_URL` ke URL Render. `dashboard/vercel.json` memakai region `sin1`; route `/api/proxy` berjalan same-origin (`maxDuration = 30`), meneruskan `Origin`/`Set-Cookie`, menghapus atribut `Domain` (cookie host-only, `HttpOnly`, `Secure`, `SameSite=Lax`), dan `next.config.ts` memasang security headers (nosniff, frame DENY, referrer no-referrer, HSTS, permissions policy).
 6. Pasang UptimeRobot ping `/healthz` tiap 5–10 menit.
 7. Aktifkan Vercel Deployment Protection untuk Preview Deployment. Preview hanya boleh memakai backend demo/sintetis terpisah (jangan `API_INTERNAL_URL`/secret Neon/Render production); build non-production otomatis mengirim `X-Robots-Tag: noindex, nofollow`.
-8. Smoke test: login → import → run → exception → approval → close.
+8. Smoke test: login → import kecil (multipart) dan file >4 MB (presigned PUT ke R2) → run → exception → approval → close.
 9. Opsional: OTel ke Grafana Cloud.
+
+Verifikasi deployment dan troubleshooting:
+
+- Cek `https://<render-service>.onrender.com/healthz` dan `/readyz`; targetnya `database=ok`, `queue=ok`, `storage=ok`.
+- `storage=unavailable`: periksa `S3_ENDPOINT` (`https://<account-id>.r2.cloudflarestorage.com`, atau endpoint jurisdiction EU bila bucket EU), `S3_BUCKET`, `S3_REGION=auto`, dan token R2 berizin **Object Read & Write** untuk bucket tersebut. `Access Denied` pada `HeadBucket` berarti token/scope/bucket/endpoint tidak cocok.
+- Semua endpoint data mengembalikan 500 sementara `/v1/me` jalan: cek migration Neon dari workstation (`set -a; . ./.env.production.local; set +a; go run ./cmd/migrate status`). Target `version=33 dirty=false`; jalankan `go run ./cmd/migrate up` bila tertinggal. Untuk service Render yang dibuat manual, pastikan Pre-Deploy Command `/app/migrate up` atau migrasi dijalankan sebelum smoke.
+- Import tersangkut di status `received`: pastikan `RUN_WORKER=true` di Render (free profile menjalankan API + embedded worker dalam satu service), lalu redeploy.
+- Login/dashboard gagal menghubungi backend: pastikan `API_INTERNAL_URL` di Vercel Production mengarah ke URL Render dan sudah redeploy setelah env diubah.
+- Upload file besar gagal di browser tetapi endpoint presign 201: pastikan CORS bucket R2 mengizinkan origin Vercel dengan method `PUT` dan header `Content-Type`; lalu ulangi dari dashboard.
+- `ALLOWED_ORIGINS` wajib berisi origin Vercel production (`https://<domain-vercel>`, origin saja tanpa path).
 
 Catatan free:
 

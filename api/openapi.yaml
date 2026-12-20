@@ -152,17 +152,22 @@ paths:
           multipart/form-data:
             schema:
               type: object
-              required: [file, source_type, provider_account_id]
+              required: [file, source_type]
               properties:
                 file:
                   type: string
                   format: binary
                 source_type:
                   type: string
-                  enum: [provider_report]
+                  enum: [provider_report, bank_statement]
                 provider_account_id:
                   type: string
                   format: uuid
+                  nullable: true
+                bank_account_id:
+                  type: string
+                  format: uuid
+                  nullable: true
                 supersedes_import_id:
                   type: string
                   format: uuid
@@ -209,6 +214,67 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /v1/import-uploads:
+    post:
+      tags: [Imports]
+      operationId: presignImportUpload
+      summary: Buat presigned URL upload import
+      description: Mengembalikan presigned PUT URL untuk upload langsung ke object storage (R2/S3). Setelah PUT selesai, panggil endpoint complete dengan object_key dan metadata yang sama.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportPresignRequest"
+      responses:
+        "201":
+          description: Presigned URL dibuat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportPresignedUpload"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /v1/import-uploads/complete:
+    post:
+      tags: [Imports]
+      operationId: completeImportPresignedUpload
+      summary: Selesaikan upload import via presigned URL
+      description: Memverifikasi object yang sudah diunggah, membuat import batch dan antrean worker.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportPresignCompleteRequest"
+      responses:
+        "202":
+          description: File diterima untuk diproses worker
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportUpload"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/imports/{id}:
     get:
       tags: [Imports]
@@ -3906,6 +3972,65 @@ components:
     ImportStatus:
       type: string
       enum: [received, parsing, validating, completed, completed_with_errors, failed]
+    ImportPresignRequest:
+      type: object
+      required: [source_type, filename, size_bytes]
+      properties:
+        source_type:
+          type: string
+          enum: [provider_report, bank_statement]
+        provider_account_id:
+          type: string
+          format: uuid
+          nullable: true
+        bank_account_id:
+          type: string
+          format: uuid
+          nullable: true
+        supersedes_import_id:
+          type: string
+          format: uuid
+          nullable: true
+        filename:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
+          minimum: 1
+    ImportPresignCompleteRequest:
+      allOf:
+        - $ref: "#/components/schemas/ImportPresignRequest"
+        - type: object
+          required: [object_key]
+          properties:
+            object_key:
+              type: string
+    ImportPresignedUpload:
+      type: object
+      required: [upload_url, method, headers, object_key, expires_at]
+      properties:
+        upload_url:
+          type: string
+          format: uri
+        method:
+          type: string
+          enum: [PUT]
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+        object_key:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+      example:
+        upload_url: "https://account.r2.cloudflarestorage.com/forseti-raw/org/.../provider_report/2026/12/...?X-Amz-Signature=..."
+        method: PUT
+        headers:
+          Content-Type: text/csv
+        object_key: "org/11111111-1111-4111-8111-111111111111/provider_report/2026/12/11111111-1111-4111-8111-111111111112"
+        expires_at: "2026-12-20T04:15:00Z"
     ImportUpload:
       type: object
       required: [import_id, status, duplicate, checksum]

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hiljaker/forseti/internal/domain"
+	"github.com/hiljaker/forseti/internal/platform/storage"
 	"github.com/hiljaker/forseti/internal/repository"
 )
 
@@ -93,10 +94,14 @@ func (s *fakeStore) ListImportErrors(context.Context, repository.Tenant, uuid.UU
 }
 
 type fakeObjectStore struct {
-	key    string
-	body   []byte
-	size   int64
-	putErr error
+	key           string
+	body          []byte
+	size          int64
+	putErr        error
+	presignKey    string
+	presignExpiry time.Duration
+	presignErr    error
+	getErr        error
 }
 
 func (s *fakeObjectStore) Put(_ context.Context, key string, reader io.Reader, size int64, _ string) error {
@@ -113,8 +118,20 @@ func (s *fakeObjectStore) Put(_ context.Context, key string, reader io.Reader, s
 	return nil
 }
 
+func (s *fakeObjectStore) PresignPut(_ context.Context, key string, expires time.Duration) (string, error) {
+	if s.presignErr != nil {
+		return "", s.presignErr
+	}
+	s.presignKey = key
+	s.presignExpiry = expires
+	return "https://storage.example/" + key + "?sig=test", nil
+}
+
 func (s *fakeObjectStore) Get(context.Context, string) (io.ReadCloser, error) {
-	return io.NopCloser(strings.NewReader("")), nil
+	if s.getErr != nil {
+		return nil, s.getErr
+	}
+	return io.NopCloser(strings.NewReader(string(s.body))), nil
 }
 
 func (s *fakeObjectStore) URI(key string) string {
@@ -499,5 +516,235 @@ func TestExpectedPaymentRequestHashStable(t *testing.T) {
 	}
 	if first == third {
 		t.Error("hash did not change with amount")
+	}
+}
+
+func TestPresignAndCompleteUpload(t *testing.T) {
+	store := newFakeStore()
+	store.provider = testProviderAccount()
+	objects := &fakeObjectStore{}
+	service := NewService(store, objects, 1<<20)
+	tenant := testTenant(t)
+	providerID := store.provider.ID
+	body := "provider_transaction_id,amount_minor,currency,status_raw,occurred_at,settled_at,parent_provider_transaction_id\npy_1,1000,IDR,SETTLED,2026-12-12T10:00:00Z,,\n"
+	audit := AuditInfo{ActorType: domain.AuditActorUser}
+
+	presign, err := service.PresignUpload(context.Background(), tenant, PresignUploadInput{
+		SourceType:        "provider_report",
+		ProviderAccountID: &providerID,
+		Filename:          "../report.csv",
+		Size:              int64(len(body)),
+		Audit:             audit,
+	})
+	if err != nil {
+		t.Fatalf("PresignUpload() error = %v", err)
+	}
+	expectedPrefix := "org/" + tenant.OrganizationID().String() + "/provider_report/"
+	if !strings.HasPrefix(presign.ObjectKey, expectedPrefix) {
+		t.Errorf("ObjectKey = %q, want prefix %q", presign.ObjectKey, expectedPrefix)
+	}
+	if !strings.HasPrefix(presign.UploadURL, "https://storage.example/"+presign.ObjectKey) {
+		t.Errorf("UploadURL = %q", presign.UploadURL)
+	}
+	if presign.ContentType != "text/csv" {
+		t.Errorf("ContentType = %q, want text/csv", presign.ContentType)
+	}
+	if objects.presignKey != presign.ObjectKey || objects.presignExpiry != presignedUploadTTL {
+		t.Errorf("presign = key %q expiry %v", objects.presignKey, objects.presignExpiry)
+	}
+	if !presign.ExpiresAt.After(time.Now().UTC()) {
+		t.Errorf("ExpiresAt = %v, want future time", presign.ExpiresAt)
+	}
+
+	objects.body = []byte(body)
+	complete, err := service.CompletePresignedUpload(context.Background(), tenant, CompletePresignedUploadInput{
+		SourceType:        "provider_report",
+		ProviderAccountID: &providerID,
+		Filename:          "report.csv",
+		Size:              int64(len(body)),
+		ObjectKey:         presign.ObjectKey,
+		Audit:             audit,
+	})
+	if err != nil {
+		t.Fatalf("CompletePresignedUpload() error = %v", err)
+	}
+	if complete.Duplicate {
+		t.Error("Duplicate = true, want false")
+	}
+	if complete.Batch.Filename != "report.csv" || complete.Batch.Status != domain.ImportStatusReceived {
+		t.Errorf("batch = %+v", complete.Batch)
+	}
+	if store.created.StorageURI != "fake://"+presign.ObjectKey {
+		t.Errorf("StorageURI = %q", store.created.StorageURI)
+	}
+	if store.created.ContentType != "text/csv" || store.created.SizeBytes != int64(len(body)) {
+		t.Errorf("created = %+v", store.created)
+	}
+	rawID, err := parsePresignedObjectKey(tenant.OrganizationID(), domain.ImportSourceTypeProviderReport, presign.ObjectKey)
+	if err != nil {
+		t.Fatalf("parse key: %v", err)
+	}
+	if store.created.RawSourceID != rawID {
+		t.Errorf("RawSourceID = %s, want %s", store.created.RawSourceID, rawID)
+	}
+
+	duplicate, err := service.CompletePresignedUpload(context.Background(), tenant, CompletePresignedUploadInput{
+		SourceType:        "provider_report",
+		ProviderAccountID: &providerID,
+		Filename:          "report-copy.csv",
+		Size:              int64(len(body)),
+		ObjectKey:         presign.ObjectKey,
+		Audit:             audit,
+	})
+	if err != nil {
+		t.Fatalf("CompletePresignedUpload(duplicate) error = %v", err)
+	}
+	if !duplicate.Duplicate || duplicate.Batch.ID != complete.Batch.ID {
+		t.Errorf("duplicate = %+v, want duplicate of %s", duplicate, complete.Batch.ID)
+	}
+}
+
+func TestPresignUploadValidation(t *testing.T) {
+	store := newFakeStore()
+	store.provider = testProviderAccount()
+	providerID := store.provider.ID
+	tenant := testTenant(t)
+
+	tests := []struct {
+		name      string
+		service   *Service
+		input     PresignUploadInput
+		wantErr   error
+		wantField string
+	}{
+		{
+			name:      "zero size",
+			service:   NewService(store, &fakeObjectStore{}, 1<<20),
+			input:     PresignUploadInput{SourceType: "provider_report", ProviderAccountID: &providerID, Filename: "report.csv"},
+			wantField: "size_bytes",
+		},
+		{
+			name:    "too large",
+			service: NewService(store, &fakeObjectStore{}, 4),
+			input:   PresignUploadInput{SourceType: "provider_report", ProviderAccountID: &providerID, Filename: "report.csv", Size: 10},
+			wantErr: ErrFileTooLarge,
+		},
+		{
+			name:    "storage nil",
+			service: NewService(store, nil, 1<<20),
+			input:   PresignUploadInput{SourceType: "provider_report", ProviderAccountID: &providerID, Filename: "report.csv", Size: 10},
+			wantErr: ErrStorageUnavailable,
+		},
+		{
+			name:    "presign error",
+			service: NewService(store, &fakeObjectStore{presignErr: errors.New("boom")}, 1<<20),
+			input:   PresignUploadInput{SourceType: "provider_report", ProviderAccountID: &providerID, Filename: "report.csv", Size: 10},
+			wantErr: nil,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := test.service.PresignUpload(context.Background(), tenant, test.input)
+			if err == nil {
+				t.Fatal("PresignUpload() error = nil, want error")
+			}
+			if test.wantErr != nil && !errors.Is(err, test.wantErr) {
+				t.Fatalf("error = %v, want %v", err, test.wantErr)
+			}
+			if test.wantField != "" {
+				var validation *ValidationError
+				if !errors.As(err, &validation) {
+					t.Fatalf("error = %v, want ValidationError", err)
+				}
+				found := false
+				for _, field := range validation.Fields {
+					if field.Field == test.wantField {
+						found = true
+					}
+				}
+				if !found {
+					t.Errorf("fields = %+v, want %s", validation.Fields, test.wantField)
+				}
+			}
+		})
+	}
+}
+
+func TestCompletePresignedUploadValidation(t *testing.T) {
+	store := newFakeStore()
+	store.provider = testProviderAccount()
+	providerID := store.provider.ID
+	tenant := testTenant(t)
+	body := "a,b\n1,2\n"
+	validKey := "org/" + tenant.OrganizationID().String() + "/provider_report/2026/12/" + uuid.NewString()
+
+	tests := []struct {
+		name      string
+		objects   *fakeObjectStore
+		objectKey string
+		size      int64
+		wantErr   error
+		wantField string
+	}{
+		{
+			name:      "other organization key",
+			objects:   &fakeObjectStore{body: []byte(body)},
+			objectKey: "org/" + uuid.NewString() + "/provider_report/2026/12/" + uuid.NewString(),
+			size:      int64(len(body)),
+			wantField: "object_key",
+		},
+		{
+			name:      "wrong source key",
+			objects:   &fakeObjectStore{body: []byte(body)},
+			objectKey: strings.Replace(validKey, "provider_report", "bank_statement", 1),
+			size:      int64(len(body)),
+			wantField: "object_key",
+		},
+		{
+			name:      "malformed key",
+			objects:   &fakeObjectStore{body: []byte(body)},
+			objectKey: "org/" + tenant.OrganizationID().String() + "/provider_report/2026/12/not-a-uuid",
+			size:      int64(len(body)),
+			wantField: "object_key",
+		},
+		{
+			name:      "object not found",
+			objects:   &fakeObjectStore{getErr: storage.ErrNotFound},
+			objectKey: validKey,
+			size:      int64(len(body)),
+			wantField: "object_key",
+		},
+		{
+			name:      "size mismatch",
+			objects:   &fakeObjectStore{body: []byte(body)},
+			objectKey: validKey,
+			size:      int64(len(body)) + 1,
+			wantField: "size_bytes",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			service := NewService(store, test.objects, 1<<20)
+			_, err := service.CompletePresignedUpload(context.Background(), tenant, CompletePresignedUploadInput{
+				SourceType:        "provider_report",
+				ProviderAccountID: &providerID,
+				Filename:          "report.csv",
+				Size:              test.size,
+				ObjectKey:         test.objectKey,
+			})
+			var validation *ValidationError
+			if !errors.As(err, &validation) {
+				t.Fatalf("error = %v, want ValidationError", err)
+			}
+			found := false
+			for _, field := range validation.Fields {
+				if field.Field == test.wantField {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("fields = %+v, want %s", validation.Fields, test.wantField)
+			}
+		})
 	}
 }

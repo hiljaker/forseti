@@ -13,14 +13,24 @@ import { useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 
 import { getBrowserApi } from "@/api/browser";
-import type { BankAccount, ProviderAccount } from "@/api/client";
+import type { BankAccount, ProviderAccount, Schemas } from "@/api/client";
 import { normalizeApiError } from "@/api/http";
 import { FormTextField } from "@/components/forms/form-text-field";
 import { useSnackbar } from "@/providers/snackbar-provider";
 
 import { importUploadSchema, type ImportUploadValues } from "./upload-schema";
 
-const uploadFields = ["source_type", "account_id", "file"] as const;
+const PRESIGN_THRESHOLD_BYTES = 4 * 1024 * 1024;
+
+const uploadFieldAliases: Record<string, "source_type" | "account_id" | "file"> = {
+  source_type: "source_type",
+  provider_account_id: "account_id",
+  bank_account_id: "account_id",
+  filename: "file",
+  file: "file",
+  size_bytes: "file",
+  object_key: "file",
+};
 
 export function ImportUploadForm({
   providerAccounts,
@@ -62,20 +72,58 @@ export function ImportUploadForm({
         }));
 
   const submit = async (values: ImportUploadValues) => {
-    if (!values.file) {
+    const file = values.file;
+    if (!file) {
       return;
     }
     setFormError(null);
     try {
-      const formData = new FormData();
-      formData.append("file", values.file);
-      formData.append("source_type", values.source_type);
-      if (values.source_type === "bank_statement") {
-        formData.append("bank_account_id", values.account_id);
+      const api = getBrowserApi();
+      let result: Schemas["ImportUpload"];
+      if (file.size > PRESIGN_THRESHOLD_BYTES) {
+        const accountPayload =
+          values.source_type === "bank_statement"
+            ? { bank_account_id: values.account_id }
+            : { provider_account_id: values.account_id };
+        const presignRequest: Schemas["ImportPresignRequest"] = {
+          source_type: values.source_type,
+          ...accountPayload,
+          filename: file.name,
+          size_bytes: file.size,
+        };
+        const presign = await api.imports.presign(presignRequest);
+        let uploadResponse: Response;
+        try {
+          uploadResponse = await fetch(presign.upload_url, {
+            method: presign.method,
+            headers: presign.headers,
+            body: file,
+          });
+        } catch {
+          throw new Error(
+            "Upload langsung ke object storage gagal. Periksa koneksi dan konfigurasi CORS bucket.",
+          );
+        }
+        if (!uploadResponse.ok) {
+          throw new Error(
+            `Upload langsung ke object storage gagal (HTTP ${uploadResponse.status}).`,
+          );
+        }
+        result = await api.imports.complete({
+          ...presignRequest,
+          object_key: presign.object_key,
+        });
       } else {
-        formData.append("provider_account_id", values.account_id);
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("source_type", values.source_type);
+        if (values.source_type === "bank_statement") {
+          formData.append("bank_account_id", values.account_id);
+        } else {
+          formData.append("provider_account_id", values.account_id);
+        }
+        result = await api.imports.upload(formData);
       }
-      const result = await getBrowserApi().imports.upload(formData);
       notify(
         result.duplicate
           ? "File dengan checksum yang sama sudah pernah diimpor."
@@ -88,7 +136,7 @@ export function ImportUploadForm({
       const apiError = normalizeApiError(error);
       let mapped = false;
       for (const fieldError of apiError.fieldErrors) {
-        const field = uploadFields.find((name) => name === fieldError.field);
+        const field = uploadFieldAliases[fieldError.field];
         if (field) {
           setError(field, { type: "server", message: fieldError.message });
           mapped = true;
@@ -107,7 +155,8 @@ export function ImportUploadForm({
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 2 }}>
         Format CSV provider report dan bank statement (.csv atau .xlsx) diproses async oleh
-        worker. File dengan checksum sama tidak diproses ulang.
+        worker. File dengan checksum sama tidak diproses ulang. File di atas 4 MB diunggah
+        langsung ke object storage melalui presigned URL.
       </Typography>
 
       <Box

@@ -235,12 +235,14 @@ Response `201`:
 
 ### 4.4 Import
 
-| Method | Path                      | Role               |
-| ------ | ------------------------- | ------------------ |
-| POST   | `/v1/imports`             | analyst/supervisor |
-| GET    | `/v1/imports`             | all                |
-| GET    | `/v1/imports/{id}`        | all                |
-| GET    | `/v1/imports/{id}/errors` | all                |
+| Method | Path                        | Role               |
+| ------ | --------------------------- | ------------------ |
+| POST   | `/v1/imports`               | analyst/supervisor |
+| POST   | `/v1/import-uploads`        | analyst/supervisor |
+| POST   | `/v1/import-uploads/complete` | analyst/supervisor |
+| GET    | `/v1/imports`               | all                |
+| GET    | `/v1/imports/{id}`          | all                |
+| GET    | `/v1/imports/{id}/errors`   | all                |
 
 Multipart:
 
@@ -265,6 +267,14 @@ Response `202`:
 ```
 
 Upload bersifat async: API menyimpan raw source, import batch, dan outbox event; worker memproses parser. File dengan checksum sama mengembalikan import lama dengan `duplicate: true`. Status import: `received`, `parsing`, `validating`, `completed`, `completed_with_errors`, `failed`. Error baris tersedia di `GET /v1/imports/{id}/errors`.
+
+Upload besar (>4 MB di dashboard) memakai presigned PUT ke object storage:
+
+1. `POST /v1/import-uploads` dengan JSON `source_type`, `filename`, `size_bytes`, dan `provider_account_id` atau `bank_account_id` (opsional `supersedes_import_id`). Response `201`: `upload_url`, `method: "PUT"`, `headers` (termasuk `Content-Type`), `object_key`, dan `expires_at` (15 menit).
+2. Client melakukan `PUT` file langsung ke `upload_url` dengan header dari response (bucket R2 perlu CORS origin dashboard, method `PUT`, header `Content-Type`).
+3. `POST /v1/import-uploads/complete` dengan metadata yang sama + `object_key`. API memeriksa prefix organisasi/source type pada key, membaca object dari storage, memverifikasi ukuran dan SHA-256, lalu membuat import batch dan outbox event. Response `202` sama dengan upload multipart.
+
+`object_key` wajib berada di prefix `org/<organization_id>/<source_type>/YYYY/MM/<raw_source_id>`; key dari organisasi atau source type lain ditolak `400 VALIDATION_ERROR`. Multipart `POST /v1/imports` tetap tersedia untuk file kecil.
 
 Format CSV provider report Sprint 4:
 
