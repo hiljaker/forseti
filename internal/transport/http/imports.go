@@ -18,6 +18,8 @@ import (
 
 type ImportService interface {
 	Upload(ctx context.Context, tenant repository.Tenant, input ingestion.UploadInput) (ingestion.UploadResult, error)
+	PresignUpload(ctx context.Context, tenant repository.Tenant, input ingestion.PresignUploadInput) (ingestion.PresignUploadResult, error)
+	CompletePresignedUpload(ctx context.Context, tenant repository.Tenant, input ingestion.CompletePresignedUploadInput) (ingestion.UploadResult, error)
 	List(ctx context.Context, tenant repository.Tenant, status, sourceType string) ([]domain.ImportBatch, error)
 	Get(ctx context.Context, tenant repository.Tenant, importID uuid.UUID) (domain.ImportBatch, error)
 	Errors(ctx context.Context, tenant repository.Tenant, importID uuid.UUID) ([]domain.ImportRowError, error)
@@ -28,6 +30,28 @@ type importUploadResponse struct {
 	Status    string    `json:"status"`
 	Duplicate bool      `json:"duplicate"`
 	Checksum  string    `json:"checksum"`
+}
+
+type importPresignRequest struct {
+	SourceType         string     `json:"source_type"`
+	ProviderAccountID  *uuid.UUID `json:"provider_account_id"`
+	BankAccountID      *uuid.UUID `json:"bank_account_id"`
+	SupersedesImportID *uuid.UUID `json:"supersedes_import_id"`
+	Filename           string     `json:"filename"`
+	SizeBytes          int64      `json:"size_bytes"`
+}
+
+type importPresignCompleteRequest struct {
+	importPresignRequest
+	ObjectKey string `json:"object_key"`
+}
+
+type importPresignResponse struct {
+	UploadURL string            `json:"upload_url"`
+	Method    string            `json:"method"`
+	Headers   map[string]string `json:"headers"`
+	ObjectKey string            `json:"object_key"`
+	ExpiresAt time.Time         `json:"expires_at"`
 }
 
 type importResponse struct {
@@ -108,6 +132,82 @@ func handleUploadImport(service ImportService, maxBytes int64, logger *slog.Logg
 		})
 		if err != nil {
 			handleImportError(c, logger, "upload import failed", err)
+			return
+		}
+		c.JSON(stdhttp.StatusAccepted, importUploadResponse{
+			ImportID:  result.Batch.ID,
+			Status:    string(result.Batch.Status),
+			Duplicate: result.Duplicate,
+			Checksum:  result.Batch.Checksum,
+		})
+	}
+}
+
+func handlePresignImportUpload(service ImportService, logger *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenant, audit, ok := importRequestContext(c)
+		if !ok {
+			return
+		}
+		var request importPresignRequest
+		if err := c.ShouldBindJSON(&request); err != nil {
+			AbortValidation(c, []FieldError{{Field: "body", Message: "must be valid JSON"}})
+			return
+		}
+		result, err := service.PresignUpload(c.Request.Context(), tenant, ingestion.PresignUploadInput{
+			SourceType:         request.SourceType,
+			ProviderAccountID:  request.ProviderAccountID,
+			BankAccountID:      request.BankAccountID,
+			SupersedesImportID: request.SupersedesImportID,
+			Filename:           request.Filename,
+			Size:               request.SizeBytes,
+			Audit: ingestion.AuditInfo{
+				ActorType: audit.ActorType,
+				ActorID:   audit.ActorID,
+				RequestID: audit.RequestID,
+			},
+		})
+		if err != nil {
+			handleImportError(c, logger, "presign import upload failed", err)
+			return
+		}
+		c.JSON(stdhttp.StatusCreated, importPresignResponse{
+			UploadURL: result.UploadURL,
+			Method:    stdhttp.MethodPut,
+			Headers:   map[string]string{"Content-Type": result.ContentType},
+			ObjectKey: result.ObjectKey,
+			ExpiresAt: result.ExpiresAt,
+		})
+	}
+}
+
+func handleCompletePresignedImport(service ImportService, logger *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenant, audit, ok := importRequestContext(c)
+		if !ok {
+			return
+		}
+		var request importPresignCompleteRequest
+		if err := c.ShouldBindJSON(&request); err != nil {
+			AbortValidation(c, []FieldError{{Field: "body", Message: "must be valid JSON"}})
+			return
+		}
+		result, err := service.CompletePresignedUpload(c.Request.Context(), tenant, ingestion.CompletePresignedUploadInput{
+			SourceType:         request.SourceType,
+			ProviderAccountID:  request.ProviderAccountID,
+			BankAccountID:      request.BankAccountID,
+			SupersedesImportID: request.SupersedesImportID,
+			Filename:           request.Filename,
+			Size:               request.SizeBytes,
+			ObjectKey:          request.ObjectKey,
+			Audit: ingestion.AuditInfo{
+				ActorType: audit.ActorType,
+				ActorID:   audit.ActorID,
+				RequestID: audit.RequestID,
+			},
+		})
+		if err != nil {
+			handleImportError(c, logger, "complete presigned import failed", err)
 			return
 		}
 		c.JSON(stdhttp.StatusAccepted, importUploadResponse{

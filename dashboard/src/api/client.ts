@@ -162,6 +162,10 @@ export function createApiClient(http: AxiosInstance) {
           itemConfig(signal),
         ),
       upload: (formData: FormData) => postJson<ImportUpload>(http, "/v1/imports", formData),
+      presign: (payload: Schemas["ImportPresignRequest"]) =>
+        postJson<Schemas["ImportPresignedUpload"]>(http, "/v1/import-uploads", payload),
+      complete: (payload: Schemas["ImportPresignCompleteRequest"]) =>
+        postJson<Schemas["ImportUpload"]>(http, "/v1/import-uploads/complete", payload),
     },
     approvals: {
       list: (filters: ApprovalListFilters = {}, signal?: AbortSignal) =>

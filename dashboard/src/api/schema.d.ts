@@ -90,6 +90,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/import-uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Buat presigned URL upload import
+         * @description Mengembalikan presigned PUT URL untuk upload langsung ke object storage (R2/S3). Setelah PUT selesai, panggil endpoint complete dengan object_key dan metadata yang sama.
+         */
+        post: operations["presignImportUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/import-uploads/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Selesaikan upload import via presigned URL
+         * @description Memverifikasi object yang sudah diunggah, membuat import batch dan antrean worker.
+         */
+        post: operations["completeImportPresignedUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/imports/{id}": {
         parameters: {
             query?: never;
@@ -1997,6 +2037,45 @@ export interface components {
         ImportSourceType: "provider_report" | "bank_statement" | "expected_payment";
         /** @enum {string} */
         ImportStatus: "received" | "parsing" | "validating" | "completed" | "completed_with_errors" | "failed";
+        ImportPresignRequest: {
+            /** @enum {string} */
+            source_type: "provider_report" | "bank_statement";
+            /** Format: uuid */
+            provider_account_id?: string | null;
+            /** Format: uuid */
+            bank_account_id?: string | null;
+            /** Format: uuid */
+            supersedes_import_id?: string | null;
+            filename: string;
+            /** Format: int64 */
+            size_bytes: number;
+        };
+        ImportPresignCompleteRequest: components["schemas"]["ImportPresignRequest"] & {
+            object_key: string;
+        };
+        /**
+         * @example {
+         *       "upload_url": "https://account.r2.cloudflarestorage.com/forseti-raw/org/.../provider_report/2026/12/...?X-Amz-Signature=...",
+         *       "method": "PUT",
+         *       "headers": {
+         *         "Content-Type": "text/csv"
+         *       },
+         *       "object_key": "org/11111111-1111-4111-8111-111111111111/provider_report/2026/12/11111111-1111-4111-8111-111111111112",
+         *       "expires_at": "2026-12-20T04:15:00Z"
+         *     }
+         */
+        ImportPresignedUpload: {
+            /** Format: uri */
+            upload_url: string;
+            /** @enum {string} */
+            method: "PUT";
+            headers: {
+                [key: string]: string;
+            };
+            object_key: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
         /**
          * @example {
          *       "import_id": "11111111-1111-4111-8111-000000000011",
@@ -3298,12 +3377,73 @@ export interface operations {
                     /** Format: binary */
                     file: string;
                     /** @enum {string} */
-                    source_type: "provider_report";
+                    source_type: "provider_report" | "bank_statement";
                     /** Format: uuid */
-                    provider_account_id: string;
+                    provider_account_id?: string | null;
+                    /** Format: uuid */
+                    bank_account_id?: string | null;
                     /** Format: uuid */
                     supersedes_import_id?: string | null;
                 };
+            };
+        };
+        responses: {
+            /** @description File diterima untuk diproses worker */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportUpload"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["Unprocessable"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    presignImportUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportPresignRequest"];
+            };
+        };
+        responses: {
+            /** @description Presigned URL dibuat */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPresignedUpload"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    completeImportPresignedUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportPresignCompleteRequest"];
             };
         };
         responses: {
