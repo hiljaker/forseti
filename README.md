@@ -33,6 +33,14 @@ cp .env.example .env
 make up
 ```
 
+Atau jalankan semuanya dengan satu skrip (dependency Compose, migration, seed demo, API, worker, dashboard):
+
+```bash
+./scripts/start.sh   # atau: make start
+```
+
+Skrip berhenti otomatis saat Ctrl-C. Jika port Postgres default bentrok dengan Postgres lain, ubah `DATABASE_URL`, `TEST_DATABASE_URL`, dan `POSTGRES_PORT` di `.env` ke port yang sama.
+
 Atau jalankan service dari host:
 
 ```bash
@@ -268,6 +276,7 @@ make load-test
 make load-data
 make demo
 make sqlc
+make start
 make migrate-up
 make migrate-status
 make seed-demo
