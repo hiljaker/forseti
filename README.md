@@ -7,6 +7,7 @@ Payment reconciliation platform untuk proyek portofolio. Dokumentasi domain, req
 Implementasi v1 selesai untuk seluruh domain inti:
 
 - identity, RBAC, tenancy, API key, dan audit immutable;
+- registrasi mandiri (buat workspace atau ajukan bergabung) dan onboarding pertama login;
 - ingestion file/provider/bank, webhook bertanda tangan + redaksi PII, outbox + worker;
 - payment matching, settlement/fee/tax, reserve ledger, payout, dan bank reconciliation;
 - exception lifecycle, approval matrix, period close/reopen, late data, rerun;
@@ -175,6 +176,22 @@ curl -s -H 'Authorization: Bearer fsk_...' localhost:8080/v1/me
 
 Aksi API key tercatat di audit sebagai actor `system`. Audit event immutable dan bisa dibaca lewat `GET /v1/audit-events` dengan filter `entity_type`, `entity_id`, `actor_id`, `action`, `from`, `to`.
 
+### Registrasi mandiri dan onboarding
+
+Self-registration tersedia di `/register` (atau API). Dua mode:
+
+- `POST /v1/auth/register` membuat organisasi baru + user Admin + sesi login dalam satu transaksi. `seed_demo_data: true` mengisi workspace dengan dataset sintetis yang sama dengan seed `nus`.
+- `POST /v1/auth/join-requests` membuat permintaan bergabung pending ke organisasi yang sudah ada. Admin menyetujui lewat tab **Pengguna** di Settings (`GET /v1/join-requests`, `POST /v1/join-requests/{id}/approve` dengan role, atau `/reject`). Sebelum disetujui, login dengan password yang benar mendapat `403 ACCOUNT_PENDING`.
+
+```bash
+curl -i -c /tmp/forsetti-new.cookies \
+  -H 'Content-Type: application/json' \
+  -d '{"organization_name":"Nusantara Baru","organization_slug":"nusantara-baru","name":"Owner","email":"owner@example.test","password":"rahasia-panjang","seed_demo_data":true}' \
+  localhost:8080/v1/auth/register
+```
+
+Onboarding pertama login disimpan di server: user baru mendapat `onboarding.completed=false` pada response login/`/v1/me` dan menandai selesai lewat `POST /v1/me/onboarding/complete`. User yang sudah ada sebelum migrasi 000034 dianggap selesai. Pendaftaran publik dibatasi rate limit per IP dan bisa ditutup dengan `REGISTRATION_ENABLED=false`. Tidak ada verifikasi email.
+
 ## Konfigurasi
 
 | Env                           | Default                                 | Nilai                                     |
@@ -186,6 +203,7 @@ Aksi API key tercatat di audit sebagai actor `system`. Audit event immutable dan
 | `ALLOWED_ORIGINS`             | —                                       | Origin browser dipisah koma; wajib di `production` (CORS/CSRF) |
 | `TRUSTED_PROXIES`             | —                                       | IP/CIDR proxy dipisah koma untuk forwarded headers |
 | `API_RATE_LIMIT_PER_MINUTE`   | `600`                                   | Rate limit request terautentikasi per user/API key; `0` nonaktif |
+| `REGISTRATION_ENABLED`        | `true`                                  | `false` = tutup pendaftaran mandiri (buat workspace & join request) |
 | `LOG_LEVEL`                   | `info`                                  | `debug`, `info`, `warn`, `error`          |
 | `SHUTDOWN_TIMEOUT`            | `10s`                                   | Duration > 0                              |
 | `SESSION_TTL`                 | `24h`                                   | Duration > 0                              |

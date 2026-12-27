@@ -45,7 +45,7 @@ func TestExpectedPaymentPermissions(t *testing.T) {
 	}{
 		{name: "analyst can create", role: domain.RoleAnalyst, wantStatus: http.StatusCreated},
 		{name: "supervisor can create", role: domain.RoleSupervisor, wantStatus: http.StatusCreated},
-		{name: "admin cannot create", role: domain.RoleAdmin, wantStatus: http.StatusForbidden},
+		{name: "admin can create", role: domain.RoleAdmin, wantStatus: http.StatusCreated},
 	}
 
 	for _, test := range tests {

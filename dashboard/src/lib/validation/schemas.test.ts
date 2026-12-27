@@ -1,31 +1,49 @@
 import { describe, expect, it } from "vitest";
 
-import { loginSchema } from "./schemas";
+import { joinOrganizationSchema, registerWorkspaceSchema } from "./schemas";
 
-describe("loginSchema", () => {
-  it("menerima kredensial yang valid dan men-trim input", () => {
-    const result = loginSchema.parse({
-      organization_slug: "  nus ",
-      email: " analyst@example.test ",
-      password: "forsetti-demo",
-    });
-    expect(result).toEqual({
-      organization_slug: "nus",
-      email: "analyst@example.test",
-      password: "forsetti-demo",
-    });
+describe("registerWorkspaceSchema", () => {
+  const valid = {
+    organization_name: "Nusantara Baru",
+    organization_slug: "nusantara-baru",
+    name: "Owner",
+    email: "owner@example.test",
+    password: "rahasia-panjang",
+    seed_demo_data: false,
+  };
+
+  it("menerima input valid", () => {
+    expect(registerWorkspaceSchema.safeParse(valid).success).toBe(true);
   });
 
-  it("menolak field kosong dan email tidak valid", () => {
-    const result = loginSchema.safeParse({
-      organization_slug: " ",
-      email: "bukan-email",
-      password: "",
+  it("menolak slug dengan huruf besar atau spasi", () => {
+    expect(
+      registerWorkspaceSchema.safeParse({ ...valid, organization_slug: "Nusantara Baru" })
+        .success,
+    ).toBe(false);
+  });
+
+  it("menolak password kurang dari 8 karakter", () => {
+    expect(
+      registerWorkspaceSchema.safeParse({ ...valid, password: "pendek" }).success,
+    ).toBe(false);
+  });
+
+  it("menolak password lebih dari 72 byte", () => {
+    expect(
+      registerWorkspaceSchema.safeParse({ ...valid, password: "a".repeat(73) }).success,
+    ).toBe(false);
+  });
+});
+
+describe("joinOrganizationSchema", () => {
+  it("tidak membutuhkan nama organisasi", () => {
+    const result = joinOrganizationSchema.safeParse({
+      organization_slug: "nus",
+      name: "Join User",
+      email: "join@example.test",
+      password: "rahasia-panjang",
     });
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      const fields = result.error.issues.map((issue) => issue.path[0]);
-      expect(fields).toEqual(["organization_slug", "email", "password"]);
-    }
+    expect(result.success).toBe(true);
   });
 });

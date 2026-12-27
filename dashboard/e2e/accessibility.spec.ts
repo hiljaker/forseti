@@ -11,9 +11,13 @@ type PageCase = {
 async function assertAccessible(
   page: import("@playwright/test").Page,
   pageCase: PageCase,
+  setup?: () => Promise<void>,
 ): Promise<void> {
   await page.goto(pageCase.path);
   await expect(page.getByText(pageCase.readyText).first()).toBeVisible();
+  if (setup) {
+    await setup();
+  }
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa"])
     .analyze();
@@ -40,6 +44,21 @@ test.describe("aksesibilitas halaman utama", () => {
     const context = await browser.newContext();
     const page = await context.newPage();
     await assertAccessible(page, { path: "/login", readyText: "Masuk ke workspace" });
+    await context.close();
+  });
+
+  test("register page tidak memiliki pelanggaran axe critical/serious", async ({ browser }) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await assertAccessible(page, { path: "/register", readyText: "Mulai dari workspace sendiri." });
+    await assertAccessible(
+      page,
+      { path: "/register", readyText: "Mulai dari workspace sendiri." },
+      async () => {
+        await page.getByRole("tab", { name: "Gabung organisasi" }).click();
+        await expect(page.getByText("Minta slug ini dari Admin")).toBeVisible();
+      },
+    );
     await context.close();
   });
 
@@ -84,6 +103,10 @@ test.describe("aksesibilitas halaman utama", () => {
     await assertAccessible(adminPage, {
       path: "/settings?tab=organization",
       readyText: "Organisasi",
+    });
+    await assertAccessible(adminPage, {
+      path: "/settings?tab=users",
+      readyText: "Permintaan bergabung memerlukan",
     });
     await adminContext.close();
   });

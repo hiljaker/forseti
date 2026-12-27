@@ -154,16 +154,16 @@ func TestCreatePayoutValidationAndPermissions(t *testing.T) {
 		t.Errorf("status = %d, want 400", response.Code)
 	}
 
-	viewerRouter := NewRouter(RouterConfig{
+	adminRouter := NewRouter(RouterConfig{
 		Auth:   &fakeAuthService{principal: principalWithRoles(domain.RoleAdmin)},
 		Payout: service,
 	})
 	request = authenticatedRequest(http.MethodPost, "/v1/payouts", `{}`)
 	request.Header.Set("Idempotency-Key", "payout-key-3")
 	response = httptest.NewRecorder()
-	viewerRouter.ServeHTTP(response, request)
-	if response.Code != http.StatusForbidden {
-		t.Errorf("viewer status = %d, want 403", response.Code)
+	adminRouter.ServeHTTP(response, request)
+	if response.Code != http.StatusBadRequest {
+		t.Errorf("admin status = %d, want 400 validation from service", response.Code)
 	}
 }
 

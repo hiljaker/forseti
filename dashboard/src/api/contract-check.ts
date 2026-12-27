@@ -4,6 +4,9 @@ import type { components } from "./schema";
 // tetap bisa dipakai untuk payload utama dashboard saat typecheck dijalankan.
 type LoginRequest = components["schemas"]["LoginRequest"];
 type AuthResponse = components["schemas"]["AuthResponse"];
+type RegisterRequest = components["schemas"]["RegisterRequest"];
+type JoinRequestCreate = components["schemas"]["JoinRequestCreate"];
+type JoinRequest = components["schemas"]["JoinRequest"];
 type ExceptionSummary = components["schemas"]["ExceptionSummary"];
 type ReportSummary = components["schemas"]["ReportSummary"];
 
@@ -26,7 +29,34 @@ export const authResponseExample = {
     name: "Nusantara Demo",
   },
   roles: ["analyst"],
+  onboarding: { completed: true },
 } satisfies AuthResponse;
+
+export const registerRequestExample = {
+  organization_name: "Nusantara Baru",
+  organization_slug: "nusantara-baru",
+  name: "Owner Baru",
+  email: "owner@example.test",
+  password: "rahasia-panjang",
+  seed_demo_data: true,
+} satisfies RegisterRequest;
+
+export const joinRequestCreateExample = {
+  organization_slug: "nus",
+  name: "Join User",
+  email: "join@example.test",
+  password: "rahasia-panjang",
+} satisfies JoinRequestCreate;
+
+export const joinRequestExample = {
+  id: "11111111-1111-4111-8111-000000000020",
+  email: "join@example.test",
+  name: "Join User",
+  status: "pending",
+  assigned_role: null,
+  requested_at: "2026-12-28T03:00:00Z",
+  reviewed_at: null,
+} satisfies JoinRequest;
 
 export const exceptionSummaryExample = {
   id: "11111111-1111-4111-8111-000000000010",

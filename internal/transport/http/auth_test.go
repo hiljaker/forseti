@@ -13,15 +13,18 @@ import (
 
 	"github.com/hiljaker/forsetti/internal/auth"
 	"github.com/hiljaker/forsetti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/repository"
 )
 
 type fakeAuthService struct {
-	loginResult     auth.LoginResult
-	loginErr        error
-	principal       auth.Principal
-	authenticateErr error
-	logoutToken     string
-	logoutErr       error
+	loginResult            auth.LoginResult
+	loginErr               error
+	principal              auth.Principal
+	authenticateErr        error
+	logoutToken            string
+	logoutErr              error
+	completeOnboardingUser domain.User
+	completeOnboardingErr  error
 }
 
 func (f *fakeAuthService) Login(context.Context, auth.LoginInput) (auth.LoginResult, error) {
@@ -35,6 +38,10 @@ func (f *fakeAuthService) Logout(_ context.Context, token string) error {
 
 func (f *fakeAuthService) Authenticate(context.Context, string) (auth.Principal, error) {
 	return f.principal, f.authenticateErr
+}
+
+func (f *fakeAuthService) CompleteOnboarding(context.Context, repository.Tenant, uuid.UUID) (domain.User, error) {
+	return f.completeOnboardingUser, f.completeOnboardingErr
 }
 
 func TestLoginEndpoint(t *testing.T) {

@@ -142,6 +142,12 @@ export function createApiQueries(api: ApiClient) {
         queryFn: ({ signal }) => api.apiKeys.list(signal),
         staleTime: 5 * 60_000,
       }),
+    joinRequestsPending: () =>
+      queryOptions({
+        queryKey: queryKeys.joinRequests.pending(),
+        queryFn: ({ signal }) => api.joinRequests.list(signal),
+        staleTime: 15_000,
+      }),
     organization: () =>
       queryOptions({
         queryKey: queryKeys.organization.current(),

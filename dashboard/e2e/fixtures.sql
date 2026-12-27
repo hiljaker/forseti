@@ -141,3 +141,9 @@ SELECT
 FROM organizations o
 JOIN users u ON u.organization_id = o.id
 WHERE o.slug = 'nus' AND u.email = 'admin@example.test';
+
+-- Pengguna fixture dianggap sudah menyelesaikan onboarding agar test lain
+-- tidak tertutup tour. Spec onboarding mendaftarkan user baru sendiri.
+UPDATE users
+SET onboarding_completed_at = now(),
+    onboarding_version = 1;

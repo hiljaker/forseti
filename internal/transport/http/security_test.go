@@ -29,9 +29,10 @@ func newSecurityTestRouter(role domain.RoleName) *gin.Engine {
 	})
 }
 
-// TestAdminFinancialReadOnly memastikan admin hanya bisa membaca data
-// finansial dan ditolak (403) pada seluruh aksi write finansial.
-func TestAdminFinancialReadOnly(t *testing.T) {
+// TestAdminCanWriteFinancial memastikan Admin (superuser) lolos otorisasi
+// pada seluruh aksi write finansial. Status lanjutan mengikuti validasi atau
+// state handler masing-masing; yang dilarang hanyalah 401/403.
+func TestAdminCanWriteFinancial(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := newSecurityTestRouter(domain.RoleAdmin)
 	id := uuid.NewString()
@@ -74,8 +75,8 @@ func TestAdminFinancialReadOnly(t *testing.T) {
 			}
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, request)
-			if response.Code != http.StatusForbidden {
-				t.Fatalf("%s %s status = %d, want 403; body=%s", test.method, test.path, response.Code, response.Body.String())
+			if response.Code == http.StatusForbidden || response.Code == http.StatusUnauthorized {
+				t.Fatalf("%s %s status = %d, want allowed for admin; body=%s", test.method, test.path, response.Code, response.Body.String())
 			}
 		})
 	}

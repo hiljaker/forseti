@@ -99,7 +99,7 @@ func TestProviderSyncHandler(t *testing.T) {
 		wantStatus int
 	}{
 		{name: "analyst can queue", role: domain.RoleAnalyst, body: `{"provider_account_id":"` + accountID.String() + `"}`, service: &fakeProviderSyncService{syncID: syncID}, wantStatus: http.StatusAccepted},
-		{name: "admin cannot queue", role: domain.RoleAdmin, body: `{"provider_account_id":"` + accountID.String() + `"}`, service: &fakeProviderSyncService{syncID: syncID}, wantStatus: http.StatusForbidden},
+		{name: "admin can queue", role: domain.RoleAdmin, body: `{"provider_account_id":"` + accountID.String() + `"}`, service: &fakeProviderSyncService{syncID: syncID}, wantStatus: http.StatusAccepted},
 		{name: "invalid account id", role: domain.RoleAnalyst, body: `{"provider_account_id":"bad"}`, service: &fakeProviderSyncService{}, wantStatus: http.StatusBadRequest},
 		{name: "not found", role: domain.RoleAnalyst, body: `{"provider_account_id":"` + accountID.String() + `"}`, service: &fakeProviderSyncService{err: repository.ErrNotFound}, wantStatus: http.StatusNotFound},
 	}

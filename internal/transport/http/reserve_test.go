@@ -155,7 +155,7 @@ func TestReconcileReservePermissionsAndResponse(t *testing.T) {
 	}{
 		{"analyst can reconcile", domain.RoleAnalyst, http.StatusOK},
 		{"supervisor can reconcile", domain.RoleSupervisor, http.StatusOK},
-		{"admin cannot reconcile", domain.RoleAdmin, http.StatusForbidden},
+		{"admin can reconcile", domain.RoleAdmin, http.StatusOK},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

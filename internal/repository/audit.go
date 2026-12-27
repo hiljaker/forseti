@@ -14,6 +14,8 @@ import (
 
 const (
 	auditEntityOrganization          = "organization"
+	auditEntityUser                  = "user"
+	auditEntityJoinRequest           = "join_request"
 	auditEntityProviderAccount       = "provider_account"
 	auditEntityBankAccount           = "bank_account"
 	auditEntityAPIKey                = "api_key"
@@ -42,6 +44,10 @@ const (
 
 	auditActionOrganizationCreate          = "organization.create"
 	auditActionOrganizationUpdate          = "organization.update"
+	auditActionUserCreate                  = "user.create"
+	auditActionJoinRequestCreate           = "join_request.create"
+	auditActionJoinRequestApprove          = "join_request.approve"
+	auditActionJoinRequestReject           = "join_request.reject"
 	auditActionProviderAccountCreate       = "provider_account.create"
 	auditActionProviderAccountUpdate       = "provider_account.update"
 	auditActionBankAccountCreate           = "bank_account.create"

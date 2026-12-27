@@ -76,11 +76,17 @@ Filter umum:
 
 ### 4.1 Auth
 
-| Method | Path              | Keterangan      |
-| ------ | ----------------- | --------------- |
-| POST   | `/v1/auth/login`  | Login UI        |
-| POST   | `/v1/auth/logout` | Logout          |
-| GET    | `/v1/me`          | Profil dan role |
+| Method | Path                             | Keterangan                                                              |
+| ------ | -------------------------------- | ----------------------------------------------------------------------- |
+| POST   | `/v1/auth/login`                 | Login UI (403 `ACCOUNT_PENDING` bila join request masih pending)        |
+| POST   | `/v1/auth/logout`                | Logout                                                                  |
+| POST   | `/v1/auth/register`              | Buat workspace baru + owner Admin + sesi; opsional `seed_demo_data`     |
+| POST   | `/v1/auth/join-requests`         | Ajukan bergabung ke organisasi lewat slug; status pending               |
+| GET    | `/v1/me`                         | Profil, role, dan status onboarding                                     |
+| POST   | `/v1/me/onboarding/complete`     | Tandai onboarding user selesai                                          |
+| GET    | `/v1/join-requests`              | Daftar join request pending (admin, `config.user.write`)                |
+| POST   | `/v1/join-requests/{id}/approve` | Setujui join request dan tetapkan role (admin)                          |
+| POST   | `/v1/join-requests/{id}/reject`  | Tolak join request (admin)                                              |
 
 Contoh login:
 
@@ -99,11 +105,12 @@ Respons login:
 {
   "user": {"id": "...", "email": "analyst@example.test", "name": "..."},
   "organization": {"id": "...", "slug": "nus", "name": "..."},
-  "roles": ["analyst"]
+  "roles": ["analyst"],
+  "onboarding": {"completed": true}
 }
 ```
 
-`organization_slug` wajib karena email unik per organisasi. Login tanpa slug hanya boleh jika deployment single-org.
+`organization_slug` wajib karena email unik per organisasi. Login tanpa slug hanya boleh jika deployment single-org. Registrasi mandiri tanpa verifikasi email, dibatasi rate limit per IP, dan dapat ditutup dengan `REGISTRATION_ENABLED=false`. Join request disimpan terpisah dari `users`; approve membuat user dengan role pilihan Admin dan menolak (409) bila email sudah menjadi anggota.
 
 Cookie `forsetti_session` berisi token random; database menyimpan SHA-256 hash. Logout merevoke session dan menghapus cookie.
 
@@ -396,7 +403,7 @@ Kandidat matching disimpan di `candidate_matches`. `accept` membuat manual match
 | POST   | `/v1/approvals/{id}/approve`           | supervisor         |
 | POST   | `/v1/approvals/{id}/reject`            | supervisor         |
 
-Untuk role analyst, list exception difilter ke `assignee_id = current_user OR assignee_id IS NULL`; supervisor/admin melihat semua dalam organisasi. Admin hanya read-only untuk data finansial. Detail exception milik analyst lain dan exception dari organisasi lain dibalas `404`.
+Untuk role analyst, list exception difilter ke `assignee_id = current_user OR assignee_id IS NULL`; supervisor/admin melihat semua dalam organisasi. Admin adalah superuser (seluruh permission, termasuk aksi finansial, approval, dan close/reopen period); tidak ada guard maker-checker untuk approval diri sendiri, namun audit tetap mencatat actor. Detail exception milik analyst lain dan exception dari organisasi lain dibalas `404`.
 
 `GET /v1/exceptions` menerima filter `layer`, `type`, `severity`, `status`, `assignee_id`, `limit` (1–200, default 50), dan `cursor`; response memakai `{ "data": [...], "next_cursor": "..." | null }`. `GET /v1/exceptions/{id}` mengembalikan field exception, `evidence`, tiga sumber data (`merchant`: expected payment/payment attempts/financial entry, `provider`: provider account/provider transactions/settlement batch/payout, `bank`: bank account/bank statement/statement entries/bank entries), `actions`, dan `audit`. Sumber yang tidak tersedia untuk tipe exception tersebut bernilai kosong. List/detail juga memuat field turunan `aging_days`, `aging_bucket` (`0-1d`, `1-3d`, `3-7d`, `>7d`), `is_overdue`, dan `is_escalated`.
 

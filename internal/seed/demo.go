@@ -70,11 +70,18 @@ func RunDemo(ctx context.Context, repo *repository.Repository) (DemoResult, erro
 	if err != nil {
 		return DemoResult{}, fmt.Errorf("seed demo: organization %q: %w", demoOrganizationSlug, err)
 	}
+	return RunDemoForOrganization(ctx, repo, organization, "seed-demo")
+}
+
+// RunDemoForOrganization mengisi organization tertentu dengan dataset demo
+// sintetis yang sama. Dipakai seed lokal dan registrasi workspace baru yang
+// memilih opsi data contoh.
+func RunDemoForOrganization(ctx context.Context, repo *repository.Repository, organization domain.Organization, requestID string) (DemoResult, error) {
 	tenant, err := repository.NewTenant(organization.ID)
 	if err != nil {
 		return DemoResult{}, fmt.Errorf("seed demo: tenant: %w", err)
 	}
-	audit := repository.AuditInfo{ActorType: domain.AuditActorSystem, RequestID: "seed-demo"}
+	audit := repository.AuditInfo{ActorType: domain.AuditActorSystem, RequestID: requestID}
 
 	providerAccounts, err := ensureDemoProviderAccounts(ctx, repo, tenant, audit)
 	if err != nil {
@@ -101,7 +108,7 @@ func RunDemo(ctx context.Context, repo *repository.Repository) (DemoResult, erro
 	if err := applyDemoSettlementFees(ctx, repo, tenant, providerAccounts["alpha"]); err != nil {
 		return DemoResult{}, err
 	}
-	runsCompleted, err := ensureDemoRuns(ctx, repo, tenant, providerAccounts, period)
+	runsCompleted, err := ensureDemoRuns(ctx, repo, tenant, providerAccounts, period, requestID)
 	if err != nil {
 		return DemoResult{}, err
 	}
@@ -402,7 +409,7 @@ func applyDemoSettlementFees(ctx context.Context, repo *repository.Repository, t
 	return nil
 }
 
-func ensureDemoRuns(ctx context.Context, repo *repository.Repository, tenant repository.Tenant, providerAccounts map[string]domain.ProviderAccount, period domain.Period) (int, error) {
+func ensureDemoRuns(ctx context.Context, repo *repository.Repository, tenant repository.Tenant, providerAccounts map[string]domain.ProviderAccount, period domain.Period, requestID string) (int, error) {
 	runService := matching.NewRunService(repo)
 	completed := 0
 	for _, account := range []domain.ProviderAccount{providerAccounts["alpha"], providerAccounts["beta"]} {
@@ -422,7 +429,7 @@ func ensureDemoRuns(ctx context.Context, repo *repository.Repository, tenant rep
 			}
 		}
 		if !hasCompleted {
-			run, err := runService.CreateRun(ctx, tenant, matching.AuditInfo{ActorType: domain.AuditActorSystem, RequestID: "seed-demo"}, matching.CreateRunInput{
+			run, err := runService.CreateRun(ctx, tenant, matching.AuditInfo{ActorType: domain.AuditActorSystem, RequestID: requestID}, matching.CreateRunInput{
 				ProviderAccountID: account.ID,
 				PeriodID:          &period.ID,
 				Layer:             domain.RuleLayerPayment,

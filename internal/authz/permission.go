@@ -62,6 +62,12 @@ var rolePermissions = map[domain.RoleName]map[Permission]struct{}{
 	domain.RoleAdmin: permissionSet(
 		PermissionProfileRead,
 		PermissionFinancialRead,
+		PermissionFinancialWrite,
+		PermissionExceptionInvestigate,
+		PermissionExceptionResolve,
+		PermissionExceptionApprove,
+		PermissionApprovalDecide,
+		PermissionPeriodClose,
 		PermissionOrganizationRead,
 		PermissionOrganizationWrite,
 		PermissionConfigRead,

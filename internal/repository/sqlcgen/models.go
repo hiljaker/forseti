@@ -363,6 +363,19 @@ type Organization struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type OrganizationJoinRequest struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Email          string
+	Name           string
+	PasswordHash   string
+	Status         string
+	AssignedRole   pgtype.Text
+	RequestedAt    pgtype.Timestamptz
+	ReviewedBy     pgtype.UUID
+	ReviewedAt     pgtype.Timestamptz
+}
+
 type OutboxEvent struct {
 	ID            uuid.UUID
 	AggregateType string
@@ -680,13 +693,15 @@ type SettlementLine struct {
 }
 
 type User struct {
-	ID             uuid.UUID
-	OrganizationID uuid.UUID
-	Email          string
-	PasswordHash   string
-	Name           string
-	Status         string
-	CreatedAt      pgtype.Timestamptz
+	ID                    uuid.UUID
+	OrganizationID        uuid.UUID
+	Email                 string
+	PasswordHash          string
+	Name                  string
+	Status                string
+	CreatedAt             pgtype.Timestamptz
+	OnboardingCompletedAt pgtype.Timestamptz
+	OnboardingVersion     int
 }
 
 type UserRole struct {

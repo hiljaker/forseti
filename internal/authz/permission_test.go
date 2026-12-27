@@ -65,6 +65,12 @@ func TestCanMatrix(t *testing.T) {
 		domain.RoleAdmin: {
 			PermissionProfileRead,
 			PermissionFinancialRead,
+			PermissionFinancialWrite,
+			PermissionExceptionInvestigate,
+			PermissionExceptionResolve,
+			PermissionExceptionApprove,
+			PermissionApprovalDecide,
+			PermissionPeriodClose,
 			PermissionOrganizationRead,
 			PermissionOrganizationWrite,
 			PermissionConfigRead,
@@ -95,17 +101,17 @@ func TestCanMatrix(t *testing.T) {
 func TestCanUnionOfRoles(t *testing.T) {
 	roles := []domain.Role{
 		{Name: domain.RoleAnalyst},
-		{Name: domain.RoleAdmin},
+		{Name: domain.RoleSupervisor},
 	}
 
 	if !Can(roles, PermissionFinancialWrite) {
-		t.Error("analyst+admin should inherit financial.write from analyst")
+		t.Error("analyst+supervisor should inherit financial.write from analyst")
 	}
-	if !Can(roles, PermissionOrganizationWrite) {
-		t.Error("analyst+admin should inherit organization.write from admin")
+	if !Can(roles, PermissionExceptionApprove) {
+		t.Error("analyst+supervisor should inherit exception.approve from supervisor")
 	}
-	if Can(roles, PermissionExceptionApprove) {
-		t.Error("analyst+admin should not be able to approve exceptions")
+	if Can(roles, PermissionOrganizationWrite) {
+		t.Error("analyst+supervisor should not have organization.write")
 	}
 }
 
@@ -136,18 +142,11 @@ func TestAnalystCannotApprove(t *testing.T) {
 	}
 }
 
-func TestAdminCannotWriteFinancial(t *testing.T) {
+func TestAdminHasAllPermissions(t *testing.T) {
 	roles := []domain.Role{{Name: domain.RoleAdmin}}
-	for _, permission := range []Permission{
-		PermissionFinancialWrite,
-		PermissionExceptionInvestigate,
-		PermissionExceptionResolve,
-		PermissionExceptionApprove,
-		PermissionApprovalDecide,
-		PermissionPeriodClose,
-	} {
-		if Can(roles, permission) {
-			t.Errorf("admin should not have %s", permission)
+	for _, permission := range allPermissions {
+		if !Can(roles, permission) {
+			t.Errorf("admin should have %s", permission)
 		}
 	}
 }

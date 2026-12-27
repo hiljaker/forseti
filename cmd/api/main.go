@@ -19,6 +19,7 @@ import (
 	"github.com/hiljaker/forsetti/internal/auth"
 	"github.com/hiljaker/forsetti/internal/bank"
 	"github.com/hiljaker/forsetti/internal/configuration"
+	"github.com/hiljaker/forsetti/internal/domain"
 	"github.com/hiljaker/forsetti/internal/exception"
 	"github.com/hiljaker/forsetti/internal/ingestion"
 	"github.com/hiljaker/forsetti/internal/matching"
@@ -31,9 +32,11 @@ import (
 	"github.com/hiljaker/forsetti/internal/platform/health"
 	"github.com/hiljaker/forsetti/internal/platform/observability"
 	"github.com/hiljaker/forsetti/internal/platform/storage"
+	"github.com/hiljaker/forsetti/internal/registration"
 	"github.com/hiljaker/forsetti/internal/reporting"
 	"github.com/hiljaker/forsetti/internal/repository"
 	"github.com/hiljaker/forsetti/internal/reserve"
+	"github.com/hiljaker/forsetti/internal/seed"
 )
 
 const tracingShutdownTimeout = 5 * time.Second
@@ -133,6 +136,10 @@ func run() error {
 	})
 	approvalService := approval.NewService(repo)
 	reportingService := reporting.NewService(repo)
+	registrationService := registration.NewService(repo, func(ctx context.Context, organization domain.Organization, requestID string) error {
+		_, err := seed.RunDemoForOrganization(ctx, repo, organization, requestID)
+		return err
+	})
 
 	addr := cfg.HTTPAddr()
 	server := app.NewAPI(addr, app.APIDependencies{
@@ -160,6 +167,8 @@ func run() error {
 		Reserve:               reserveService,
 		Payout:                payoutService,
 		Bank:                  bankService,
+		Registration:          registrationService,
+		RegistrationEnabled:   cfg.RegistrationEnabled,
 		SessionCookieSecure:   cfg.AppEnv == config.AppEnvProduction,
 		AllowedOrigins:        cfg.AllowedOrigins,
 		TrustedProxies:        cfg.TrustedProxies,

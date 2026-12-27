@@ -17,6 +17,7 @@ function todayGMT7(): string {
 export default async function SettingsPage() {
   const session = await requireSession();
   const canAPIKeyWrite = can(session.roles, "api_key.write");
+  const canUserWrite = can(session.roles, "config.user.write");
   const state = await prefetchServerState(async (queries, queryClient) => {
     const prefetches = [
       queryClient.prefetchQuery(queries.providerAccounts()),
@@ -27,6 +28,9 @@ export default async function SettingsPage() {
     ];
     if (canAPIKeyWrite) {
       prefetches.push(queryClient.prefetchQuery(queries.apiKeys()));
+    }
+    if (canUserWrite) {
+      prefetches.push(queryClient.prefetchQuery(queries.joinRequestsPending()));
     }
     await Promise.all(prefetches);
   });
@@ -39,6 +43,7 @@ export default async function SettingsPage() {
         canRuleWrite={can(session.roles, "config.rule.write")}
         canAPIKeyWrite={canAPIKeyWrite}
         canOrganizationWrite={can(session.roles, "organization.write")}
+        canUserWrite={canUserWrite}
         today={todayGMT7()}
       />
     </HydrationBoundary>

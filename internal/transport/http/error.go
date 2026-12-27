@@ -21,6 +21,7 @@ const (
 	CodeMethodNotAllowed    = "METHOD_NOT_ALLOWED"
 	CodeUnauthorized        = "UNAUTHORIZED"
 	CodeForbidden           = "FORBIDDEN"
+	CodeAccountPending      = "ACCOUNT_PENDING"
 	CodeInternal            = "INTERNAL_ERROR"
 )
 

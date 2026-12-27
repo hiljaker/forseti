@@ -159,7 +159,7 @@ Tools: k6 untuk API; Go benchmark untuk worker.
 - Raw source immutable (update/delete ditolak).
 - Retensi raw/audit berjalan sesuai policy.
 - Enkripsi in transit (TLS) dan at-rest config.
-- Admin read-only finansial tidak bisa resolve.
+- Admin superuser lolos otorisasi untuk aksi finansial dan approval.
 - Analyst hanya melihat unassigned + assigned ke dirinya.
 
 ## 11.1 Frontend test

@@ -65,7 +65,7 @@ func TestRunPermissions(t *testing.T) {
 	}{
 		{name: "analyst can create", role: domain.RoleAnalyst, wantStatus: http.StatusAccepted},
 		{name: "supervisor can create", role: domain.RoleSupervisor, wantStatus: http.StatusAccepted},
-		{name: "admin cannot create", role: domain.RoleAdmin, wantStatus: http.StatusForbidden},
+		{name: "admin can create", role: domain.RoleAdmin, wantStatus: http.StatusAccepted},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -98,7 +98,7 @@ func TestRerunEndpoint(t *testing.T) {
 	}{
 		{name: "analyst can rerun", role: domain.RoleAnalyst, wantStatus: http.StatusAccepted},
 		{name: "supervisor can rerun", role: domain.RoleSupervisor, wantStatus: http.StatusAccepted},
-		{name: "admin cannot rerun", role: domain.RoleAdmin, wantStatus: http.StatusForbidden},
+		{name: "admin can rerun", role: domain.RoleAdmin, wantStatus: http.StatusAccepted},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

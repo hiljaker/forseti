@@ -3,12 +3,14 @@ import { describe, expect, it } from "vitest";
 import { can, hasAnyRole, isRole } from "./permissions";
 
 describe("permissions", () => {
-  it("analyst tidak dapat approve dan admin read-only untuk data finansial", () => {
+  it("analyst tidak dapat approve dan admin superuser untuk seluruh permission", () => {
     expect(can(["analyst"], "financial.write")).toBe(true);
     expect(can(["analyst"], "exception.approve")).toBe(false);
     expect(can(["admin"], "financial.read")).toBe(true);
-    expect(can(["admin"], "financial.write")).toBe(false);
-    expect(can(["admin"], "period.close")).toBe(false);
+    expect(can(["admin"], "financial.write")).toBe(true);
+    expect(can(["admin"], "exception.approve")).toBe(true);
+    expect(can(["admin"], "approval.decide")).toBe(true);
+    expect(can(["admin"], "period.close")).toBe(true);
     expect(can(["admin"], "organization.write")).toBe(true);
   });
 

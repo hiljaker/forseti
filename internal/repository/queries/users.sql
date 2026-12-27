@@ -8,3 +8,10 @@ SELECT * FROM users WHERE id = $1 AND organization_id = $2;
 
 -- name: GetUserByEmail :one
 SELECT * FROM users WHERE organization_id = $1 AND email = $2;
+
+-- name: CompleteUserOnboarding :one
+UPDATE users
+SET onboarding_completed_at = now(),
+    onboarding_version = $3
+WHERE id = $1 AND organization_id = $2
+RETURNING *;

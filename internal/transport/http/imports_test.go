@@ -111,7 +111,7 @@ func TestImportPermissions(t *testing.T) {
 	}{
 		{name: "analyst can upload", role: domain.RoleAnalyst, method: http.MethodPost, path: "/v1/imports", wantStatus: http.StatusAccepted},
 		{name: "supervisor can upload", role: domain.RoleSupervisor, method: http.MethodPost, path: "/v1/imports", wantStatus: http.StatusAccepted},
-		{name: "admin cannot upload", role: domain.RoleAdmin, method: http.MethodPost, path: "/v1/imports", wantStatus: http.StatusForbidden},
+		{name: "admin can upload", role: domain.RoleAdmin, method: http.MethodPost, path: "/v1/imports", wantStatus: http.StatusAccepted},
 		{name: "analyst can list", role: domain.RoleAnalyst, method: http.MethodGet, path: "/v1/imports", wantStatus: http.StatusOK},
 		{name: "admin can list", role: domain.RoleAdmin, method: http.MethodGet, path: "/v1/imports", wantStatus: http.StatusOK},
 	}
@@ -336,9 +336,9 @@ func TestImportPresignPermissions(t *testing.T) {
 	}{
 		{name: "analyst can presign", role: domain.RoleAnalyst, path: "/v1/import-uploads", body: body, wantStatus: http.StatusCreated},
 		{name: "supervisor can presign", role: domain.RoleSupervisor, path: "/v1/import-uploads", body: body, wantStatus: http.StatusCreated},
-		{name: "admin cannot presign", role: domain.RoleAdmin, path: "/v1/import-uploads", body: body, wantStatus: http.StatusForbidden},
+		{name: "admin can presign", role: domain.RoleAdmin, path: "/v1/import-uploads", body: body, wantStatus: http.StatusCreated},
 		{name: "analyst can complete", role: domain.RoleAnalyst, path: "/v1/import-uploads/complete", body: completeBody, wantStatus: http.StatusAccepted},
-		{name: "admin cannot complete", role: domain.RoleAdmin, path: "/v1/import-uploads/complete", body: completeBody, wantStatus: http.StatusForbidden},
+		{name: "admin can complete", role: domain.RoleAdmin, path: "/v1/import-uploads/complete", body: completeBody, wantStatus: http.StatusAccepted},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

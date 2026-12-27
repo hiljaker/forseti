@@ -11,10 +11,41 @@ import (
 	"github.com/google/uuid"
 )
 
+const completeUserOnboarding = `-- name: CompleteUserOnboarding :one
+UPDATE users
+SET onboarding_completed_at = now(),
+    onboarding_version = $3
+WHERE id = $1 AND organization_id = $2
+RETURNING id, organization_id, email, password_hash, name, status, created_at, onboarding_completed_at, onboarding_version
+`
+
+type CompleteUserOnboardingParams struct {
+	ID                uuid.UUID
+	OrganizationID    uuid.UUID
+	OnboardingVersion int
+}
+
+func (q *Queries) CompleteUserOnboarding(ctx context.Context, arg CompleteUserOnboardingParams) (User, error) {
+	row := q.db.QueryRow(ctx, completeUserOnboarding, arg.ID, arg.OrganizationID, arg.OnboardingVersion)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.Name,
+		&i.Status,
+		&i.CreatedAt,
+		&i.OnboardingCompletedAt,
+		&i.OnboardingVersion,
+	)
+	return i, err
+}
+
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (id, organization_id, email, password_hash, name, status)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, organization_id, email, password_hash, name, status, created_at
+RETURNING id, organization_id, email, password_hash, name, status, created_at, onboarding_completed_at, onboarding_version
 `
 
 type CreateUserParams struct {
@@ -44,12 +75,14 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.Name,
 		&i.Status,
 		&i.CreatedAt,
+		&i.OnboardingCompletedAt,
+		&i.OnboardingVersion,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, organization_id, email, password_hash, name, status, created_at FROM users WHERE organization_id = $1 AND email = $2
+SELECT id, organization_id, email, password_hash, name, status, created_at, onboarding_completed_at, onboarding_version FROM users WHERE organization_id = $1 AND email = $2
 `
 
 type GetUserByEmailParams struct {
@@ -68,12 +101,14 @@ func (q *Queries) GetUserByEmail(ctx context.Context, arg GetUserByEmailParams) 
 		&i.Name,
 		&i.Status,
 		&i.CreatedAt,
+		&i.OnboardingCompletedAt,
+		&i.OnboardingVersion,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, organization_id, email, password_hash, name, status, created_at FROM users WHERE id = $1 AND organization_id = $2
+SELECT id, organization_id, email, password_hash, name, status, created_at, onboarding_completed_at, onboarding_version FROM users WHERE id = $1 AND organization_id = $2
 `
 
 type GetUserByIDParams struct {
@@ -92,6 +127,8 @@ func (q *Queries) GetUserByID(ctx context.Context, arg GetUserByIDParams) (User,
 		&i.Name,
 		&i.Status,
 		&i.CreatedAt,
+		&i.OnboardingCompletedAt,
+		&i.OnboardingVersion,
 	)
 	return i, err
 }

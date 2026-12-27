@@ -17,6 +17,8 @@ servers:
 tags:
   - name: Auth
     description: Login, logout, dan principal aktif.
+  - name: Registration
+    description: Self-registration workspace dan permintaan bergabung.
   - name: Expected payments
     description: Pembuatan expected payment dengan idempotency.
   - name: Imports
@@ -107,6 +109,154 @@ paths:
                   - $ref: "#/components/schemas/ApiKeyAuthResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+
+  /v1/auth/register:
+    post:
+      tags: [Registration]
+      operationId: registerWorkspace
+      summary: Daftar dan buat workspace baru sebagai Admin
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: Workspace dibuat dan sesi login aktif
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/auth/join-requests:
+    post:
+      tags: [Registration]
+      operationId: createJoinRequest
+      summary: Ajukan permintaan bergabung ke organisasi lewat slug
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JoinRequestCreate"
+      responses:
+        "201":
+          description: Permintaan bergabung dibuat dan menunggu persetujuan admin
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinRequest"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/me/onboarding/complete:
+    post:
+      tags: [Auth]
+      operationId: completeOnboarding
+      summary: Tandai onboarding user selesai
+      responses:
+        "200":
+          description: Status onboarding user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OnboardingState"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/join-requests:
+    get:
+      tags: [Registration]
+      operationId: listJoinRequests
+      summary: Daftar permintaan bergabung yang menunggu persetujuan
+      responses:
+        "200":
+          description: Daftar permintaan bergabung pending
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinRequestList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/join-requests/{id}/approve:
+    post:
+      tags: [Registration]
+      operationId: approveJoinRequest
+      summary: Setujui permintaan bergabung dan tetapkan role
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JoinRequestApproveRequest"
+      responses:
+        "200":
+          description: Permintaan bergabung disetujui
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinRequest"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/join-requests/{id}/reject:
+    post:
+      tags: [Registration]
+      operationId: rejectJoinRequest
+      summary: Tolak permintaan bergabung
+      parameters:
+        - $ref: "#/components/parameters/PathID"
+      responses:
+        "200":
+          description: Permintaan bergabung ditolak
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinRequest"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /v1/expected-payments:
     post:
@@ -2706,7 +2856,7 @@ components:
           type: string
     AuthResponse:
       type: object
-      required: [auth_type, user, organization, roles]
+      required: [auth_type, user, organization, roles, onboarding]
       properties:
         auth_type:
           type: string
@@ -2719,6 +2869,8 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RoleName"
+        onboarding:
+          $ref: "#/components/schemas/OnboardingState"
       example:
         auth_type: session
         user:
@@ -2731,6 +2883,112 @@ components:
           name: Nusantara Demo
         roles:
           - analyst
+        onboarding:
+          completed: true
+
+    OnboardingState:
+      type: object
+      required: [completed]
+      properties:
+        completed:
+          type: boolean
+
+    RegisterRequest:
+      type: object
+      required: [organization_name, organization_slug, name, email, password]
+      properties:
+        organization_name:
+          type: string
+          maxLength: 120
+        organization_slug:
+          type: string
+          maxLength: 64
+          pattern: "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"
+        name:
+          type: string
+          maxLength: 200
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+        seed_demo_data:
+          type: boolean
+          default: false
+      example:
+        organization_name: Nusantara Baru
+        organization_slug: nusantara-baru
+        name: Owner Baru
+        email: "owner@example.test"
+        password: "rahasia-panjang"
+        seed_demo_data: true
+
+    JoinRequestCreate:
+      type: object
+      required: [organization_slug, name, email, password]
+      properties:
+        organization_slug:
+          type: string
+          maxLength: 64
+        name:
+          type: string
+          maxLength: 200
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+
+    JoinRequestApproveRequest:
+      type: object
+      required: [role]
+      properties:
+        role:
+          $ref: "#/components/schemas/RoleName"
+
+    JoinRequest:
+      type: object
+      required: [id, email, name, status, assigned_role, requested_at, reviewed_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+          enum: [pending, approved, rejected]
+        assigned_role:
+          type: string
+          nullable: true
+          enum: [analyst, supervisor, admin]
+        requested_at:
+          type: string
+          format: date-time
+        reviewed_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    JoinRequestList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/JoinRequest"
+        next_cursor:
+          type: string
+          nullable: true
     ApiKeyAuthResponse:
       type: object
       required: [auth_type, api_key, organization, roles]

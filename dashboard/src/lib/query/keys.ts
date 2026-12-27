@@ -81,6 +81,10 @@ export const queryKeys = {
   apiKeys: {
     all: () => ["api-keys"] as const,
   },
+  joinRequests: {
+    all: () => ["join-requests"] as const,
+    pending: () => ["join-requests", "pending"] as const,
+  },
   organization: {
     current: () => ["organization"] as const,
   },

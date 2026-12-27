@@ -162,6 +162,103 @@ func (r *Repository) UpdateOrganization(ctx context.Context, tenant Tenant, para
 	return organization, nil
 }
 
+type CreateOrganizationWithOwnerParams struct {
+	OrganizationName  string
+	OrganizationSlug  string
+	OwnerEmail        string
+	OwnerName         string
+	OwnerPasswordHash string
+}
+
+// CreateOrganizationWithOwner membuat organisasi, user Admin pertama, role
+// admin, dan audit event dalam satu transaksi. Tidak ada data lain yang
+// dibuat; seeding dataset demo dilakukan terpisah setelah commit.
+func (r *Repository) CreateOrganizationWithOwner(ctx context.Context, params CreateOrganizationWithOwnerParams, audit AuditInfo) (domain.Organization, domain.User, error) {
+	organizationID, err := newID()
+	if err != nil {
+		return domain.Organization{}, domain.User{}, err
+	}
+	userID, err := newID()
+	if err != nil {
+		return domain.Organization{}, domain.User{}, err
+	}
+
+	var organization domain.Organization
+	var user domain.User
+	err = r.withTx(ctx, func(queries *sqlcgen.Queries) error {
+		orgRow, err := queries.CreateOrganization(ctx, sqlcgen.CreateOrganizationParams{
+			ID:     organizationID,
+			Name:   params.OrganizationName,
+			Slug:   params.OrganizationSlug,
+			Status: string(domain.OrganizationStatusActive),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		organization = organizationFromRow(orgRow)
+
+		userRow, err := queries.CreateUser(ctx, sqlcgen.CreateUserParams{
+			ID:             userID,
+			OrganizationID: organization.ID,
+			Email:          params.OwnerEmail,
+			PasswordHash:   params.OwnerPasswordHash,
+			Name:           params.OwnerName,
+			Status:         string(domain.UserStatusActive),
+		})
+		if err != nil {
+			return mapError(err)
+		}
+		user = userFromRow(userRow)
+
+		role, err := queries.GetRoleByName(ctx, string(domain.RoleAdmin))
+		if err != nil {
+			return mapError(err)
+		}
+		if err := queries.AssignUserRole(ctx, sqlcgen.AssignUserRoleParams{
+			UserID: user.ID,
+			RoleID: role.ID,
+		}); err != nil {
+			return mapError(err)
+		}
+
+		createdTenant, err := NewTenant(organization.ID)
+		if err != nil {
+			return fmt.Errorf("create organization tenant: %w", err)
+		}
+		organizationAfter, err := json.Marshal(organizationAuditPayload(organization))
+		if err != nil {
+			return fmt.Errorf("marshal organization audit: %w", err)
+		}
+		if err := r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+			Tenant:     createdTenant,
+			Audit:      audit,
+			Action:     auditActionOrganizationCreate,
+			EntityType: auditEntityOrganization,
+			EntityID:   organization.ID,
+			After:      organizationAfter,
+		}); err != nil {
+			return err
+		}
+
+		userAfter, err := json.Marshal(userAuditPayload(user))
+		if err != nil {
+			return fmt.Errorf("marshal user audit: %w", err)
+		}
+		return r.createAuditEvent(ctx, queries, CreateAuditEventParams{
+			Tenant:     createdTenant,
+			Audit:      audit,
+			Action:     auditActionUserCreate,
+			EntityType: auditEntityUser,
+			EntityID:   user.ID,
+			After:      userAfter,
+		})
+	})
+	if err != nil {
+		return domain.Organization{}, domain.User{}, err
+	}
+	return organization, user, nil
+}
+
 type CreateUserParams struct {
 	Tenant       Tenant
 	Email        string
@@ -233,6 +330,18 @@ func (r *Repository) AssignRole(ctx context.Context, tenant Tenant, userID uuid.
 	return nil
 }
 
+func (r *Repository) CompleteUserOnboarding(ctx context.Context, tenant Tenant, userID uuid.UUID, version int) (domain.User, error) {
+	row, err := r.queries.CompleteUserOnboarding(ctx, sqlcgen.CompleteUserOnboardingParams{
+		ID:                userID,
+		OrganizationID:    tenant.OrganizationID(),
+		OnboardingVersion: version,
+	})
+	if err != nil {
+		return domain.User{}, mapError(err)
+	}
+	return userFromRow(row), nil
+}
+
 func (r *Repository) ListRolesByUser(ctx context.Context, tenant Tenant, userID uuid.UUID) ([]domain.Role, error) {
 	rows, err := r.queries.ListRolesByUser(ctx, sqlcgen.ListRolesByUserParams{
 		UserID:         userID,
@@ -279,13 +388,33 @@ func organizationAuditPayload(organization domain.Organization) organizationAudi
 
 func userFromRow(row sqlcgen.User) domain.User {
 	return domain.User{
-		ID:             row.ID,
-		OrganizationID: row.OrganizationID,
-		Email:          row.Email,
-		PasswordHash:   row.PasswordHash,
-		Name:           row.Name,
-		Status:         domain.UserStatus(row.Status),
-		CreatedAt:      row.CreatedAt.Time.UTC(),
+		ID:                    row.ID,
+		OrganizationID:        row.OrganizationID,
+		Email:                 row.Email,
+		PasswordHash:          row.PasswordHash,
+		Name:                  row.Name,
+		Status:                domain.UserStatus(row.Status),
+		CreatedAt:             row.CreatedAt.Time.UTC(),
+		OnboardingCompletedAt: timePtr(row.OnboardingCompletedAt),
+		OnboardingVersion:     row.OnboardingVersion,
+	}
+}
+
+type userAudit struct {
+	ID             uuid.UUID `json:"id"`
+	OrganizationID uuid.UUID `json:"organization_id"`
+	Email          string    `json:"email"`
+	Name           string    `json:"name"`
+	Status         string    `json:"status"`
+}
+
+func userAuditPayload(user domain.User) userAudit {
+	return userAudit{
+		ID:             user.ID,
+		OrganizationID: user.OrganizationID,
+		Email:          user.Email,
+		Name:           user.Name,
+		Status:         string(user.Status),
 	}
 }
 

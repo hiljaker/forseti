@@ -80,7 +80,7 @@ func TestCandidateAcceptPermissions(t *testing.T) {
 	}{
 		{name: "analyst can accept", role: domain.RoleAnalyst, wantStatus: http.StatusCreated},
 		{name: "supervisor can accept", role: domain.RoleSupervisor, wantStatus: http.StatusCreated},
-		{name: "admin cannot accept", role: domain.RoleAdmin, wantStatus: http.StatusForbidden},
+		{name: "admin can accept", role: domain.RoleAdmin, wantStatus: http.StatusCreated},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

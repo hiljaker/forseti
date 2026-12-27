@@ -56,7 +56,7 @@ func TestManualMatchPermissions(t *testing.T) {
 	}{
 		{name: "analyst can create", role: domain.RoleAnalyst, wantStatus: http.StatusCreated},
 		{name: "supervisor can create", role: domain.RoleSupervisor, wantStatus: http.StatusCreated},
-		{name: "admin cannot create", role: domain.RoleAdmin, wantStatus: http.StatusForbidden},
+		{name: "admin can create", role: domain.RoleAdmin, wantStatus: http.StatusCreated},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -121,7 +121,7 @@ func TestApprovalDecisionPermissions(t *testing.T) {
 	}{
 		{name: "supervisor can approve", role: domain.RoleSupervisor, wantStatus: http.StatusOK},
 		{name: "analyst cannot approve", role: domain.RoleAnalyst, wantStatus: http.StatusForbidden},
-		{name: "admin cannot approve", role: domain.RoleAdmin, wantStatus: http.StatusForbidden},
+		{name: "admin can approve", role: domain.RoleAdmin, wantStatus: http.StatusOK},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
