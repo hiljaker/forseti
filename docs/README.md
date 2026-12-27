@@ -1,6 +1,6 @@
-# FORSETI — Dokumentasi
+# FORSETTI — Dokumentasi
 
-FORSETI adalah **payment reconciliation platform** untuk proyek portofolio backend. Dokumen di folder ini adalah sumber cerita proyek: kenapa dibuat, bagaimana domainnya, keputusan apa yang diambil, dan bagaimana sistem akan dibangun.
+FORSETTI adalah **payment reconciliation platform** untuk proyek portofolio backend. Dokumen di folder ini adalah sumber cerita proyek: kenapa dibuat, bagaimana domainnya, keputusan apa yang diambil, dan bagaimana sistem akan dibangun.
 
 > **Status:** seluruh dokumen v1 (domain A–E, BRD/PRD/SRS, arsitektur, data model, API, test, acceptance, runbook, case study, ADR) selesai. Implementasi v1 selesai; hasil verifikasi dan load test tercatat di [case study](17-case-study.md) dan [runbook](16-runbook.md).
 
@@ -77,7 +77,7 @@ FORSETI adalah **payment reconciliation platform** untuk proyek portofolio backe
 
 ## Konteks proyek
 
-- Nama: **FORSETI**.
+- Nama: **FORSETTI**.
 - Kategori: payment reconciliation platform.
 - Tiga lapisan: payment, settlement, bank.
 - Pengguna utama: finance/reconciliation analyst.

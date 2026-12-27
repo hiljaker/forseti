@@ -7,7 +7,7 @@
 
 ## 1. Ringkasan produk
 
-FORSETI adalah aplikasi web untuk tim finance:
+FORSETTI adalah aplikasi web untuk tim finance:
 
 - melihat status rekonsiliasi tiga lapisan,
 - mengimpor data provider dan bank,

@@ -19,7 +19,7 @@ type queryTracer struct {
 }
 
 func newQueryTracer() *queryTracer {
-	return &queryTracer{tracer: otel.Tracer("forseti/db")}
+	return &queryTracer{tracer: otel.Tracer("forsetti/db")}
 }
 
 func (t *queryTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {

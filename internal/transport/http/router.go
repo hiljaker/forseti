@@ -10,9 +10,9 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 	"golang.org/x/time/rate"
 
-	"github.com/hiljaker/forseti/internal/authz"
-	"github.com/hiljaker/forseti/internal/platform/health"
-	"github.com/hiljaker/forseti/internal/platform/observability"
+	"github.com/hiljaker/forsetti/internal/authz"
+	"github.com/hiljaker/forsetti/internal/platform/health"
+	"github.com/hiljaker/forsetti/internal/platform/observability"
 )
 
 type RouterConfig struct {

@@ -20,7 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/hiljaker/forseti/internal/ingestion"
+	"github.com/hiljaker/forsetti/internal/ingestion"
 )
 
 type e2eClient struct {
@@ -69,10 +69,10 @@ func TestIngestionEndToEnd(t *testing.T) {
 	t.Cleanup(pool.Close)
 
 	admin := newE2EClient(t, baseURL)
-	login(t, admin, "nus", "admin@example.test", "forseti-demo")
+	login(t, admin, "nus", "admin@example.test", "forsetti-demo")
 	providerAccountID := createProviderAccount(t, admin)
 	analyst := newE2EClient(t, baseURL)
-	login(t, analyst, "nus", "analyst@example.test", "forseti-demo")
+	login(t, analyst, "nus", "analyst@example.test", "forsetti-demo")
 
 	csv := providerReportCSV()
 	first := uploadImport(t, analyst, providerAccountID, csv)

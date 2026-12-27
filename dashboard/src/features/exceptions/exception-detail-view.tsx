@@ -43,10 +43,8 @@ function Fact({ label, value }: { label: string; value: ReactNode }) {
     <Box sx={{ backgroundColor: "background.paper", px: 2, py: 1.5, minWidth: 0 }}>
       <Typography
         sx={{
-          fontSize: "0.66rem",
-          fontWeight: 600,
-          letterSpacing: "0.03em",
-          textTransform: "uppercase",
+          fontSize: "0.875rem",
+          fontWeight: 500,
           color: "text.secondary",
         }}
       >
@@ -56,7 +54,7 @@ function Fact({ label, value }: { label: string; value: ReactNode }) {
         component="div"
         sx={{
           mt: 0.5,
-          fontSize: "0.78rem",
+          fontSize: "0.9375rem",
           fontWeight: 500,
           wordBreak: "break-word",
         }}
@@ -149,7 +147,7 @@ export function ExceptionDetailView({
   if (detailQuery.isError) {
     return (
       <Stack spacing={2}>
-        <Link href="/exceptions" className="link-accent" style={{ fontSize: "0.8rem" }}>
+        <Link href="/exceptions" className="link-accent" style={{ fontSize: "0.9375rem" }}>
           Kembali ke queue
         </Link>
         <QueryErrorNotice
@@ -179,7 +177,7 @@ export function ExceptionDetailView({
         <Link
           href="/exceptions"
           className="link-accent"
-          style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: "0.78rem" }}
+          style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: "0.9375rem" }}
         >
           <ArrowBackIcon sx={{ fontSize: 16 }} />
           Kembali ke queue
@@ -227,7 +225,7 @@ export function ExceptionDetailView({
             <Typography
               sx={{
                 fontFamily: fontFamilies.mono,
-                fontSize: "1.25rem",
+                fontSize: "1.5rem",
                 fontWeight: 600,
                 fontVariantNumeric: "tabular-nums",
               }}
@@ -299,7 +297,7 @@ export function ExceptionDetailView({
           value={
             <>
               {detail.entity_type}
-              <span className="mono" style={{ display: "block", fontSize: "0.7rem" }}>
+              <span className="mono" style={{ display: "block", fontSize: "0.875rem" }}>
                 {detail.entity_id}
               </span>
             </>
@@ -312,7 +310,7 @@ export function ExceptionDetailView({
           label="Run"
           value={
             detail.run_id ? (
-              <span className="mono" style={{ fontSize: "0.7rem" }}>
+              <span className="mono" style={{ fontSize: "0.875rem" }}>
                 {detail.run_id}
               </span>
             ) : (

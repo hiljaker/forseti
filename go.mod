@@ -1,4 +1,4 @@
-module github.com/hiljaker/forseti
+module github.com/hiljaker/forsetti
 
 go 1.26.12
 

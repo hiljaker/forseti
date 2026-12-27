@@ -10,11 +10,11 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hiljaker/forseti/internal/domain"
-	"github.com/hiljaker/forseti/internal/platform/observability"
-	"github.com/hiljaker/forseti/internal/platform/queue"
-	"github.com/hiljaker/forseti/internal/repository"
-	"github.com/hiljaker/forseti/internal/reserve"
+	"github.com/hiljaker/forsetti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/platform/observability"
+	"github.com/hiljaker/forsetti/internal/platform/queue"
+	"github.com/hiljaker/forsetti/internal/repository"
+	"github.com/hiljaker/forsetti/internal/reserve"
 )
 
 type WorkerOutbox interface {

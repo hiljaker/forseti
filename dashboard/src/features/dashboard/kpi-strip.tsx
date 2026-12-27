@@ -1,5 +1,4 @@
 import Box from "@mui/material/Box";
-import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
 
 import type { ReportSummary } from "@/api/client";
@@ -18,14 +17,14 @@ function KpiCell({
   emphasis?: boolean;
 }) {
   return (
-    <Box sx={{ backgroundColor: palette.surface1, px: { xs: 2, md: 2.5 }, py: 2 }}>
+    <Box sx={{ backgroundColor: palette.ink, px: { xs: 1.75, md: 2.25 }, py: { xs: 1.75, md: 2 } }}>
       <Typography
+        component="p"
         sx={{
-          fontSize: "0.6875rem",
-          fontWeight: 600,
-          letterSpacing: "0.06em",
-          textTransform: "uppercase",
-          color: palette.inkMuted,
+          fontSize: "0.875rem",
+          fontWeight: 500,
+          color: palette.onDarkMuted,
+          lineHeight: 1.3,
         }}
       >
         {label}
@@ -33,21 +32,21 @@ function KpiCell({
       <Typography
         component="p"
         sx={{
-          mt: 1,
+          mt: 0.75,
           fontFamily: fontFamilies.mono,
-          fontSize: { xs: "1.125rem", md: "1.375rem" },
+          fontSize: { xs: "1.0625rem", sm: "1.25rem", md: "1.5rem" },
           fontWeight: 600,
           lineHeight: 1.2,
           letterSpacing: "-0.02em",
           fontVariantNumeric: "tabular-nums",
-          color: emphasis ? palette.danger : palette.ink,
+          color: emphasis ? palette.dangerOnDark : palette.onDark,
         }}
       >
         {value}
       </Typography>
       <Typography
-        variant="caption"
-        sx={{ display: "block", mt: 0.75, color: palette.inkMuted }}
+        component="p"
+        sx={{ mt: 0.75, fontSize: "0.875rem", lineHeight: 1.35, color: palette.onDarkMuted }}
       >
         {note}
       </Typography>
@@ -58,15 +57,18 @@ function KpiCell({
 export function DashboardKpiStrip({ summary }: { summary: ReportSummary }) {
   const hasExceptions = summary.exception_count > 0;
   return (
-    <Paper
+    <Box
       component="section"
       aria-label="Lima angka utama"
       sx={{
         display: "grid",
-        gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", md: "repeat(5, minmax(0, 1fr))" },
+        gridTemplateColumns: {
+          xs: "repeat(2, minmax(0, 1fr))",
+          md: "repeat(5, minmax(0, 1fr))",
+        },
         gap: "1px",
-        backgroundColor: "divider",
-        overflow: "hidden",
+        backgroundColor: palette.darkLine,
+        borderTop: `1px solid ${palette.darkLine}`,
         "& > :last-child": {
           gridColumn: { xs: "1 / -1", md: "auto" },
         },
@@ -85,7 +87,7 @@ export function DashboardKpiStrip({ summary }: { summary: ReportSummary }) {
       <KpiCell
         label="Pending"
         value={formatMinor(summary.pending_minor)}
-        note="Belum tercocokkan"
+        note="Belum dicocokkan"
       />
       <KpiCell
         label="Exception"
@@ -96,8 +98,8 @@ export function DashboardKpiStrip({ summary }: { summary: ReportSummary }) {
       <KpiCell
         label="Bank awaiting"
         value={formatMinor(summary.bank_awaiting_minor)}
-        note="Bank credit belum match"
+        note="Kredit bank belum dicocokkan"
       />
-    </Paper>
+    </Box>
   );
 }

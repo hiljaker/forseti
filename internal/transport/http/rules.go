@@ -9,8 +9,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"github.com/hiljaker/forseti/internal/configuration"
-	"github.com/hiljaker/forseti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/configuration"
+	"github.com/hiljaker/forsetti/internal/domain"
 )
 
 type matchingRuleCreateRequest struct {

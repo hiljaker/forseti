@@ -4,7 +4,7 @@ export const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000
 
 export const credentials = {
   organizationSlug: "nus",
-  password: "forseti-demo",
+  password: "forsetti-demo",
   analyst: "analyst@example.test",
   supervisor: "supervisor@example.test",
   admin: "admin@example.test",
@@ -20,9 +20,9 @@ export const fixtureIds = {
 } as const;
 
 export const sessionTokens = {
-  analyst: "e2e-analyst-session-token-forseti-0001",
-  supervisor: "e2e-supervisor-session-token-forseti-0002",
-  admin: "e2e-admin-session-token-forseti-0003",
+  analyst: "e2e-analyst-session-token-forsetti-0001",
+  supervisor: "e2e-supervisor-session-token-forsetti-0002",
+  admin: "e2e-admin-session-token-forsetti-0003",
 } as const;
 
 export type SeedRole = keyof typeof sessionTokens;
@@ -30,7 +30,7 @@ export type SeedRole = keyof typeof sessionTokens;
 export async function loginAsRole(context: BrowserContext, role: SeedRole): Promise<void> {
   await context.addCookies([
     {
-      name: "forseti_session",
+      name: "forsetti_session",
       value: sessionTokens[role],
       url: baseURL,
       httpOnly: true,

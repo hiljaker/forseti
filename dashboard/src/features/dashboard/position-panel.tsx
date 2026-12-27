@@ -5,34 +5,28 @@ import Link from "next/link";
 
 import type { ReportSummary } from "@/api/client";
 import { formatCount, formatMinor, formatPercent } from "@/lib/format/money";
-import { TieMark } from "@/components/data/status-dot";
 import { fontFamilies, palette } from "@/theme/tokens";
 
-function PositionRow({ label, value }: { label: string; value: string }) {
+import { DashboardKpiStrip } from "./kpi-strip";
+
+function ShareStat({ label, value }: { label: string; value: string }) {
   return (
-    <Box
-      sx={{
-        display: "flex",
-        alignItems: "baseline",
-        justifyContent: "space-between",
-        gap: 2,
-        py: 0.75,
-        borderBottom: `1px solid ${palette.darkLine}`,
-        "&:last-of-type": { borderBottom: 0, pb: 0 },
-      }}
-    >
-      <Typography component="span" sx={{ fontSize: "0.75rem", color: palette.onDarkMuted }}>
+    <Box>
+      <Typography
+        component="p"
+        sx={{ fontSize: "0.875rem", lineHeight: 1.3, color: palette.onDarkMuted }}
+      >
         {label}
       </Typography>
       <Typography
-        component="span"
+        component="p"
         sx={{
+          mt: 0.5,
           fontFamily: fontFamilies.mono,
-          fontSize: "0.78rem",
+          fontSize: "0.9375rem",
           fontWeight: 500,
           fontVariantNumeric: "tabular-nums",
           color: palette.onDark,
-          textAlign: "right",
         }}
       >
         {value}
@@ -43,6 +37,7 @@ function PositionRow({ label, value }: { label: string; value: string }) {
 
 export function DashboardPositionPanel({ summary }: { summary: ReportSummary }) {
   const clampedRate = Math.max(0, Math.min(100, summary.match_rate));
+  const unmatchedRate = Math.max(0, 100 - clampedRate);
 
   return (
     <Paper
@@ -50,105 +45,149 @@ export function DashboardPositionPanel({ summary }: { summary: ReportSummary }) 
       component="section"
       aria-label="Posisi rekonsiliasi"
       sx={{
-        p: { xs: 2.5, md: 3 },
+        p: 0,
+        overflow: "hidden",
         backgroundColor: palette.ink,
         color: palette.onDark,
         borderColor: palette.ink,
-        display: "flex",
-        flexDirection: "column",
-        height: "100%",
       }}
     >
       <Box
         sx={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 2,
+          p: { xs: 2.5, md: 3.5 },
+          display: "grid",
+          gridTemplateColumns: {
+            xs: "1fr",
+            md: "minmax(0, 1.15fr) minmax(0, 0.85fr)",
+          },
+          gap: { xs: 3, md: 0 },
         }}
       >
-        <Typography variant="h3" component="h2" sx={{ color: palette.onDark }}>
-          Posisi rekonsiliasi
-        </Typography>
-        <Link
-          href="/reports"
-          style={{
-            color: palette.onDarkMuted,
-            fontSize: "0.75rem",
-            fontWeight: 500,
-            textDecoration: "underline",
-            textDecorationColor: palette.darkLine,
-            textUnderlineOffset: 3,
-          }}
-        >
-          Reports →
-        </Link>
-      </Box>
+        <Box sx={{ pr: { md: 4 }, minWidth: 0 }}>
+          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 2 }}>
+            <Typography
+              variant="h3"
+              component="h2"
+              sx={{ color: palette.onDark, fontSize: "1.25rem" }}
+            >
+              Posisi rekonsiliasi
+            </Typography>
+            <Link href="/reports" className="link-on-dark" style={{ fontSize: "0.875rem" }}>
+              Lihat laporan
+            </Link>
+          </Box>
 
-      <Box sx={{ mt: 2.5 }}>
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1.25 }}>
-          <TieMark />
           <Typography
             component="p"
             sx={{
-              fontFamily: fontFamilies.mono,
-              fontSize: { xs: "2.25rem", md: "3rem" },
-              fontWeight: 500,
-              lineHeight: 1,
-              letterSpacing: "-0.04em",
+              mt: { xs: 2.5, md: 3 },
+              fontSize: { xs: "3.5rem", md: "5rem" },
+              fontWeight: 600,
+              lineHeight: 0.95,
+              letterSpacing: "-0.05em",
               fontVariantNumeric: "tabular-nums",
             }}
           >
             {formatPercent(summary.match_rate)}
           </Typography>
+          <Typography
+            sx={{
+              mt: 1.75,
+              maxWidth: "44ch",
+              fontSize: "0.875rem",
+              lineHeight: 1.55,
+              color: palette.onDarkMuted,
+            }}
+          >
+            Match rate nominal dari seluruh expected payment pada cakupan laporan ini.
+          </Typography>
         </Box>
-        <Typography
-          sx={{
-            mt: 1,
-            maxWidth: "42ch",
-            fontSize: "0.75rem",
-            lineHeight: 1.5,
-            color: palette.onDarkMuted,
-          }}
-        >
-          Match rate nominal · {formatCount(summary.exception_count)} exception terbuka.
-          Selesaikan exception sebelum menutup periode.
-        </Typography>
+
         <Box
-          role="progressbar"
-          aria-label="Match rate nominal"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(clampedRate)}
           sx={{
-            mt: 2,
-            height: 6,
-            borderRadius: 3,
-            backgroundColor: palette.darkLine,
-            overflow: "hidden",
+            pl: { md: 4 },
+            borderLeft: { md: `1px solid ${palette.darkLine}` },
+            borderTop: { xs: `1px solid ${palette.darkLine}`, md: 0 },
+            pt: { xs: 2.5, md: 0 },
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "center",
+            minWidth: 0,
           }}
         >
+          <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 2 }}>
+            <Typography
+              component="p"
+              sx={{ fontSize: "0.875rem", fontWeight: 500, color: palette.onDarkMuted }}
+            >
+              Pembagian expected payment
+            </Typography>
+            <Typography
+              component="p"
+              sx={{
+                fontFamily: fontFamilies.mono,
+                fontSize: "0.875rem",
+                fontVariantNumeric: "tabular-nums",
+                color: palette.onDarkMuted,
+              }}
+            >
+              {formatPercent(clampedRate)} cocok
+            </Typography>
+          </Box>
+
+          <Box
+            role="progressbar"
+            aria-label="Match rate nominal"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(clampedRate)}
+            sx={{
+              mt: 1.25,
+              height: 10,
+              borderRadius: 1,
+              backgroundColor: palette.darkLine,
+              overflow: "hidden",
+            }}
+          >
+            <Box
+              sx={{
+                width: `${clampedRate}%`,
+                height: "100%",
+                backgroundColor: palette.successOnDark,
+                transformOrigin: "left center",
+                animation: "forsetti-claim-fill 240ms cubic-bezier(0.2, 0, 0, 1) both",
+              }}
+            />
+          </Box>
+
           <Box
             sx={{
-              width: `${clampedRate}%`,
-              height: "100%",
-              backgroundColor: palette.tieAccent,
-              transformOrigin: "left center",
-              animation: "forseti-tie-fill 240ms cubic-bezier(0.2, 0, 0, 1) both",
+              mt: 1.75,
+              display: "grid",
+              gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" },
+              gap: 1.5,
             }}
-          />
+          >
+            <ShareStat label="Sudah cocok" value={`${formatPercent(clampedRate)} dari expected`} />
+            <ShareStat label="Belum cocok" value={`${formatPercent(unmatchedRate)} dari expected`} />
+          </Box>
+
+          <Typography
+            sx={{
+              mt: 2,
+              fontSize: "0.875rem",
+              lineHeight: 1.5,
+              color: palette.onDarkMuted,
+            }}
+          >
+            {summary.exception_count > 0
+              ? `${formatCount(summary.exception_count)} exception terbuka senilai ${formatMinor(summary.exception_minor)}. Selesaikan sebelum menutup periode.`
+              : "Tidak ada exception terbuka."}
+          </Typography>
         </Box>
       </Box>
 
-      <Box sx={{ mt: 2, display: "flex", flexDirection: "column" }}>
-        <PositionRow label="Pending" value={formatMinor(summary.pending_minor)} />
-        <PositionRow
-          label="Exception"
-          value={`${formatCount(summary.exception_count)} · ${formatMinor(summary.exception_minor)}`}
-        />
-        <PositionRow label="Bank awaiting" value={formatMinor(summary.bank_awaiting_minor)} />
-      </Box>
-
+      <DashboardKpiStrip summary={summary} />
     </Paper>
   );
 }

@@ -9,8 +9,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/hiljaker/forseti/internal/domain"
-	"github.com/hiljaker/forseti/internal/repository/sqlcgen"
+	"github.com/hiljaker/forsetti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/repository/sqlcgen"
 )
 
 var ErrCandidateNotOpen = errors.New("repository: candidate is not open")

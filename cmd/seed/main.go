@@ -11,11 +11,11 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/hiljaker/forseti/internal/platform/config"
-	"github.com/hiljaker/forseti/internal/platform/database"
-	"github.com/hiljaker/forseti/internal/platform/observability"
-	"github.com/hiljaker/forseti/internal/repository"
-	"github.com/hiljaker/forseti/internal/seed"
+	"github.com/hiljaker/forsetti/internal/platform/config"
+	"github.com/hiljaker/forsetti/internal/platform/database"
+	"github.com/hiljaker/forsetti/internal/platform/observability"
+	"github.com/hiljaker/forsetti/internal/repository"
+	"github.com/hiljaker/forsetti/internal/seed"
 )
 
 func main() {

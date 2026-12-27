@@ -40,7 +40,7 @@ dashboard_pid=""
 cleanup() {
 	trap - EXIT INT TERM
 	echo
-	echo "== stopping ForSETI =="
+	echo "== stopping Forsetti =="
 	for pid in "$dashboard_pid" "$api_pid" "$worker_pid"; do
 		if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
 			kill "$pid" 2>/dev/null || true
@@ -112,10 +112,10 @@ if ! curl -fsS -o /dev/null "${DASHBOARD_URL}/login" 2>/dev/null; then
 fi
 
 echo
-echo "ForSETI is running:"
+echo "Forsetti is running:"
 echo "  API        ${API_URL}"
 echo "  Dashboard  ${DASHBOARD_URL}/login"
-echo "  Demo login analyst@example.test / ${SEED_PASSWORD:-forseti-demo} (organization: nus)"
+echo "  Demo login analyst@example.test / ${SEED_PASSWORD:-forsetti-demo} (organization: nus)"
 echo "Press Ctrl-C to stop."
 echo
 

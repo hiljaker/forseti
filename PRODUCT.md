@@ -20,7 +20,7 @@ Tiga role operasional dari `docs/09-prd.md`:
 
 ## Product Purpose
 
-FORSETI membantu tim finance mencocokkan catatan merchant, transaksi/settlement provider, dan mutasi bank tiga lapis (payment, settlement, bank), menangani exception, menutup periode, dan melihat laporan tanpa spreadsheet manual.
+FORSETTI membantu tim finance mencocokkan catatan merchant, transaksi/settlement provider, dan mutasi bank tiga lapis (payment, settlement, bank), menangani exception, menutup periode, dan melihat laporan tanpa spreadsheet manual.
 
 ## Positioning
 
@@ -44,7 +44,7 @@ Rekonsiliasi tiga lapis yang report-first dan dapat diaudit: setiap keputusan pu
 
 ## Brand Commitments
 
-Nama **FORSETI** dengan arah visual **"The Exact Instrument"** (dunia *Monochrome Product Marketing* yang di-adaptasi untuk mode Operate): skala netral near-white, ink-black sebagai panel counterweight, satu aksen olive untuk state tied/verified, hairline border tanpa shadow di panel, Manrope + Azeret Mono untuk angka/ID, nominal rata kanan dengan angka tabular, status dot + label, motion 160–240ms tanpa page transition dekoratif; menghindari default MUI blue/Roboto dan kostum "ledger room" lama.
+Nama **FORSETTI** dengan arah visual **"The Clearing Sheet"**: canvas chalk, panel putih berborder hairline, masthead ink-hitam dengan navigasi atas, satu aksen cobalt untuk aksi/link, emerald hanya untuk state matched/verified, dan papan posisi ink dengan angka match rate besar serta lima sel angka utama. Host Grotesk untuk UI dan Geist Mono untuk angka/ID, nominal rata kanan dengan angka tabular, sudut panel 8px/kontrol 4px, tanpa shadow pada panel; menghindari default MUI blue/Roboto, gradient, dan glow.
 
 ## Evidence on Hand
 

@@ -3,7 +3,7 @@ package settlement
 import (
 	"testing"
 
-	"github.com/hiljaker/forseti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/domain"
 )
 
 func TestCalculateTaxesVATAndPPh(t *testing.T) {

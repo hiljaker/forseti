@@ -31,7 +31,7 @@ func TestMigrationsRoundTrip(t *testing.T) {
 	adminURL := *parsed
 	adminURL.Path = "/postgres"
 
-	name := "forseti_migrate_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	name := "forsetti_migrate_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 

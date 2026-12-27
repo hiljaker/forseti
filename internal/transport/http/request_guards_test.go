@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hiljaker/forseti/internal/auth"
-	"github.com/hiljaker/forseti/internal/platform/health"
+	"github.com/hiljaker/forsetti/internal/auth"
+	"github.com/hiljaker/forsetti/internal/platform/health"
 	"golang.org/x/time/rate"
 )
 

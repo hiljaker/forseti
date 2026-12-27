@@ -3,6 +3,7 @@ import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
 import type { Metadata } from "next";
 
+import { BrandLockup } from "@/components/layout/brand-mark";
 import { LinkButton } from "@/components/navigation/link-button";
 
 export const metadata: Metadata = {
@@ -23,14 +24,11 @@ export default function NotFound() {
       }}
     >
       <Box sx={{ width: "100%", maxWidth: 460 }}>
-        <Typography
-          component="p"
-          sx={{ mb: 3, fontSize: "1.0625rem", fontWeight: 700, letterSpacing: "-0.03em" }}
-        >
-          FORSETI
-        </Typography>
+        <Box sx={{ mb: 3, color: "text.primary" }}>
+          <BrandLockup size={22} />
+        </Box>
         <Paper sx={{ p: { xs: 3, sm: 4 } }}>
-          <Typography variant="h2" component="h1" sx={{ fontSize: "1.5rem" }}>
+          <Typography variant="h2" component="h1" sx={{ fontSize: "1.75rem" }}>
             Halaman tidak ditemukan
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1, mb: 3, maxWidth: "42ch" }}>

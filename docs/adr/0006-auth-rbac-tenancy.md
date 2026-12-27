@@ -6,7 +6,7 @@
 
 ## Context
 
-FORSETI punya:
+FORSETTI punya:
 
 - role Analyst/Supervisor/Admin,
 - data finansial per organisasi,

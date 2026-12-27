@@ -47,8 +47,8 @@ func TestMetricsObserveHTTPRequest(t *testing.T) {
 	}
 
 	req := newMetricsRequest(t, metrics)
-	if !strings.Contains(req, "forseti_http_requests_total") {
-		t.Error("metrics output does not contain forseti_http_requests_total")
+	if !strings.Contains(req, "forsetti_http_requests_total") {
+		t.Error("metrics output does not contain forsetti_http_requests_total")
 	}
 }
 

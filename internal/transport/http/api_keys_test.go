@@ -13,10 +13,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"github.com/hiljaker/forseti/internal/audit"
-	"github.com/hiljaker/forseti/internal/auth"
-	"github.com/hiljaker/forseti/internal/domain"
-	"github.com/hiljaker/forseti/internal/repository"
+	"github.com/hiljaker/forsetti/internal/audit"
+	"github.com/hiljaker/forsetti/internal/auth"
+	"github.com/hiljaker/forsetti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/repository"
 )
 
 type fakeAPIKeyService struct {

@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"github.com/hiljaker/forseti/internal/platform/config"
+	"github.com/hiljaker/forsetti/internal/platform/config"
 )
 
 func TestShouldSeedDemoData(t *testing.T) {

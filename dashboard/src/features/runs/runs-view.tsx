@@ -51,7 +51,7 @@ function Fact({ label, value }: { label: string; value: ReactNode }) {
       <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
         {label}
       </Typography>
-      <Typography component="div" sx={{ mt: 0.25, fontSize: "0.78rem", fontWeight: 500 }}>
+      <Typography component="div" sx={{ mt: 0.25, fontSize: "0.9375rem", fontWeight: 500 }}>
         {value}
       </Typography>
     </Box>
@@ -101,7 +101,7 @@ function RunSummarySection({ runId, closeHref }: { runId: string; closeHref: str
             {summary.run_id}
           </Typography>
         </Box>
-        <Link href={closeHref} className="link-accent" style={{ fontSize: "0.78rem" }}>
+        <Link href={closeHref} className="link-accent" style={{ fontSize: "0.9375rem" }}>
           Tutup ringkasan
         </Link>
       </Box>
@@ -217,7 +217,7 @@ function buildRunColumns(
           <Link
             href={onSelectHref(row.original.id)}
             className="link-accent"
-            style={{ fontSize: "0.78rem", whiteSpace: "nowrap" }}
+            style={{ fontSize: "0.9375rem", whiteSpace: "nowrap" }}
           >
             {selectedRunId === row.original.id ? "Sedang dibuka" : "Ringkasan"}
           </Link>
@@ -228,7 +228,7 @@ function buildRunColumns(
               loading={rerunningId === row.original.id}
               disabled={rerunningId !== null}
               onClick={() => onRerun(row.original)}
-              sx={{ px: 1.25, fontSize: "0.74rem" }}
+              sx={{ px: 1.25, fontSize: "0.875rem" }}
             >
               Rerun
             </Button>

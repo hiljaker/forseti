@@ -279,7 +279,7 @@ export function SettingsAccountsSection({
       header: "Provider account",
       cell: ({ row }) => (
         <Box>
-          <Typography sx={{ fontSize: "0.8rem", fontWeight: 600 }}>{row.original.name}</Typography>
+          <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600 }}>{row.original.name}</Typography>
           <Typography variant="caption" color="text.secondary" className="mono">
             {row.original.provider_code} · {row.original.external_account_ref}
           </Typography>
@@ -309,7 +309,7 @@ export function SettingsAccountsSection({
             onClick={() => {
               void toggleProvider(row.original);
             }}
-            sx={{ px: 1.25, fontSize: "0.74rem" }}
+            sx={{ px: 1.25, fontSize: "0.875rem" }}
           >
             {row.original.status === "active" ? "Nonaktifkan" : "Aktifkan"}
           </Button>
@@ -325,7 +325,7 @@ export function SettingsAccountsSection({
       header: "Bank account",
       cell: ({ row }) => (
         <Box>
-          <Typography sx={{ fontSize: "0.8rem", fontWeight: 600 }}>{row.original.bank_name}</Typography>
+          <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600 }}>{row.original.bank_name}</Typography>
           <Typography variant="caption" color="text.secondary" className="mono">
             {row.original.account_number_masked} · {row.original.currency}
           </Typography>
@@ -355,7 +355,7 @@ export function SettingsAccountsSection({
             onClick={() => {
               void toggleBank(row.original);
             }}
-            sx={{ px: 1.25, fontSize: "0.74rem" }}
+            sx={{ px: 1.25, fontSize: "0.875rem" }}
           >
             {row.original.status === "active" ? "Nonaktifkan" : "Aktifkan"}
           </Button>

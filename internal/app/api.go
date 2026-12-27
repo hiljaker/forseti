@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/hiljaker/forseti/internal/platform/health"
-	"github.com/hiljaker/forseti/internal/platform/observability"
-	transport "github.com/hiljaker/forseti/internal/transport/http"
+	"github.com/hiljaker/forsetti/internal/platform/health"
+	"github.com/hiljaker/forsetti/internal/platform/observability"
+	transport "github.com/hiljaker/forsetti/internal/transport/http"
 )
 
 type APIDependencies struct {

@@ -1,14 +1,14 @@
-# Project Brief — FORSETI
+# Project Brief — FORSETTI
 
 ## Ringkasan
 
-FORSETI adalah platform rekonsiliasi pembayaran untuk merchant digital. Sistem ini membantu tim finance mencocokkan tiga hal:
+FORSETTI adalah platform rekonsiliasi pembayaran untuk merchant digital. Sistem ini membantu tim finance mencocokkan tiga hal:
 
 1. Catatan pembayaran internal merchant.
 2. Catatan transaksi dan financial entry dari payment provider.
 3. Mutasi bank.
 
-FORSETI **tidak memproses pembayaran** dan **tidak memindahkan uang**. Ia menerima data, menormalisasi, mencocokkan, menemukan selisih, dan menyediakan alur investigasi.
+FORSETTI **tidak memproses pembayaran** dan **tidak memindahkan uang**. Ia menerima data, menormalisasi, mencocokkan, menemukan selisih, dan menyediakan alur investigasi.
 
 ## Masalah
 

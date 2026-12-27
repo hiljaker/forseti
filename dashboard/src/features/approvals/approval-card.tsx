@@ -132,7 +132,7 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
             borderRadius: 1,
             overflowX: "auto",
             fontFamily: fontFamilies.mono,
-            fontSize: "0.72rem",
+            fontSize: "0.875rem",
             lineHeight: 1.55,
             whiteSpace: "pre-wrap",
             wordBreak: "break-word",

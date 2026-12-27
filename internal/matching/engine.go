@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hiljaker/forseti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/domain"
 )
 
 // maxCandidatesPerExpected membatasi biaya evaluasi rule per expected payment.

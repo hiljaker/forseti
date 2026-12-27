@@ -1,4 +1,4 @@
-# Test Strategy — FORSETI v1
+# Test Strategy — FORSETTI v1
 
 > Status: draft
 > Depends on: SRS, Domain A–E

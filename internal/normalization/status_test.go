@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/hiljaker/forseti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/domain"
 )
 
 func TestMapAlphaTransactionStatuses(t *testing.T) {

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 BASE_URL="${DEMO_BASE_URL:-http://localhost:8080}"
-PASSWORD="${DEMO_PASSWORD:-forseti-demo}"
+PASSWORD="${DEMO_PASSWORD:-forsetti-demo}"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 

@@ -7,7 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/hiljaker/forseti/internal/platform/observability"
+	"github.com/hiljaker/forsetti/internal/platform/observability"
 )
 
 func defaultLogger() *slog.Logger {

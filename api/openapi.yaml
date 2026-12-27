@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: FORSETI API
+  title: FORSETTI API
   version: 1.0.0
   description: |
     Kontrak API v1 untuk endpoint yang sudah diimplementasikan dan dibekukan
@@ -10,7 +10,7 @@ info:
     Contoh request/response disertakan pada schema utama.
   license:
     name: Proprietary
-    url: https://github.com/hiljaker/forseti
+    url: https://github.com/hiljaker/forsetti
 servers:
   - url: /
     description: Same-origin API deployment
@@ -330,13 +330,13 @@ paths:
           schema:
             type: string
             format: uuid
-        - name: X-Forseti-Timestamp
+        - name: X-Forsetti-Timestamp
           in: header
           required: true
           description: Unix timestamp detik UTC.
           schema:
             type: string
-        - name: X-Forseti-Signature
+        - name: X-Forsetti-Signature
           in: header
           required: true
           description: HMAC-SHA256 dengan format sha256=<hex>.
@@ -2524,7 +2524,7 @@ components:
     sessionCookie:
       type: apiKey
       in: cookie
-      name: forseti_session
+      name: forsetti_session
     bearerAuth:
       type: http
       scheme: bearer
@@ -2680,7 +2680,7 @@ components:
       example:
         organization_slug: nus
         email: "analyst@example.test"
-        password: "forseti-demo"
+        password: "forsetti-demo"
 
     AuthUser:
       type: object
@@ -4025,7 +4025,7 @@ components:
           type: string
           format: date-time
       example:
-        upload_url: "https://account.r2.cloudflarestorage.com/forseti-raw/org/.../provider_report/2026/12/...?X-Amz-Signature=..."
+        upload_url: "https://account.r2.cloudflarestorage.com/forsetti-raw/org/.../provider_report/2026/12/...?X-Amz-Signature=..."
         method: PUT
         headers:
           Content-Type: text/csv

@@ -1,4 +1,4 @@
-# FORSETI
+# FORSETTI
 
 Payment reconciliation platform untuk proyek portofolio. Dokumentasi domain, requirements, arsitektur, dan backlog ada di [`docs/`](docs/).
 
@@ -100,7 +100,7 @@ Migration ada di [`migrations/`](migrations/) dan ditanam ke binary `cmd/migrate
 `cmd/migrate` memakai `MIGRATE_DATABASE_URL` jika diisi; kalau kosong, fallback ke `DATABASE_URL`. Untuk Neon, pakai direct connection untuk migration dan pooled connection untuk runtime:
 
 ```bash
-MIGRATE_DATABASE_URL='postgres://...direct.../forseti?sslmode=require' make migrate-up
+MIGRATE_DATABASE_URL='postgres://...direct.../forsetti?sslmode=require' make migrate-up
 ```
 
 Query SQL ada di [`internal/repository/queries/`](internal/repository/queries/). Setelah mengubah query atau schema:
@@ -118,8 +118,8 @@ go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest
 Test integrasi repository memakai Postgres terpisah:
 
 ```bash
-docker compose exec postgres createdb -U forseti forseti_test
-TEST_DATABASE_URL='postgres://forseti:forseti@localhost:5432/forseti_test?sslmode=disable' make test-integration
+docker compose exec postgres createdb -U forsetti forsetti_test
+TEST_DATABASE_URL='postgres://forsetti:forsetti@localhost:5432/forsetti_test?sslmode=disable' make test-integration
 ```
 
 Tanpa `TEST_DATABASE_URL`, test integrasi di-skip.
@@ -134,7 +134,7 @@ make demo
 
 Seed membuat dua organisasi (`nus`, `acme`), masing-masing tiga user (`analyst@example.test`, `supervisor@example.test`, `admin@example.test`) dengan role Analyst/Supervisor/Admin. Email yang sama sengaja dipakai di kedua organisasi untuk menguji login multi-org. Untuk `nus`, seed juga membuat dataset domain sintetis yang konsisten: provider/bank account, fee schedule, reserve policy, matching rules, period Jan 2026, 20 expected payment (18 matched = 90%, 2 exception), 18 provider transaction, 2 completed run, dan 3 bank entry.
 
-Password default `forseti-demo`; override dengan `SEED_PASSWORD`. Seed idempotent: data yang sudah ada tidak digandakan dan password user lama tidak ditimpa. Jalankan migration sebelum seed. `cmd/seed` tidak membaca `.env` otomatis, jadi muat environment dulu. Saat `APP_ENV=production`, seed demo ditolak kecuali `ALLOW_DEMO_SEED=true` dan `SEED_PASSWORD` diisi.
+Password default `forsetti-demo`; override dengan `SEED_PASSWORD`. Seed idempotent: data yang sudah ada tidak digandakan dan password user lama tidak ditimpa. Jalankan migration sebelum seed. `cmd/seed` tidak membaca `.env` otomatis, jadi muat environment dulu. Saat `APP_ENV=production`, seed demo ditolak kecuali `ALLOW_DEMO_SEED=true` dan `SEED_PASSWORD` diisi.
 
 `make demo` menjalankan `scripts/demo.sh` (butuh `curl` + `jq`) terhadap API lokal: health, login multi-role, dashboard summary, exception detail, run, bank report, dan pemeriksaan RBAC. Script ini juga dijalankan di `make test-e2e`.
 
@@ -150,22 +150,22 @@ make load-test
 ## Auth
 
 ```bash
-curl -i -c /tmp/forseti.cookies \
+curl -i -c /tmp/forsetti.cookies \
   -H 'Content-Type: application/json' \
-  -d '{"organization_slug":"nus","email":"analyst@example.test","password":"forseti-demo"}' \
+  -d '{"organization_slug":"nus","email":"analyst@example.test","password":"forsetti-demo"}' \
   localhost:8080/v1/auth/login
 
-curl -s -b /tmp/forseti.cookies localhost:8080/v1/me
+curl -s -b /tmp/forsetti.cookies localhost:8080/v1/me
 
-curl -i -b /tmp/forseti.cookies -X POST localhost:8080/v1/auth/logout
+curl -i -b /tmp/forsetti.cookies -X POST localhost:8080/v1/auth/logout
 ```
 
-Session disimpan di database; cookie `forseti_session` hanya berisi token acak, `HttpOnly`, `SameSite=Lax`, dan `Secure` saat `APP_ENV=production`.
+Session disimpan di database; cookie `forsetti_session` hanya berisi token acak, `HttpOnly`, `SameSite=Lax`, dan `Secure` saat `APP_ENV=production`.
 
 API client memakai API key yang dibuat admin. Plaintext key hanya muncul sekali:
 
 ```bash
-curl -s -b /tmp/forseti.cookies \
+curl -s -b /tmp/forsetti.cookies \
   -H 'Content-Type: application/json' \
   -d '{"name":"Ingestion worker","role":"analyst"}' \
   localhost:8080/v1/api-keys
@@ -189,7 +189,7 @@ Aksi API key tercatat di audit sebagai actor `system`. Audit event immutable dan
 | `LOG_LEVEL`                   | `info`                                  | `debug`, `info`, `warn`, `error`          |
 | `SHUTDOWN_TIMEOUT`            | `10s`                                   | Duration > 0                              |
 | `SESSION_TTL`                 | `24h`                                   | Duration > 0                              |
-| `DATABASE_URL`                | DSN lokal `forseti` di `localhost:5432` | Wajib diisi saat `APP_ENV=production`     |
+| `DATABASE_URL`                | DSN lokal `forsetti` di `localhost:5432` | Wajib diisi saat `APP_ENV=production`     |
 | `MIGRATE_DATABASE_URL`        | fallback ke `DATABASE_URL`              | URL Postgres untuk `cmd/migrate`          |
 | `DB_MAX_CONNS`                | `10`                                    | Integer > 0                               |
 | `IMPORT_MAX_BYTES`            | `104857600`                             | Integer > 0; batas upload file import     |

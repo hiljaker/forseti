@@ -5,10 +5,10 @@ import Typography from "@mui/material/Typography";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
+import { BrandLockup } from "@/components/layout/brand-mark";
 import { LoginForm } from "@/features/auth/login-form";
 import { safeRedirectPath } from "@/lib/auth/redirect";
 import { getSession } from "@/lib/auth/session";
-import { TieMark } from "@/components/data/status-dot";
 import { palette } from "@/theme/tokens";
 
 export const metadata: Metadata = {
@@ -19,12 +19,13 @@ type LoginPageProps = {
   searchParams: Promise<{ next?: string }>;
 };
 
-const layers = [
-  { name: "Payment", note: "Expected payment dan transaksi provider" },
-  { name: "Settlement", note: "Fee, pajak, reserve, dan payout" },
-  { name: "Bank", note: "Mutasi bank dan pencocokan payout" },
-] as const;
+const authMaxWidth = 1200;
 
+const layers = [
+  { name: "Payment", note: "Expected payment dan transaksi provider." },
+  { name: "Settlement", note: "Fee, pajak, reserve, dan payout." },
+  { name: "Bank", note: "Mutasi bank dan pencocokan payout." },
+] as const;
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
   const session = await getSession();
@@ -39,132 +40,111 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       component="main"
       sx={{
         minHeight: "100dvh",
-        display: "grid",
-        gridTemplateColumns: { xs: "1fr", md: "minmax(360px, 0.92fr) minmax(440px, 1.08fr)" },
         backgroundColor: "background.default",
       }}
     >
       <Box
         className="on-dark"
         sx={{
-          display: { xs: "none", md: "flex" },
-          flexDirection: "column",
-          justifyContent: "space-between",
-          px: { md: 6, lg: 8 },
-          py: 6,
+          px: { xs: 2.5, md: 4 },
+          pt: { xs: 3, md: 4 },
+          pb: { xs: 12, md: 16 },
           backgroundColor: palette.ink,
           color: palette.onDark,
         }}
       >
-        <Box>
-          <Typography
-            component="p"
-            sx={{
-              fontSize: "1.0625rem",
-              letterSpacing: "-0.03em",
-              fontWeight: 700,
-              lineHeight: 1.15,
-            }}
-          >
-            FORSETI
-          </Typography>
+        <Box sx={{ maxWidth: authMaxWidth, mx: "auto" }}>
+          <BrandLockup size={24} />
           <Typography
             component="h1"
             sx={{
-              mt: { md: 8, lg: 10 },
-              fontSize: { md: "2.25rem", lg: "2.75rem" },
-              lineHeight: 1.05,
-              fontWeight: 600,
-              letterSpacing: "-0.04em",
+              mt: { xs: 6, md: 9 },
               maxWidth: "14ch",
+              fontSize: { xs: "2.5rem", sm: "3.25rem", md: "3.5rem", lg: "4rem" },
+              fontWeight: 600,
+              lineHeight: 0.98,
+              letterSpacing: "-0.045em",
+              textWrap: "balance",
             }}
           >
-            Rekonsiliasi tiga lapis, tanpa menebak.
+            Setiap angka punya sumber.
           </Typography>
           <Typography
             sx={{
-              mt: 2.5,
-              maxWidth: "42ch",
+              mt: { xs: 2, md: 2.5 },
+              maxWidth: "52ch",
+              fontSize: { xs: "1rem", md: "1.125rem" },
+              lineHeight: 1.6,
               color: palette.onDarkMuted,
-              fontSize: "0.875rem",
-              lineHeight: 1.65,
             }}
           >
-            Catatan payment, settlement, dan bank dicocokkan dengan bukti yang bisa
-            ditelusuri, dari ingestion sampai periode ditutup.
+            Cocokkan payment, settlement, dan mutasi bank. Telusuri selisih sampai
+            buktinya, lalu putuskan resolusi dan tutup periode.
           </Typography>
         </Box>
-
-        <Stack
-          spacing={0}
-          sx={{ borderTop: `1px solid ${palette.darkLine}`, maxWidth: 460 }}
-        >
-          {layers.map((layer) => (
-            <Box
-              key={layer.name}
-              sx={{
-                py: 1.75,
-                borderBottom: `1px solid ${palette.darkLine}`,
-                display: "flex",
-                alignItems: "flex-start",
-                gap: 1.5,
-              }}
-            >
-              <Box sx={{ mt: 0.4, flexShrink: 0 }}>
-                <TieMark />
-              </Box>
-              <Box>
-                <Typography component="span" sx={{ fontWeight: 600, fontSize: "0.875rem" }}>
-                  {layer.name}
-                </Typography>
-                <Typography
-                  component="span"
-                  sx={{
-                    display: "block",
-                    mt: 0.35,
-                    fontSize: "0.78rem",
-                    color: palette.onDarkMuted,
-                  }}
-                >
-                  {layer.note}
-                </Typography>
-              </Box>
-            </Box>
-          ))}
-        </Stack>
       </Box>
 
       <Box
         sx={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          px: { xs: 2, sm: 4 },
-          py: { xs: 4, md: 8 },
+          maxWidth: authMaxWidth,
+          mx: "auto",
+          px: { xs: 2.5, md: 4 },
+          pb: { xs: 5, md: 8 },
+          display: "grid",
+          gridTemplateColumns: { xs: "1fr", md: "minmax(0, 1fr) minmax(360px, 440px)" },
+          columnGap: { md: 8, lg: 12 },
+          alignItems: "start",
         }}
       >
+        <Box sx={{ order: { xs: 2, md: 1 }, pt: { xs: 4, md: 1 } }}>
+          <Typography
+            component="h2"
+            sx={{ fontSize: "0.875rem", fontWeight: 600, color: "text.secondary" }}
+          >
+            Tiga lapis yang dicocokkan
+          </Typography>
+          <Stack sx={{ mt: 1.5, borderTop: "1px solid", borderColor: "divider" }}>
+            {layers.map((layer) => (
+              <Box
+                key={layer.name}
+                sx={{
+                  py: 1.75,
+                  display: "flex",
+                  alignItems: "baseline",
+                  justifyContent: "space-between",
+                  gap: 3,
+                  borderBottom: "1px solid",
+                  borderColor: "divider",
+                }}
+              >
+                <Typography sx={{ fontSize: "1.0625rem", fontWeight: 600, flexShrink: 0 }}>
+                  {layer.name}
+                </Typography>
+                <Typography
+                  variant="body2"
+                  color="text.secondary"
+                  sx={{ textAlign: "right", maxWidth: "36ch" }}
+                >
+                  {layer.note}
+                </Typography>
+              </Box>
+            ))}
+          </Stack>
+        </Box>
+
         <Paper
           sx={{
-            width: "100%",
-            maxWidth: 420,
+            order: { xs: 1, md: 2 },
+            mt: { xs: -9, md: -12 },
             p: { xs: 3, sm: 4 },
+            position: "relative",
+            zIndex: 1,
             backgroundColor: "background.paper",
+            borderColor: "lineStrong",
           }}
         >
           <Stack spacing={1} sx={{ mb: 3.5 }}>
-            <Typography
-              component="p"
-              sx={{
-                display: { xs: "block", md: "none" },
-                fontSize: "1.0625rem",
-                letterSpacing: "-0.03em",
-                fontWeight: 700,
-                color: palette.ink,
-              }}
-            >
-              FORSETI
-            </Typography>
-            <Typography variant="h2" component="h2" sx={{ fontSize: "1.5rem" }}>
+            <Typography variant="h2" component="h2" sx={{ fontSize: "1.75rem", letterSpacing: "-0.025em" }}>
               Masuk ke workspace
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ maxWidth: "42ch" }}>

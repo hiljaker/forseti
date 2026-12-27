@@ -60,7 +60,7 @@ export function buildAttentionItems({
         id: "exception-high",
         tone: "warning",
         title: `${high} exception high menunggu penyelesaian`,
-        detail: "Exception high memblokir close period sampai selesai.",
+        detail: "Exception high memblokir penutupan periode sampai selesai.",
         actionLabel: "Lihat exception",
         href: "/exceptions?severity=high",
       });
@@ -124,7 +124,7 @@ export function buildAttentionItems({
       id: "approval-pending",
       tone: "warning",
       title: `${pendingApprovals} approval menunggu keputusan`,
-      detail: "Review evidence dan dampak sebelum approve atau reject.",
+      detail: "Tinjau evidence dan dampaknya sebelum disetujui atau ditolak.",
       actionLabel: "Buka approvals",
       href: "/approvals",
     });

@@ -113,20 +113,20 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_USER: forseti
-          POSTGRES_PASSWORD: forseti
-          POSTGRES_DB: forseti_test
+          POSTGRES_USER: forsetti
+          POSTGRES_PASSWORD: forsetti
+          POSTGRES_DB: forsetti_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U forseti -d forseti_test"
+          --health-cmd "pg_isready -U forsetti -d forsetti_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgres://forseti:forseti@localhost:5432/forseti_test?sslmode=disable
-      MIGRATE_DATABASE_URL: postgres://forseti:forseti@localhost:5432/forseti_test?sslmode=disable
-      TEST_DATABASE_URL: postgres://forseti:forseti@localhost:5432/forseti_test?sslmode=disable
+      DATABASE_URL: postgres://forsetti:forsetti@localhost:5432/forsetti_test?sslmode=disable
+      MIGRATE_DATABASE_URL: postgres://forsetti:forsetti@localhost:5432/forsetti_test?sslmode=disable
+      TEST_DATABASE_URL: postgres://forsetti:forsetti@localhost:5432/forsetti_test?sslmode=disable
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -270,7 +270,7 @@ jobs:
       - name: Upload binaries
         uses: actions/upload-artifact@v7
         with:
-          name: forseti-binaries
+          name: forsetti-binaries
           path: dist/
           retention-days: 7
       - uses: docker/setup-buildx-action@v4
@@ -283,8 +283,8 @@ jobs:
           build-args: GO_BUILD_PARALLEL=4
           push: false
           load: false
-          cache-from: type=gha,scope=forseti
-          cache-to: type=gha,mode=max,scope=forseti
+          cache-from: type=gha,scope=forsetti
+          cache-to: type=gha,mode=max,scope=forsetti
       - name: Build worker image
         uses: docker/build-push-action@v7
         with:
@@ -294,8 +294,8 @@ jobs:
           build-args: GO_BUILD_PARALLEL=4
           push: false
           load: false
-          cache-from: type=gha,scope=forseti
-          cache-to: type=gha,mode=max,scope=forseti
+          cache-from: type=gha,scope=forsetti
+          cache-to: type=gha,mode=max,scope=forsetti
       - name: Build migrate image
         uses: docker/build-push-action@v7
         with:
@@ -305,5 +305,5 @@ jobs:
           build-args: GO_BUILD_PARALLEL=4
           push: false
           load: false
-          cache-from: type=gha,scope=forseti
-          cache-to: type=gha,mode=max,scope=forseti
+          cache-from: type=gha,scope=forsetti
+          cache-to: type=gha,mode=max,scope=forsetti

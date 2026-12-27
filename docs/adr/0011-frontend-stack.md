@@ -7,7 +7,7 @@
 
 ## Context
 
-Dashboard FORSETI adalah surface **Operate**: pengguna menyelesaikan tugas finance, bukan menjelajah landing page. Kebutuhannya:
+Dashboard FORSETTI adalah surface **Operate**: pengguna menyelesaikan tugas finance, bukan menjelajah landing page. Kebutuhannya:
 
 - data padat: exception, transaksi, payout, bank entry;
 - filter/pagination server-side;
@@ -26,7 +26,7 @@ Backend Go tetap sumber kebenaran. Frontend tidak menghitung net settlement, pay
 - **MUI v7 + custom theme** untuk komponen, aksesibilitas, dan perilaku.
 - MUI dipakai sebagai primitif perilaku, **bukan** identitas visual default.
 - `AppRouterCacheProvider`, `ThemeProvider`, `CssBaseline`, `cssVariables`.
-- Font via `next/font`: Manrope untuk UI, Azeret Mono untuk nominal/ID/periode (diganti dari IBM Plex oleh ADR-0023).
+- Font via `next/font`: Host Grotesk untuk UI, Geist Mono untuk nominal/ID/periode (diganti dari IBM Plex oleh ADR-0023 lalu dari Manrope/Azeret Mono oleh ADR-0024).
 
 ### Data dan HTTP
 
@@ -62,7 +62,7 @@ Backend Go tetap sumber kebenaran. Frontend tidak menghitung net settlement, pay
 ### Auth
 
 - Login melalui proxy Next.js ke Go API.
-- Cookie `forseti_session` same-origin.
+- Cookie `forsetti_session` same-origin.
 - Route guard di layout/middleware; RBAC tetap ditegakkan API.
 - UI hanya menyembunyikan aksi yang tidak diizinkan.
 

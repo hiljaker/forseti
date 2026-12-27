@@ -9,8 +9,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hiljaker/forseti/internal/domain"
-	"github.com/hiljaker/forseti/internal/repository"
+	"github.com/hiljaker/forsetti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/repository"
 )
 
 func allocationFixture(t *testing.T, repo *repository.Repository, tenant repository.Tenant, account domain.ProviderAccount, expectedAmount, transactionAmount int64) (domain.ExpectedPayment, domain.ProviderTransaction) {

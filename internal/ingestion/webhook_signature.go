@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	WebhookTimestampHeader = "X-Forseti-Timestamp"
-	WebhookSignatureHeader = "X-Forseti-Signature"
+	WebhookTimestampHeader = "X-Forsetti-Timestamp"
+	WebhookSignatureHeader = "X-Forsetti-Signature"
 	webhookTolerance       = 5 * time.Minute
 )
 

@@ -56,7 +56,7 @@ export function ApprovalsView() {
           Approval queue
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-          Review payload dan dampak sebelum menyetujui atau menolak approval.
+          Periksa payload dan dampaknya sebelum menyetujui atau menolak.
         </Typography>
       </Box>
 

@@ -18,16 +18,16 @@ function MetricRow({ label, value, strong = false }: { label: string; value: str
         alignItems: "baseline",
         justifyContent: "space-between",
         gap: 2,
-        py: 0.75,
+        py: 0.875,
       }}
     >
-      <Typography variant="body2" color="text.secondary">
+      <Typography sx={{ fontSize: "0.875rem", color: "text.secondary" }}>
         {label}
       </Typography>
       <Typography
         sx={{
           fontFamily: fontFamilies.mono,
-          fontSize: "0.78rem",
+          fontSize: "0.9375rem",
           fontWeight: strong ? 600 : 500,
           fontVariantNumeric: "tabular-nums",
         }}
@@ -65,8 +65,8 @@ function RatioBar({ label, value }: { label: string; value: number }) {
         aria-valuenow={Math.round(clamped)}
         sx={{
           mt: 0.75,
-          height: 6,
-          borderRadius: 3,
+          height: 8,
+          borderRadius: 1,
           backgroundColor: palette.surface3,
           overflow: "hidden",
         }}
@@ -76,7 +76,7 @@ function RatioBar({ label, value }: { label: string; value: number }) {
             width: `${clamped}%`,
             height: "100%",
             backgroundColor: palette.tieAccent,
-            transition: "width 240ms cubic-bezier(0.2, 0, 0, 1)",
+            transition: "width 220ms cubic-bezier(0.2, 0, 0, 1)",
           }}
         />
       </Box>
@@ -108,9 +108,8 @@ function LayerBlock({
       sx={{
         display: "flex",
         flexDirection: "column",
-        justifyContent: "space-between",
-        gap: 1.5,
-        p: { xs: 2, md: 2.25 },
+        gap: 2,
+        p: { xs: 2.25, md: 3 },
         background: palette.surface1,
         borderTop: hasDivider ? { xs: `1px solid ${palette.line}`, md: 0 } : 0,
         borderLeft: { xs: 0, md: hasDivider ? `1px solid ${palette.line}` : 0 },
@@ -139,8 +138,8 @@ function LayerBlock({
         {children}
       </Box>
       {ratio ? <RatioBar label={ratio.label} value={ratio.value} /> : null}
-      <Box>
-        <Link href={footerHref} className="link-accent" style={{ fontSize: "0.75rem" }}>
+      <Box sx={{ mt: "auto", pt: 0.5 }}>
+        <Link href={footerHref} className="link-accent" style={{ fontSize: "0.875rem" }}>
           {footerLabel}
         </Link>
       </Box>

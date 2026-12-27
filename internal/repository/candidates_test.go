@@ -8,9 +8,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hiljaker/forseti/internal/domain"
-	"github.com/hiljaker/forseti/internal/matching"
-	"github.com/hiljaker/forseti/internal/repository"
+	"github.com/hiljaker/forsetti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/matching"
+	"github.com/hiljaker/forsetti/internal/repository"
 )
 
 func candidateFixture(t *testing.T, repo *repository.Repository) (repository.Tenant, domain.ProviderAccount, domain.ExpectedPayment, domain.ProviderTransaction, domain.ReconciliationRun, *matching.ManualService, *matching.CandidateService) {

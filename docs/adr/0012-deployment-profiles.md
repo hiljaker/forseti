@@ -10,7 +10,7 @@
 
 ## Context
 
-FORSETI perlu bisa dijalankan dalam tiga konteks:
+FORSETTI perlu bisa dijalankan dalam tiga konteks:
 
 1. **Local** — Docker Compose untuk development dan demo.
 2. **Free** — deployment portofolio dengan biaya $0.

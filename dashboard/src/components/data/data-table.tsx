@@ -160,7 +160,7 @@ export function DataTable<TData extends RowData>({
                           ...(meta?.mono
                             ? {
                                 fontFamily: fontFamilies.mono,
-                                fontSize: "0.76rem",
+                                fontSize: "0.9rem",
                                 fontVariantNumeric: "tabular-nums",
                               }
                             : {}),

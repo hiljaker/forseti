@@ -34,7 +34,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(forseti_http_requests_total[5m])) by (route)",
+          "expr": "sum(rate(forsetti_http_requests_total[5m])) by (route)",
           "legendFormat": "{{route}}",
           "refId": "A"
         }
@@ -68,7 +68,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(forseti_http_requests_total{status=~\"5..\"}[5m])) / clamp_min(sum(rate(forseti_http_requests_total[5m])), 1e-9)",
+          "expr": "sum(rate(forsetti_http_requests_total{status=~\"5..\"}[5m])) / clamp_min(sum(rate(forsetti_http_requests_total[5m])), 1e-9)",
           "legendFormat": "5xx ratio",
           "refId": "A"
         }
@@ -102,7 +102,7 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum(rate(forseti_http_request_duration_seconds_bucket[5m])) by (le, route))",
+          "expr": "histogram_quantile(0.95, sum(rate(forsetti_http_request_duration_seconds_bucket[5m])) by (le, route))",
           "legendFormat": "{{route}}",
           "refId": "A"
         }
@@ -136,7 +136,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(forseti_reconciliation_runs_total[5m])) by (status)",
+          "expr": "sum(rate(forsetti_reconciliation_runs_total[5m])) by (status)",
           "legendFormat": "{{status}}",
           "refId": "A"
         }
@@ -147,7 +147,7 @@
   ],
   "refresh": "15s",
   "schemaVersion": 39,
-  "tags": ["forseti"],
+  "tags": ["forsetti"],
   "templating": {
     "list": []
   },
@@ -157,7 +157,7 @@
   },
   "timepicker": {},
   "timezone": "browser",
-  "title": "FORSETI API",
-  "uid": "forseti-api",
+  "title": "FORSETTI API",
+  "uid": "forsetti-api",
   "version": 1
 }

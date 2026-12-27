@@ -35,7 +35,7 @@ function PanelShell({
   children: ReactNode;
 }) {
   return (
-    <Paper component="section" sx={{ p: { xs: 2, md: 2.5 }, height: "100%" }}>
+    <Paper component="section" sx={{ p: { xs: 2.25, md: 2.75 }, height: "100%" }}>
       <Box
         sx={{
           display: "flex",
@@ -47,7 +47,7 @@ function PanelShell({
         <Typography variant="h3" component="h2">
           {title}
         </Typography>
-        <Link href={linkHref} className="link-accent" style={{ fontSize: "0.75rem" }}>
+        <Link href={linkHref} className="link-accent" style={{ fontSize: "0.875rem" }}>
           {linkLabel}
         </Link>
       </Box>
@@ -68,11 +68,11 @@ export function RecentRunsPanel({ runs }: { runs: ReconciliationRun[] }) {
     }));
 
   return (
-    <PanelShell title="Run terakhir" linkHref="/runs" linkLabel="Semua runs">
+    <PanelShell title="Run terakhir" linkHref="/runs" linkLabel="Semua run">
       {runs.length === 0 ? (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-          Belum ada reconciliation run. Trigger run dari halaman Runs setelah data
-          provider diimpor.
+          Belum ada run rekonsiliasi. Jalankan dari halaman Runs setelah data provider
+          diimpor.
         </Typography>
       ) : (
         <>
@@ -98,7 +98,7 @@ export function RecentRunsPanel({ runs }: { runs: ReconciliationRun[] }) {
                   </Typography>
                 </Box>
                 <Box sx={{ textAlign: "right", flexShrink: 0 }}>
-                  <Typography sx={{ fontFamily: fontFamilies.mono, fontSize: "0.76rem" }}>
+                  <Typography sx={{ fontFamily: fontFamilies.mono, fontSize: "0.9rem" }}>
                     {formatCount(run.exception_count)} exception
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
@@ -147,7 +147,7 @@ export function RecentIngestionPanel({ imports }: { imports: ImportBatch[] }) {
     <PanelShell title="Ingestion terbaru" linkHref="/ingestion" linkLabel="Lihat ingestion">
       {imports.length === 0 ? (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-          Belum ada file yang diimpor. Upload laporan provider atau mutasi bank dari
+          Belum ada file yang diimpor. Unggah laporan provider atau mutasi bank dari
           halaman Ingestion.
         </Typography>
       ) : (
@@ -174,7 +174,7 @@ export function RecentIngestionPanel({ imports }: { imports: ImportBatch[] }) {
                 <Box sx={{ minWidth: 0 }}>
                   <Typography
                     sx={{
-                      fontSize: "0.8rem",
+                      fontSize: "0.9375rem",
                       fontWeight: 600,
                       overflow: "hidden",
                       textOverflow: "ellipsis",

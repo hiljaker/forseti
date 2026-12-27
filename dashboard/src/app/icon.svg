@@ -1,5 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="FORSETI">
-  <rect width="32" height="32" rx="7" fill="#111111" />
-  <path d="M8 10.5h16M8 16h16M8 21.5h10" stroke="#FAFAFA" stroke-width="2" stroke-linecap="round" />
-  <circle cx="23.5" cy="21.5" r="2.25" fill="none" stroke="#A6C23F" stroke-width="1.8" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="FORSETTI">
+  <rect width="32" height="32" rx="6" fill="#121512" />
+  <rect x="6" y="8" width="20" height="3.6" fill="#F7F5ED" />
+  <rect x="10" y="14.2" width="16" height="3.6" fill="#F7F5ED" />
+  <rect x="14" y="20.4" width="12" height="3.6" fill="#F7F5ED" />
 </svg>

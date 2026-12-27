@@ -33,7 +33,7 @@ Tanpa model identitas yang jelas:
 
 ### Prinsip
 
-FORSETI tidak menyimpan isi pesanan. Ia hanya menyimpan **referensi** ke pesanan, lalu fokus pada uang.
+FORSETTI tidak menyimpan isi pesanan. Ia hanya menyimpan **referensi** ke pesanan, lalu fokus pada uang.
 
 ```
 Order reference (hanya teks, bukan tabel)
@@ -120,7 +120,7 @@ Expected Payment
 
 ### Idempotency vs external ID
 
-- **Idempotency key** melindungi API FORSETI dari request dobel.
+- **Idempotency key** melindungi API FORSETTI dari request dobel.
 - **External ID** menunjuk objek provider; bukan pengganti idempotency key.
 - Key sama + payload sama → respons pertama.
 - Key sama + payload berbeda → tolak (`409`).
@@ -139,7 +139,7 @@ Expected Payment
 ### ID internal
 
 - Gunakan UUIDv7 atau ULID: time-ordered, aman di-index.
-- `attempt_ref` dibuat FORSETI, bukan berasal dari merchant.
+- `attempt_ref` dibuat FORSETTI, bukan berasal dari merchant.
 - `provider_intent_ref` disimpan di Payment Attempt.
 - `provider_transaction_id` disimpan di Provider Transaction.
 
@@ -279,7 +279,7 @@ pending → succeeded
 - Attempt final setelah provider menyatakan final (`succeeded`/`failed`/`expired`/`canceled`).
 - Kalau tidak ada update selama batas waktu (contoh 7 hari), tandai `stale` untuk exception.
 - Jangan hapus attempt; koreksi datang sebagai event baru.
-- FORSETI tidak melakukan retry pembayaran; ia hanya mencatat retry dari merchant/provider.
+- FORSETTI tidak melakukan retry pembayaran; ia hanya mencatat retry dari merchant/provider.
 
 ## B.6 Sumber kebenaran dan versioning
 

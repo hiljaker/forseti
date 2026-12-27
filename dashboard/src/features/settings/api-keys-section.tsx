@@ -102,7 +102,7 @@ export function SettingsAPIKeysSection() {
       header: "API key",
       cell: ({ row }) => (
         <Box>
-          <Typography sx={{ fontSize: "0.8rem", fontWeight: 600 }}>{row.original.name}</Typography>
+          <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600 }}>{row.original.name}</Typography>
           <Typography variant="caption" color="text.secondary" className="mono">
             {row.original.id}
           </Typography>
@@ -147,7 +147,7 @@ export function SettingsAPIKeysSection() {
             onClick={() => {
               void revoke(row.original);
             }}
-            sx={{ px: 1.25, fontSize: "0.74rem" }}
+            sx={{ px: 1.25, fontSize: "0.875rem" }}
           >
             Revoke
           </Button>

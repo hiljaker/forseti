@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hiljaker/forseti/internal/auth"
-	"github.com/hiljaker/forseti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/auth"
+	"github.com/hiljaker/forsetti/internal/domain"
 	"golang.org/x/time/rate"
 )
 

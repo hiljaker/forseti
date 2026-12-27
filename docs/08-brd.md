@@ -7,13 +7,13 @@
 
 ## 1. Ringkasan eksekutif
 
-FORSETI adalah platform rekonsiliasi pembayaran untuk merchant digital. Tujuannya membantu tim finance memastikan tiga hal:
+FORSETTI adalah platform rekonsiliasi pembayaran untuk merchant digital. Tujuannya membantu tim finance memastikan tiga hal:
 
 1. Pembayaran yang diharapkan merchant cocok dengan catatan provider.
 2. Settlement provider benar: biaya, pajak, refund, chargeback, reserve.
 3. Payout provider benar-benar masuk ke rekening bank.
 
-FORSETI tidak memproses pembayaran dan tidak memindahkan uang. Ia menerima data, menormalisasi, mencocokkan, menemukan selisih, dan menyediakan alur investigasi yang bisa diaudit.
+FORSETTI tidak memproses pembayaran dan tidak memindahkan uang. Ia menerima data, menormalisasi, mencocokkan, menemukan selisih, dan menyediakan alur investigasi yang bisa diaudit.
 
 ## 2. Latar belakang dan masalah bisnis
 

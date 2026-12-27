@@ -36,9 +36,9 @@ function SourceField({
       <Typography
         component="div"
         sx={{
-          fontSize: "0.78rem",
+          fontSize: "0.9375rem",
           wordBreak: "break-word",
-          ...(mono ? { fontFamily: fontFamilies.mono, fontSize: "0.72rem" } : {}),
+          ...(mono ? { fontFamily: fontFamilies.mono, fontSize: "0.875rem" } : {}),
         }}
       >
         {value}
@@ -58,10 +58,8 @@ function SubSection({
     <Box sx={{ mt: 2 }}>
       <Typography
         sx={{
-          fontSize: "0.68rem",
+          fontSize: "0.875rem",
           fontWeight: 600,
-          letterSpacing: "0.03em",
-          textTransform: "uppercase",
           color: "text.secondary",
           mb: 0.5,
         }}
@@ -104,7 +102,7 @@ function ListItem({
       }}
     >
       <Box sx={{ minWidth: 0 }}>
-        <Typography sx={{ fontSize: "0.76rem", fontWeight: 600, wordBreak: "break-word" }}>
+        <Typography sx={{ fontSize: "0.9rem", fontWeight: 600, wordBreak: "break-word" }}>
           {title}
         </Typography>
         {subtitle ? (

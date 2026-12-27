@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/hiljaker/forseti/internal/normalization"
+	"github.com/hiljaker/forsetti/internal/normalization"
 )
 
 var (

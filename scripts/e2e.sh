@@ -11,14 +11,14 @@ set -a
 . ./.env
 set +a
 
-E2E_DB="${E2E_DATABASE_NAME:-forseti_e2e}"
+E2E_DB="${E2E_DATABASE_NAME:-forsetti_e2e}"
 POSTGRES_PORT="${POSTGRES_PORT:-5432}"
 RABBITMQ_PORT="${RABBITMQ_PORT:-5672}"
 S3_HOST_PORT="${S3_HOST_PORT:-9000}"
 API_HOST_PORT="${API_HOST_PORT:-8080}"
 
-POSTGRES_USER="${POSTGRES_USER:-forseti}"
-POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-forseti}"
+POSTGRES_USER="${POSTGRES_USER:-forsetti}"
+POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-forsetti}"
 DATABASE_URL="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@localhost:${POSTGRES_PORT}/${E2E_DB}?sslmode=disable"
 
 export APP_ENV="${APP_ENV:-development}"
@@ -27,13 +27,13 @@ export DATABASE_URL
 export MIGRATE_DATABASE_URL="$DATABASE_URL"
 export E2E_DATABASE_URL="$DATABASE_URL"
 export E2E_BASE_URL="http://localhost:${API_HOST_PORT}"
-export RABBITMQ_URL="${RABBITMQ_URL:-amqp://forseti:forseti@localhost:${RABBITMQ_PORT}/}"
+export RABBITMQ_URL="${RABBITMQ_URL:-amqp://forsetti:forsetti@localhost:${RABBITMQ_PORT}/}"
 export S3_ENDPOINT="http://localhost:${S3_HOST_PORT}"
-export S3_BUCKET="${S3_BUCKET:-forseti-raw}"
+export S3_BUCKET="${S3_BUCKET:-forsetti-raw}"
 export S3_REGION="${S3_REGION:-us-east-1}"
-export S3_ACCESS_KEY="${S3_ACCESS_KEY:-forseti}"
-export S3_SECRET_KEY="${S3_SECRET_KEY:-forseti-secret}"
-export SEED_PASSWORD="${SEED_PASSWORD:-forseti-demo}"
+export S3_ACCESS_KEY="${S3_ACCESS_KEY:-forsetti}"
+export S3_SECRET_KEY="${S3_SECRET_KEY:-forsetti-secret}"
+export SEED_PASSWORD="${SEED_PASSWORD:-forsetti-demo}"
 export WEBHOOK_SECRET_ALPHA="${WEBHOOK_SECRET_ALPHA:-dev-alpha-webhook-secret-change-me}"
 export WEBHOOK_SECRET_BETA="${WEBHOOK_SECRET_BETA:-dev-beta-webhook-secret-change-me}"
 export WEBHOOK_MAX_BYTES="${WEBHOOK_MAX_BYTES:-1048576}"
@@ -56,12 +56,12 @@ docker compose up -d postgres rabbitmq s3mock
 
 echo "waiting for postgres"
 for _ in $(seq 1 30); do
-	if docker compose exec -T postgres pg_isready -U "$POSTGRES_USER" >/dev/null 2>&1; then
+	if docker compose exec -T postgres pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" >/dev/null 2>&1; then
 		break
 	fi
 	sleep 1
 done
-docker compose exec -T postgres pg_isready -U "$POSTGRES_USER" >/dev/null
+docker compose exec -T postgres pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" >/dev/null
 
 echo "waiting for rabbitmq"
 for _ in $(seq 1 30); do

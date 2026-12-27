@@ -141,7 +141,7 @@ export function PeriodsView({
       meta: { width: 260 },
       cell: ({ row }) => (
         <Box>
-          <Typography sx={{ fontSize: "0.82rem", fontWeight: 600 }}>
+          <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600 }}>
             {formatDateRange(row.original.start_date, row.original.end_date)}
           </Typography>
           <Typography variant="caption" color="text.secondary" className="mono">
@@ -214,7 +214,7 @@ export function PeriodsView({
                 variant="outlined"
                 size="small"
                 onClick={() => openCloseDialog(period)}
-                sx={{ px: 1.25, fontSize: "0.74rem" }}
+                sx={{ px: 1.25, fontSize: "0.875rem" }}
               >
                 Tutup periode
               </Button>
@@ -224,7 +224,7 @@ export function PeriodsView({
                 variant="outlined"
                 size="small"
                 onClick={() => openReopenDialog(period)}
-                sx={{ px: 1.25, fontSize: "0.74rem" }}
+                sx={{ px: 1.25, fontSize: "0.875rem" }}
               >
                 Minta reopen
               </Button>

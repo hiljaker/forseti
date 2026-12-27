@@ -90,7 +90,7 @@ func originProtectionMiddleware(policy originPolicy, logger *slog.Logger) gin.Ha
 				addVaryOrigin(c)
 				if c.Request.Method == stdhttp.MethodOptions && strings.TrimSpace(c.GetHeader("Access-Control-Request-Method")) != "" {
 					c.Header("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
-					c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key, X-Request-ID, X-Forseti-Timestamp, X-Forseti-Signature")
+					c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key, X-Request-ID, X-Forsetti-Timestamp, X-Forsetti-Signature")
 					c.Header("Access-Control-Max-Age", "600")
 					c.AbortWithStatus(stdhttp.StatusNoContent)
 					return

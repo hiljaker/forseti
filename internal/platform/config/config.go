@@ -29,7 +29,7 @@ const (
 )
 
 const (
-	defaultDevelopmentDatabaseURL  = "postgres://forseti:forseti@localhost:5432/forseti?sslmode=disable" // #nosec G101 -- local development default, not a production secret
+	defaultDevelopmentDatabaseURL  = "postgres://forsetti:forsetti@localhost:5432/forsetti?sslmode=disable" // #nosec G101 -- local development default, not a production secret
 	defaultDBMaxConns              = 10
 	defaultSessionTTL              = 24 * time.Hour
 	defaultImportMaxBytes          = 100 << 20

@@ -6,7 +6,7 @@
 
 ## Context
 
-FORSETI punya API dan background processing (ingestion, matching, settlement, reserve, payout, bank). Proyek solo, tujuan portofolio. Microservices akan menambah biaya operasional tanpa kebutuhan domain yang nyata.
+FORSETTI punya API dan background processing (ingestion, matching, settlement, reserve, payout, bank). Proyek solo, tujuan portofolio. Microservices akan menambah biaya operasional tanpa kebutuhan domain yang nyata.
 
 ## Decision
 

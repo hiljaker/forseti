@@ -7,7 +7,7 @@
 
 ## 1. Tujuan dan ruang lingkup
 
-Dokumen ini mendefinisikan perilaku sistem FORSETI v1: input, output, aturan, error, keamanan, performa, dan traceability.
+Dokumen ini mendefinisikan perilaku sistem FORSETTI v1: input, output, aturan, error, keamanan, performa, dan traceability.
 
 Di luar scope: payment processing, fund transfer, GL, FX, direct bank API, AI matching, mobile app.
 
@@ -16,13 +16,13 @@ Di luar scope: payment processing, fund transfer, GL, FX, direct bank API, AI ma
 ```
 Merchant system ──API/CSV──┐
 Provider Alpha ──file/API──┤
-Provider Beta ──webhook────┼──> FORSETI API + Worker ──> PostgreSQL
+Provider Beta ──webhook────┼──> FORSETTI API + Worker ──> PostgreSQL
 Bank ──CSV/XLSX────────────┘             │
                                          ├──> Object storage (raw)
                                          └──> Message broker (jobs)
 ```
 
-FORSETI terdiri dari:
+FORSETTI terdiri dari:
 
 - API process,
 - worker process,

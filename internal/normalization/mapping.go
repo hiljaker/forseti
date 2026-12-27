@@ -1,6 +1,6 @@
 package normalization
 
-import "github.com/hiljaker/forseti/internal/domain"
+import "github.com/hiljaker/forsetti/internal/domain"
 
 var alphaTransactionStatuses = map[string]Patch{
 	"AUTHORISED": {

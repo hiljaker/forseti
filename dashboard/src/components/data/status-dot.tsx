@@ -42,26 +42,9 @@ export function StatusDot({
       sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, whiteSpace: "nowrap" }}
     >
       <ToneDot tone={tone} />
-      <Typography component="span" sx={{ fontSize: "0.78rem", fontWeight: 500 }}>
+      <Typography component="span" sx={{ fontSize: "0.9375rem", fontWeight: 500 }}>
         {label}
       </Typography>
     </Box>
-  );
-}
-
-export function TieMark({ size = 10 }: { size?: number }) {
-  return (
-    <Box
-      component="span"
-      aria-hidden="true"
-      sx={{
-        display: "block",
-        width: size,
-        height: size,
-        borderRadius: "50%",
-        border: `2px solid ${palette.tieAccent}`,
-        flexShrink: 0,
-      }}
-    />
   );
 }

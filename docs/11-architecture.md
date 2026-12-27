@@ -1,4 +1,4 @@
-# Architecture — FORSETI v1
+# Architecture — FORSETTI v1
 
 > Status: draft
 > Depends on: SRS, Domain A–E
@@ -41,7 +41,7 @@ Alasan:
        └────────────┬───────┴────────────────────┘
                     ▼
             ┌───────────────┐
-            │ FORSETI API   │
+            │ FORSETTI API   │
             └──────┬────────┘
                    │
         ┌──────────┼──────────┐
@@ -51,7 +51,7 @@ Alasan:
         └──────────┼──────────┘
                    ▼
             ┌───────────────┐
-            │ FORSETI Worker│
+            │ FORSETTI Worker│
             └──────┬────────┘
                    ▼
             ┌───────────────┐

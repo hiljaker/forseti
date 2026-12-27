@@ -3,7 +3,7 @@ import { createTheme } from "@mui/material/styles";
 import { fontFamilies, motion, palette, radii } from "./tokens";
 
 const focusRing = {
-  outline: `2px solid ${palette.ink}`,
+  outline: `2px solid ${palette.accent}`,
   outlineOffset: 2,
 } as const;
 
@@ -17,15 +17,15 @@ export const theme = createTheme({
   palette: {
     mode: "light",
     primary: {
+      main: palette.accent,
+      dark: palette.accentHover,
+      light: palette.accentSoft,
+      contrastText: "#FFFFFF",
+    },
+    secondary: {
       main: palette.ink,
       dark: "#000000",
       light: palette.surface2,
-      contrastText: palette.onDark,
-    },
-    secondary: {
-      main: palette.tieDeep,
-      dark: "#3A4A0D",
-      light: palette.tieAccent,
       contrastText: palette.onDark,
     },
     background: {
@@ -45,35 +45,35 @@ export const theme = createTheme({
   },
   typography: {
     fontFamily: fontFamilies.sans,
-    fontSize: 14,
-    h1: { fontSize: "2rem", fontWeight: 600, lineHeight: 1.05, letterSpacing: "-0.035em" },
-    h2: { fontSize: "1.5rem", fontWeight: 600, lineHeight: 1.15, letterSpacing: "-0.03em" },
-    h3: { fontSize: "1.125rem", fontWeight: 600, lineHeight: 1.25, letterSpacing: "-0.02em" },
-    h4: { fontSize: "1rem", fontWeight: 600, lineHeight: 1.3, letterSpacing: "-0.015em" },
-    h5: { fontSize: "0.9375rem", fontWeight: 600, lineHeight: 1.35 },
-    h6: { fontSize: "0.875rem", fontWeight: 600, lineHeight: 1.4 },
-    subtitle1: { fontSize: "0.9375rem", fontWeight: 600 },
-    subtitle2: { fontSize: "0.8125rem", fontWeight: 600 },
-    body1: { fontSize: "0.875rem", lineHeight: 1.55 },
-    body2: { fontSize: "0.8125rem", lineHeight: 1.5 },
-    caption: { fontSize: "0.75rem", lineHeight: 1.4 },
+    fontSize: 16,
+    h1: { fontSize: "3rem", fontWeight: 600, lineHeight: 1.02, letterSpacing: "-0.04em" },
+    h2: { fontSize: "2.375rem", fontWeight: 600, lineHeight: 1.1, letterSpacing: "-0.03em" },
+    h3: { fontSize: "1.375rem", fontWeight: 600, lineHeight: 1.25, letterSpacing: "-0.015em" },
+    h4: { fontSize: "1.1875rem", fontWeight: 600, lineHeight: 1.3, letterSpacing: "-0.01em" },
+    h5: { fontSize: "1.0625rem", fontWeight: 600, lineHeight: 1.35 },
+    h6: { fontSize: "1rem", fontWeight: 600, lineHeight: 1.4 },
+    subtitle1: { fontSize: "1.125rem", fontWeight: 600 },
+    subtitle2: { fontSize: "1rem", fontWeight: 600 },
+    body1: { fontSize: "1rem", lineHeight: 1.55 },
+    body2: { fontSize: "0.9375rem", lineHeight: 1.5 },
+    caption: { fontSize: "0.875rem", lineHeight: 1.4 },
     overline: {
-      fontSize: "0.6875rem",
+      fontSize: "0.875rem",
       fontWeight: 600,
-      letterSpacing: "0.06em",
-      textTransform: "uppercase",
+      letterSpacing: 0,
+      textTransform: "none",
       lineHeight: 1.3,
     },
-    button: { fontSize: "0.8125rem", fontWeight: 600, letterSpacing: 0, textTransform: "none" },
+    button: { fontSize: "0.9375rem", fontWeight: 600, letterSpacing: 0, textTransform: "none" },
   },
   shape: {
     borderRadius: radii.control,
   },
   transitions: {
     duration: {
-      shortest: 140,
-      shorter: 160,
-      short: 180,
+      shortest: 120,
+      shorter: 140,
+      short: 160,
       standard: 200,
     },
   },
@@ -93,8 +93,8 @@ export const theme = createTheme({
           MozOsxFontSmoothing: "grayscale",
         },
         "::selection": {
-          backgroundColor: palette.tieAccent,
-          color: palette.ink,
+          backgroundColor: palette.accent,
+          color: "#FFFFFF",
         },
         ":focus-visible": focusRing,
         ".on-dark :focus-visible": focusRingOnDark,
@@ -109,12 +109,24 @@ export const theme = createTheme({
           "&:hover": { textDecoration: "underline", textUnderlineOffset: "3px" },
         },
         ".link-accent": {
-          color: palette.ink,
+          color: palette.accent,
           textDecoration: "underline",
-          textDecorationColor: palette.lineStrong,
+          textDecorationColor: "rgba(29, 60, 201, 0.35)",
+          textDecorationThickness: "1px",
           textUnderlineOffset: "3px",
           fontWeight: 600,
-          "&:hover": { textDecorationColor: palette.ink },
+          "&:hover": {
+            color: palette.accentHover,
+            textDecorationColor: palette.accentHover,
+          },
+        },
+        ".link-on-dark": {
+          color: palette.onDark,
+          textDecoration: "underline",
+          textDecorationColor: "rgba(247, 245, 237, 0.35)",
+          textUnderlineOffset: "3px",
+          fontWeight: 600,
+          "&:hover": { textDecorationColor: palette.onDark },
         },
         ".mono": {
           fontFamily: fontFamilies.mono,
@@ -140,13 +152,17 @@ export const theme = createTheme({
         },
         "*::-webkit-scrollbar-thumb": {
           backgroundColor: palette.lineStrong,
-          borderRadius: 8,
+          borderRadius: 2,
           border: `2px solid ${palette.surface0}`,
         },
         "*::-webkit-scrollbar-track": {
           backgroundColor: "transparent",
         },
-        "@keyframes forseti-tie-fill": {
+        "@keyframes forsetti-claim-fill": {
+          from: { transform: "scaleX(0)" },
+          to: { transform: "scaleX(1)" },
+        },
+        "@keyframes forsetti-bar-grow": {
           from: { transform: "scaleX(0)" },
           to: { transform: "scaleX(1)" },
         },
@@ -172,13 +188,13 @@ export const theme = createTheme({
       },
     },
     MuiAppBar: {
-      defaultProps: { elevation: 0, color: "transparent" },
+      defaultProps: { elevation: 0, color: "inherit" },
       styleOverrides: {
         root: {
-          backgroundColor: palette.surface0,
-          color: palette.ink,
+          backgroundColor: palette.ink,
+          color: palette.onDark,
           backgroundImage: "none",
-          borderBottom: `1px solid ${palette.line}`,
+          borderBottom: `1px solid ${palette.darkLine}`,
           boxShadow: "none",
         },
       },
@@ -193,14 +209,14 @@ export const theme = createTheme({
           fontWeight: 600,
           "&.Mui-focusVisible": focusRing,
           "&.MuiButton-sizeSmall": {
-            minHeight: 30,
+            minHeight: 34,
             paddingInline: 12,
-            fontSize: "0.78125rem",
+            fontSize: "0.875rem",
           },
           "&.MuiButton-sizeLarge": {
-            minHeight: 44,
+            minHeight: 46,
             paddingInline: 20,
-            fontSize: "0.875rem",
+            fontSize: "1rem",
           },
           "@media (max-width: 599.95px)": {
             minHeight: 44,
@@ -212,23 +228,12 @@ export const theme = createTheme({
           },
         },
         containedPrimary: {
-          backgroundColor: palette.ink,
-          color: palette.onDark,
-          "&::before": {
-            content: '""',
-            width: 8,
-            height: 8,
-            borderRadius: "50%",
-            border: `2px solid ${palette.tieAccent}`,
-            display: "inline-block",
-            flexShrink: 0,
-            marginRight: 4,
-          },
-          "&:hover": { backgroundColor: palette.inkSoft },
+          backgroundColor: palette.accent,
+          color: "#FFFFFF",
+          "&:hover": { backgroundColor: palette.accentHover },
           "&.Mui-disabled": {
             backgroundColor: palette.surface3,
             color: palette.inkMuted,
-            "&::before": { borderColor: palette.inkFaint },
           },
         },
         outlined: {
@@ -271,7 +276,7 @@ export const theme = createTheme({
             borderColor: palette.inkMuted,
           },
           "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
-            borderColor: palette.ink,
+            borderColor: palette.accent,
             borderWidth: 2,
           },
           "&.Mui-disabled": {
@@ -293,15 +298,15 @@ export const theme = createTheme({
     MuiInputLabel: {
       styleOverrides: {
         root: {
-          fontSize: "0.8125rem",
+          fontSize: "0.9375rem",
           color: palette.inkMuted,
-          "&.Mui-focused": { color: palette.ink },
+          "&.Mui-focused": { color: palette.accent },
         },
       },
     },
     MuiFormHelperText: {
       styleOverrides: {
-        root: { marginInline: 0, fontSize: "0.75rem" },
+        root: { marginInline: 0, fontSize: "0.875rem" },
       },
     },
     MuiTableContainer: {
@@ -333,19 +338,19 @@ export const theme = createTheme({
       styleOverrides: {
         root: {
           borderBottom: `1px solid ${palette.line}`,
-          paddingBlock: 10,
+          paddingBlock: 11,
           paddingInline: 14,
-          fontSize: "0.8125rem",
+          fontSize: "0.9375rem",
           lineHeight: 1.45,
           "&.MuiTableCell-sizeSmall": {
-            paddingBlock: 8,
+            paddingBlock: 9,
           },
         },
         head: {
-          fontSize: "0.6875rem",
+          fontSize: "0.875rem",
           fontWeight: 600,
-          letterSpacing: "0.06em",
-          textTransform: "uppercase",
+          letterSpacing: 0,
+          textTransform: "none",
           color: palette.inkMuted,
           whiteSpace: "nowrap",
           backgroundColor: palette.surface0,
@@ -367,7 +372,7 @@ export const theme = createTheme({
         root: {
           "&:hover": { color: palette.ink },
           "&.Mui-active": { color: palette.ink },
-          "&.Mui-active .MuiTableSortLabel-icon": { color: palette.ink },
+          "&.Mui-active .MuiTableSortLabel-icon": { color: palette.accent },
         },
       },
     },
@@ -376,14 +381,14 @@ export const theme = createTheme({
         root: {
           borderTop: `1px solid ${palette.line}`,
           color: palette.inkMuted,
-          fontSize: "0.75rem",
+          fontSize: "0.875rem",
         },
       },
     },
     MuiChip: {
       styleOverrides: {
         root: {
-          borderRadius: radii.small,
+          borderRadius: radii.control,
           fontWeight: 600,
         },
       },
@@ -392,7 +397,7 @@ export const theme = createTheme({
       styleOverrides: {
         root: {
           borderRadius: radii.control,
-          fontSize: "0.8125rem",
+          fontSize: "0.9375rem",
         },
         action: {
           alignItems: "center",
@@ -403,17 +408,17 @@ export const theme = createTheme({
     MuiBackdrop: {
       styleOverrides: {
         root: {
-          backgroundColor: "rgba(17, 17, 17, 0.40)",
+          backgroundColor: "rgba(18, 21, 18, 0.50)",
         },
       },
     },
     MuiDialog: {
       styleOverrides: {
         paper: {
-          borderRadius: radii.panel,
+          borderRadius: 10,
           border: `1px solid ${palette.line}`,
           backgroundImage: "none",
-          boxShadow: "0 18px 48px rgba(17, 17, 17, 0.12)",
+          boxShadow: "0 24px 64px rgba(18, 21, 18, 0.18)",
         },
       },
     },
@@ -421,7 +426,7 @@ export const theme = createTheme({
       styleOverrides: {
         root: {
           padding: "20px 24px 8px",
-          fontSize: "1.125rem",
+          fontSize: "1.375rem",
           fontWeight: 600,
           letterSpacing: "-0.02em",
         },
@@ -445,18 +450,18 @@ export const theme = createTheme({
     MuiMenu: {
       styleOverrides: {
         paper: {
-          borderRadius: 12,
+          borderRadius: 6,
           border: `1px solid ${palette.line}`,
           backgroundImage: "none",
-          boxShadow: "0 12px 32px rgba(17, 17, 17, 0.10)",
+          boxShadow: "0 12px 32px rgba(18, 21, 18, 0.12)",
         },
       },
     },
     MuiMenuItem: {
       styleOverrides: {
         root: {
-          minHeight: 38,
-          fontSize: "0.8125rem",
+          minHeight: 42,
+          fontSize: "0.9375rem",
           "@media (max-width: 599.95px)": {
             minHeight: 44,
           },
@@ -471,24 +476,24 @@ export const theme = createTheme({
         tooltip: {
           backgroundColor: palette.ink,
           color: palette.onDark,
-          borderRadius: radii.small,
-          fontSize: "0.75rem",
+          borderRadius: radii.control,
+          fontSize: "0.875rem",
         },
       },
     },
     MuiTabs: {
       styleOverrides: {
-        root: { minHeight: 44 },
-        indicator: { backgroundColor: palette.ink, height: 2 },
+        root: { minHeight: 46 },
+        indicator: { backgroundColor: palette.accent, height: 2 },
       },
     },
     MuiTab: {
       styleOverrides: {
         root: {
-          minHeight: 44,
+          minHeight: 46,
           minWidth: 0,
           paddingInline: 14,
-          fontSize: "0.8125rem",
+          fontSize: "0.9375rem",
           fontWeight: 500,
           color: palette.inkMuted,
           textTransform: "none",
@@ -501,10 +506,10 @@ export const theme = createTheme({
         root: {
           backgroundColor: palette.surface3,
           height: 3,
-          borderRadius: 2,
+          borderRadius: 1,
         },
         bar: {
-          backgroundColor: palette.tieAccent,
+          backgroundColor: palette.accent,
         },
       },
     },

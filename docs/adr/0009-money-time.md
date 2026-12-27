@@ -6,7 +6,7 @@
 
 ## Context
 
-FORSETI menangani uang dan waktu dari banyak sumber. Floating point dan timezone yang salah bisa merusak rekonsiliasi.
+FORSETTI menangani uang dan waktu dari banyak sumber. Floating point dan timezone yang salah bisa merusak rekonsiliasi.
 
 ## Decision
 
@@ -23,7 +23,7 @@ FORSETI menangani uang dan waktu dari banyak sumber. Floating point dan timezone
 - Simpan `TIMESTAMPTZ` UTC.
 - Simpan tanggal efektif lokal (`effective_date`) GMT+7. `local_date` adalah konsep, bukan kolom wajib di semua tabel.
 - Cut-off IDR memakai tanggal lokal.
-- Simpan `occurred_at` (provider) dan `received_at` (FORSETI).
+- Simpan `occurred_at` (provider) dan `received_at` (FORSETTI).
 - Jangan memakai `created_at` presisi detik sebagai urutan.
 
 ## Consequences

@@ -75,7 +75,7 @@ function buildImportColumns(
       header: "Source",
       cell: ({ row }) => (
         <Box>
-          <Typography sx={{ fontSize: "0.78rem" }}>
+          <Typography sx={{ fontSize: "0.9375rem" }}>
             {importSourceLabel(row.original.source_type)}
           </Typography>
           <Typography variant="caption" color="text.secondary" className="mono">
@@ -101,7 +101,7 @@ function buildImportColumns(
       meta: { align: "right" },
       cell: ({ row }) => (
         <Box sx={{ textAlign: "right" }}>
-          <Typography className="mono" sx={{ fontSize: "0.76rem" }}>
+          <Typography className="mono" sx={{ fontSize: "0.9rem" }}>
             {formatCount(row.original.valid_rows)}/{formatCount(row.original.total_rows)}
           </Typography>
           <Typography
@@ -132,7 +132,7 @@ function buildImportColumns(
         <Link
           href={onSelectHref(row.original.id)}
           className="link-accent"
-          style={{ fontSize: "0.78rem", whiteSpace: "nowrap" }}
+          style={{ fontSize: "0.9375rem", whiteSpace: "nowrap" }}
         >
           {selectedImportId === row.original.id ? "Sedang dibuka" : "Lihat detail"}
         </Link>
@@ -149,7 +149,7 @@ function Fact({ label, value }: { label: string; value: ReactNode }) {
       </Typography>
       <Typography
         component="div"
-        sx={{ mt: 0.25, fontSize: "0.78rem", wordBreak: "break-word", fontWeight: 500 }}
+        sx={{ mt: 0.25, fontSize: "0.9375rem", wordBreak: "break-word", fontWeight: 500 }}
       >
         {value}
       </Typography>
@@ -254,7 +254,7 @@ function ImportDetailSection({
             {item.id}
           </Typography>
         </Box>
-        <Link href={closeHref} className="link-accent" style={{ fontSize: "0.78rem" }}>
+        <Link href={closeHref} className="link-accent" style={{ fontSize: "0.9375rem" }}>
           Tutup detail
         </Link>
       </Box>
@@ -287,11 +287,11 @@ function ImportDetailSection({
           />
           <Fact
             label="Checksum"
-            value={<span style={{ fontFamily: fontFamilies.mono, fontSize: "0.7rem" }}>{item.checksum}</span>}
+            value={<span style={{ fontFamily: fontFamilies.mono, fontSize: "0.875rem" }}>{item.checksum}</span>}
           />
           <Fact
             label="Raw source"
-            value={<span style={{ fontFamily: fontFamilies.mono, fontSize: "0.7rem" }}>{item.raw_source_id}</span>}
+            value={<span style={{ fontFamily: fontFamilies.mono, fontSize: "0.875rem" }}>{item.raw_source_id}</span>}
           />
           <Fact label="Diterima" value={formatDateTime(item.received_at)} />
           <Fact label="Selesai" value={formatDateTime(item.completed_at)} />

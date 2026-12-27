@@ -15,8 +15,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hiljaker/forseti/internal/domain"
-	"github.com/hiljaker/forseti/internal/repository"
+	"github.com/hiljaker/forsetti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/repository"
 )
 
 type importLocker interface {
@@ -427,7 +427,7 @@ func (p *Processor) readRawSource(ctx context.Context, tenant repository.Tenant,
 		_ = reader.Close()
 	}()
 
-	tempFile, err := os.CreateTemp("", "forseti-raw-*")
+	tempFile, err := os.CreateTemp("", "forsetti-raw-*")
 	if err != nil {
 		return nil, fmt.Errorf("create raw source temp file: %w", err)
 	}

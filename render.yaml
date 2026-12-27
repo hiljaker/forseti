@@ -6,7 +6,7 @@
 
 services:
   - type: web
-    name: forseti-api
+    name: forsetti-api
     runtime: docker
     plan: free
     region: singapore

@@ -23,7 +23,7 @@ function JsonBlock({ value }: { value: unknown }) {
         borderRadius: 1,
         overflowX: "auto",
         fontFamily: fontFamilies.mono,
-        fontSize: "0.72rem",
+        fontSize: "0.875rem",
         lineHeight: 1.55,
         whiteSpace: "pre-wrap",
         wordBreak: "break-word",
@@ -40,7 +40,7 @@ function MetaLine({ label, value }: { label: string; value: React.ReactNode }) {
       <Typography variant="caption" color="text.secondary" sx={{ minWidth: 92 }}>
         {label}
       </Typography>
-      <Typography component="span" sx={{ fontSize: "0.78rem", wordBreak: "break-word" }}>
+      <Typography component="span" sx={{ fontSize: "0.9375rem", wordBreak: "break-word" }}>
         {value}
       </Typography>
     </Box>
@@ -115,7 +115,7 @@ export function ExceptionEvidenceHistory({ detail }: { detail: ExceptionDetail }
                 }}
               >
                 <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1.5 }}>
-                  <Typography sx={{ fontSize: "0.78rem", fontWeight: 600 }}>
+                  <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600 }}>
                     {action.action}
                   </Typography>
                   <Typography variant="caption" color="text.secondary" noWrap>
@@ -157,7 +157,7 @@ export function ExceptionEvidenceHistory({ detail }: { detail: ExceptionDetail }
               >
                 <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1.5 }}>
                   <Typography
-                    sx={{ fontFamily: fontFamilies.mono, fontSize: "0.72rem", fontWeight: 600 }}
+                    sx={{ fontFamily: fontFamilies.mono, fontSize: "0.875rem", fontWeight: 600 }}
                   >
                     {event.action}
                   </Typography>
