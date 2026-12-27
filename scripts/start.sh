@@ -11,7 +11,26 @@ require_command() {
 	fi
 }
 
-for cmd in docker go npm curl; do
+port_busy() {
+	lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1
+}
+
+pick_port() {
+	local start="$1"
+	local exclude="${2:-}"
+	local port="$start"
+	local limit=$((start + 50))
+	while [ "$port" -lt "$limit" ]; do
+		if [ "$port" != "$exclude" ] && ! port_busy "$port"; then
+			printf '%s\n' "$port"
+			return 0
+		fi
+		port=$((port + 1))
+	done
+	return 1
+}
+
+for cmd in docker go npm curl lsof; do
 	require_command "$cmd"
 done
 if ! docker compose version >/dev/null 2>&1; then
@@ -29,8 +48,25 @@ set -a
 . ./.env
 set +a
 
-API_URL="${API_URL:-http://localhost:${PORT:-8080}}"
-DASHBOARD_URL="${DASHBOARD_URL:-http://localhost:3000}"
+API_PORT_BASE="${API_PORT:-${PORT:-8080}}"
+DASHBOARD_PORT_BASE="${DASHBOARD_PORT:-3000}"
+if ! API_PORT="$(pick_port "$API_PORT_BASE")"; then
+	echo "no free port for API starting at $API_PORT_BASE" >&2
+	exit 1
+fi
+if ! DASHBOARD_PORT="$(pick_port "$DASHBOARD_PORT_BASE" "$API_PORT")"; then
+	echo "no free port for dashboard starting at $DASHBOARD_PORT_BASE" >&2
+	exit 1
+fi
+if [ "$API_PORT" != "$API_PORT_BASE" ]; then
+	echo "API port $API_PORT_BASE is in use; using $API_PORT"
+fi
+if [ "$DASHBOARD_PORT" != "$DASHBOARD_PORT_BASE" ]; then
+	echo "dashboard port $DASHBOARD_PORT_BASE is in use; using $DASHBOARD_PORT"
+fi
+
+API_URL="${API_URL:-http://localhost:${API_PORT}}"
+DASHBOARD_URL="${DASHBOARD_URL:-http://localhost:${DASHBOARD_PORT}}"
 DEPENDENCIES=(postgres rabbitmq s3mock otel-collector)
 
 api_pid=""
@@ -69,7 +105,11 @@ echo "== seed demo =="
 echo "== start API and worker =="
 ./bin/worker &
 worker_pid=$!
-./bin/api &
+API_ALLOWED_ORIGINS="${ALLOWED_ORIGINS:-}"
+if [ -n "$API_ALLOWED_ORIGINS" ]; then
+	API_ALLOWED_ORIGINS="${API_ALLOWED_ORIGINS},http://localhost:${DASHBOARD_PORT}"
+fi
+PORT="$API_PORT" ALLOWED_ORIGINS="$API_ALLOWED_ORIGINS" ./bin/api &
 api_pid=$!
 
 if [ ! -d dashboard/node_modules ]; then
@@ -78,7 +118,7 @@ if [ ! -d dashboard/node_modules ]; then
 fi
 
 echo "== start dashboard =="
-(cd dashboard && API_INTERNAL_URL="$API_URL" PORT=3000 exec ./node_modules/.bin/next dev -p 3000) &
+(cd dashboard && API_INTERNAL_URL="$API_URL" PORT="$DASHBOARD_PORT" exec ./node_modules/.bin/next dev -p "$DASHBOARD_PORT") &
 dashboard_pid=$!
 
 for _ in {1..60}; do
