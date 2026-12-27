@@ -56,12 +56,12 @@ docker compose up -d postgres rabbitmq s3mock
 
 echo "waiting for postgres"
 for _ in $(seq 1 30); do
-	if docker compose exec -T postgres pg_isready -U "$POSTGRES_USER" >/dev/null 2>&1; then
+	if docker compose exec -T postgres pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" >/dev/null 2>&1; then
 		break
 	fi
 	sleep 1
 done
-docker compose exec -T postgres pg_isready -U "$POSTGRES_USER" >/dev/null
+docker compose exec -T postgres pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" >/dev/null
 
 echo "waiting for rabbitmq"
 for _ in $(seq 1 30); do
