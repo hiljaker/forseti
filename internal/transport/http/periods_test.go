@@ -213,7 +213,7 @@ func TestPeriodLateDataEndpoint(t *testing.T) {
 	}{
 		{name: "analyst allowed", role: domain.RoleAnalyst, wantStatus: http.StatusCreated},
 		{name: "supervisor allowed", role: domain.RoleSupervisor, wantStatus: http.StatusCreated},
-		{name: "admin forbidden", role: domain.RoleAdmin, wantStatus: http.StatusForbidden},
+		{name: "admin allowed", role: domain.RoleAdmin, wantStatus: http.StatusCreated},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -315,7 +315,7 @@ func TestPeriodCloseEndpoint(t *testing.T) {
 	}{
 		{name: "supervisor can close", role: domain.RoleSupervisor, wantStatus: http.StatusOK},
 		{name: "analyst forbidden", role: domain.RoleAnalyst, wantStatus: http.StatusForbidden},
-		{name: "admin forbidden", role: domain.RoleAdmin, wantStatus: http.StatusForbidden},
+		{name: "admin can close", role: domain.RoleAdmin, wantStatus: http.StatusOK},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -386,7 +386,7 @@ func TestPeriodRequestReopenEndpoint(t *testing.T) {
 	}{
 		{name: "analyst can request", role: domain.RoleAnalyst, wantStatus: http.StatusAccepted},
 		{name: "supervisor can request", role: domain.RoleSupervisor, wantStatus: http.StatusAccepted},
-		{name: "admin forbidden", role: domain.RoleAdmin, wantStatus: http.StatusForbidden},
+		{name: "admin can request", role: domain.RoleAdmin, wantStatus: http.StatusAccepted},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

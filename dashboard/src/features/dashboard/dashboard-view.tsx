@@ -170,6 +170,7 @@ export function DashboardView({ canDecideApprovals }: { canDecideApprovals: bool
     <Stack spacing={3}>
       <Box
         component="header"
+        id="dashboard-header"
         sx={{
           display: "flex",
           alignItems: "flex-end",
@@ -215,15 +216,17 @@ export function DashboardView({ canDecideApprovals }: { canDecideApprovals: bool
         />
       ) : (
         <>
-          <SectionState
-            isPending={summaryQuery.isPending}
-            error={summaryQuery.error}
-            onRetry={retryAll}
-            errorFallback="Ringkasan tidak dapat dimuat."
-            skeleton={<PositionSkeleton />}
-          >
-            {summaryQuery.data ? <DashboardPositionPanel summary={summaryQuery.data} /> : null}
-          </SectionState>
+          <Box id="dashboard-position">
+            <SectionState
+              isPending={summaryQuery.isPending}
+              error={summaryQuery.error}
+              onRetry={retryAll}
+              errorFallback="Ringkasan tidak dapat dimuat."
+              skeleton={<PositionSkeleton />}
+            >
+              {summaryQuery.data ? <DashboardPositionPanel summary={summaryQuery.data} /> : null}
+            </SectionState>
+          </Box>
 
           <SectionState
             isPending={summaryQuery.isPending}
@@ -264,17 +267,19 @@ export function DashboardView({ canDecideApprovals }: { canDecideApprovals: bool
             </SectionState>
           </Box>
 
-          <SectionState
-            isPending={exceptionsQuery.isPending}
-            error={exceptionsQuery.error}
-            onRetry={retryAll}
-            errorFallback="Daftar exception tidak dapat dimuat."
-            skeleton={<TableSkeleton rows={5} columns={6} />}
-          >
-            {exceptionsQuery.data ? (
-              <DashboardExceptionsPanel exceptions={exceptionsQuery.data.data} />
-            ) : null}
-          </SectionState>
+          <Box id="dashboard-exceptions">
+            <SectionState
+              isPending={exceptionsQuery.isPending}
+              error={exceptionsQuery.error}
+              onRetry={retryAll}
+              errorFallback="Daftar exception tidak dapat dimuat."
+              skeleton={<TableSkeleton rows={5} columns={6} />}
+            >
+              {exceptionsQuery.data ? (
+                <DashboardExceptionsPanel exceptions={exceptionsQuery.data.data} />
+              ) : null}
+            </SectionState>
+          </Box>
 
           <SectionState
             isPending={importsQuery.isPending}

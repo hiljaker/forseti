@@ -18,6 +18,7 @@ type fakeStore struct {
 	organizationsByID   map[uuid.UUID]domain.Organization
 	usersByEmail        map[string]domain.User
 	usersByID           map[uuid.UUID]domain.User
+	pendingJoinRequests map[string]domain.JoinRequest
 	roles               map[uuid.UUID][]domain.Role
 	sessions            map[string]domain.Session
 	apiKeys             map[uuid.UUID]domain.APIKey
@@ -49,6 +50,7 @@ func newFakeStore(t *testing.T) *fakeStore {
 			nusAnalyst.ID:  nusAnalyst,
 			acmeAnalyst.ID: acmeAnalyst,
 		},
+		pendingJoinRequests: make(map[string]domain.JoinRequest),
 		roles: map[uuid.UUID][]domain.Role{
 			nusAnalyst.ID:  {analystRole},
 			acmeAnalyst.ID: {analystRole},
@@ -133,6 +135,30 @@ func (s *fakeStore) RevokeSession(_ context.Context, tokenHash string) error {
 	return nil
 }
 
+func (s *fakeStore) GetPendingJoinRequestByEmail(_ context.Context, tenant repository.Tenant, email string) (domain.JoinRequest, error) {
+	request, ok := s.pendingJoinRequests[userEmailKey(tenant.OrganizationID(), email)]
+	if !ok {
+		return domain.JoinRequest{}, repository.ErrNotFound
+	}
+	return request, nil
+}
+
+func (s *fakeStore) CompleteUserOnboarding(_ context.Context, tenant repository.Tenant, userID uuid.UUID, version int) (domain.User, error) {
+	user, ok := s.usersByID[userID]
+	if !ok || user.OrganizationID != tenant.OrganizationID() {
+		return domain.User{}, repository.ErrNotFound
+	}
+	now := time.Now().UTC()
+	user.OnboardingCompletedAt = &now
+	user.OnboardingVersion = version
+	s.usersByID[userID] = user
+	key := userEmailKey(user.OrganizationID, user.Email)
+	if existing, exists := s.usersByEmail[key]; exists && existing.ID == userID {
+		s.usersByEmail[key] = user
+	}
+	return user, nil
+}
+
 func TestLoginMultiOrg(t *testing.T) {
 	store := newFakeStore(t)
 	service := NewService(store, time.Hour)
@@ -169,6 +195,69 @@ func TestLoginMultiOrg(t *testing.T) {
 	}
 	if acme.User.ID == nus.User.ID {
 		t.Error("same email in different organizations returned the same user")
+	}
+}
+
+func TestLoginPendingJoinRequest(t *testing.T) {
+	store := newFakeStore(t)
+	service := NewService(store, time.Hour)
+	ctx := context.Background()
+
+	hash, err := password.Hash("join-password")
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+	nus := store.organizationsBySlug["nus"]
+	store.pendingJoinRequests[userEmailKey(nus.ID, "pending@example.test")] = domain.JoinRequest{
+		ID:             uuid.New(),
+		OrganizationID: nus.ID,
+		Email:          "pending@example.test",
+		Name:           "Pending User",
+		PasswordHash:   hash,
+		Status:         domain.JoinRequestStatusPending,
+	}
+
+	if _, err := service.Login(ctx, LoginInput{
+		OrganizationSlug: "nus",
+		Email:            "pending@example.test",
+		Password:         "join-password",
+	}); !errors.Is(err, ErrPendingApproval) {
+		t.Errorf("Login(pending) error = %v, want ErrPendingApproval", err)
+	}
+
+	if _, err := service.Login(ctx, LoginInput{
+		OrganizationSlug: "nus",
+		Email:            "pending@example.test",
+		Password:         "wrong-password",
+	}); !errors.Is(err, ErrInvalidCredentials) {
+		t.Errorf("Login(pending, wrong password) error = %v, want ErrInvalidCredentials", err)
+	}
+}
+
+func TestCompleteOnboarding(t *testing.T) {
+	store := newFakeStore(t)
+	service := NewService(store, time.Hour)
+	ctx := context.Background()
+
+	nus := store.organizationsBySlug["nus"]
+	user := store.usersByEmail[userEmailKey(nus.ID, "analyst@example.test")]
+	if user.IsOnboardingComplete() {
+		t.Fatal("fixture user should start with incomplete onboarding")
+	}
+
+	tenant, err := repository.NewTenant(nus.ID)
+	if err != nil {
+		t.Fatalf("NewTenant() error = %v", err)
+	}
+	updated, err := service.CompleteOnboarding(ctx, tenant, user.ID)
+	if err != nil {
+		t.Fatalf("CompleteOnboarding() error = %v", err)
+	}
+	if !updated.IsOnboardingComplete() {
+		t.Error("CompleteOnboarding() did not mark onboarding complete")
+	}
+	if updated.OnboardingVersion != domain.CurrentOnboardingVersion {
+		t.Errorf("onboarding version = %d, want %d", updated.OnboardingVersion, domain.CurrentOnboardingVersion)
 	}
 }
 

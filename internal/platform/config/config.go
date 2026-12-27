@@ -62,6 +62,7 @@ type Config struct {
 	AllowedOrigins                    []string
 	TrustedProxies                    []string
 	APIRateLimitPerMinute             int
+	RegistrationEnabled               bool
 	ManualMatchApprovalThresholdMinor int64
 	ExceptionCriticalAmountMinor      int64
 	ExceptionHighAmountMinor          int64
@@ -94,6 +95,7 @@ func Load() (Config, error) {
 		WebhookMaxBytes:                   defaultWebhookMaxBytes,
 		WebhookSecrets:                    make(map[string]string),
 		APIRateLimitPerMinute:             defaultAPIRateLimitPerMinute,
+		RegistrationEnabled:               true,
 		ManualMatchApprovalThresholdMinor: defaultManualMatchThreshold,
 		ExceptionCriticalAmountMinor:      defaultExceptionCriticalAmount,
 		ExceptionHighAmountMinor:          defaultExceptionHighAmount,
@@ -270,6 +272,13 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("API_RATE_LIMIT_PER_MINUTE must be an integer: %q", value)
 		}
 		cfg.APIRateLimitPerMinute = parsed
+	}
+	if value := strings.TrimSpace(os.Getenv("REGISTRATION_ENABLED")); value != "" {
+		parsed, err := strconv.ParseBool(value)
+		if err != nil {
+			return Config{}, fmt.Errorf("REGISTRATION_ENABLED must be a boolean: %q", value)
+		}
+		cfg.RegistrationEnabled = parsed
 	}
 
 	cfg.RabbitMQURL = strings.TrimSpace(os.Getenv("RABBITMQ_URL"))

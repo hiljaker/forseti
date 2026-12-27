@@ -3,6 +3,7 @@ import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { Metadata } from "next";
+import NextLink from "next/link";
 import { redirect } from "next/navigation";
 
 import { BrandLockup } from "@/components/layout/brand-mark";
@@ -152,6 +153,12 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             </Typography>
           </Stack>
           <LoginForm redirectTo={redirectTo} />
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 2.5 }}>
+            Belum punya akun?{" "}
+            <NextLink href="/register" className="link-accent">
+              Daftar atau gabung organisasi
+            </NextLink>
+          </Typography>
         </Paper>
       </Box>
     </Box>

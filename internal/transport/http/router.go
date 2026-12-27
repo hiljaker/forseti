@@ -40,12 +40,15 @@ type RouterConfig struct {
 	Reserve               ReserveService
 	Payout                PayoutService
 	Bank                  BankService
+	Registration          RegistrationService
+	RegistrationEnabled   bool
 	SessionCookieSecure   bool
 	AllowedOrigins        []string
 	TrustedProxies        []string
 	APIRateLimitPerMinute int
 	loginRateLimiter      *rateLimiter
 	apiRateLimiter        *rateLimiter
+	registrationLimiter   *rateLimiter
 }
 
 // NewRouter menyiapkan router HTTP. Handler bisnis akan ditambahkan bertahap
@@ -66,6 +69,10 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 	loginRateLimiter := cfg.loginRateLimiter
 	if loginRateLimiter == nil {
 		loginRateLimiter = newRateLimiter(0, 0)
+	}
+	registrationLimiter := cfg.registrationLimiter
+	if registrationLimiter == nil {
+		registrationLimiter = newRateLimiter(0, 0)
 	}
 	apiRateLimiter := cfg.apiRateLimiter
 	if apiRateLimiter == nil && cfg.APIRateLimitPerMinute > 0 {
@@ -112,6 +119,10 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 		authRoutes := v1.Group("/auth")
 		authRoutes.POST("/login", handleLogin(cfg.Auth, cfg.SessionCookieSecure, loginRateLimiter, logger))
 		authRoutes.POST("/logout", handleLogout(cfg.Auth, cfg.SessionCookieSecure, logger))
+		if cfg.Registration != nil {
+			authRoutes.POST("/register", handleRegister(cfg.Registration, cfg.Auth, cfg.SessionCookieSecure, registrationLimiter, cfg.RegistrationEnabled, logger))
+			authRoutes.POST("/join-requests", handleCreateJoinRequest(cfg.Registration, registrationLimiter, cfg.RegistrationEnabled, logger))
+		}
 
 		protected := v1.Group("")
 		protected.Use(requireAuth(cfg.Auth, cfg.APIKeys, logger))
@@ -119,6 +130,12 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			protected.Use(rateLimitMiddleware(apiRateLimiter, logger))
 		}
 		protect(protected, http.MethodGet, "/me", authz.PermissionProfileRead, handleMe, logger)
+		protect(protected, http.MethodPost, "/me/onboarding/complete", authz.PermissionProfileRead, handleCompleteOnboarding(cfg.Auth, logger), logger)
+		if cfg.Registration != nil {
+			protect(protected, http.MethodGet, "/join-requests", authz.PermissionConfigUserWrite, handleListJoinRequests(cfg.Registration, logger), logger)
+			protect(protected, http.MethodPost, "/join-requests/:id/approve", authz.PermissionConfigUserWrite, handleApproveJoinRequest(cfg.Registration, logger), logger)
+			protect(protected, http.MethodPost, "/join-requests/:id/reject", authz.PermissionConfigUserWrite, handleRejectJoinRequest(cfg.Registration, logger), logger)
+		}
 		if cfg.ProviderSync != nil {
 			protect(protected, http.MethodPost, "/provider-sync", authz.PermissionFinancialWrite, handleProviderSync(cfg.ProviderSync, logger), logger)
 		}

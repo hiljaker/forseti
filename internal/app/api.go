@@ -35,6 +35,8 @@ type APIDependencies struct {
 	Reserve               transport.ReserveService
 	Payout                transport.PayoutService
 	Bank                  transport.BankService
+	Registration          transport.RegistrationService
+	RegistrationEnabled   bool
 	SessionCookieSecure   bool
 	AllowedOrigins        []string
 	TrustedProxies        []string
@@ -71,6 +73,8 @@ func NewAPI(addr string, deps APIDependencies) *http.Server {
 			Reserve:               deps.Reserve,
 			Payout:                deps.Payout,
 			Bank:                  deps.Bank,
+			Registration:          deps.Registration,
+			RegistrationEnabled:   deps.RegistrationEnabled,
 			SessionCookieSecure:   deps.SessionCookieSecure,
 			AllowedOrigins:        deps.AllowedOrigins,
 			TrustedProxies:        deps.TrustedProxies,

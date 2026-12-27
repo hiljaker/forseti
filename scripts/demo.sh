@@ -76,9 +76,14 @@ if [ "$analyst_approvals" != "403" ]; then
 	echo "analyst GET /v1/approvals status = ${analyst_approvals}, want 403" >&2
 	exit 1
 fi
-admin_write="$(status_of "$WORK_DIR/admin.cookies" POST "/v1/expected-payments" -H 'Content-Type: application/json' -d '{}')"
-if [ "$admin_write" != "403" ]; then
-	echo "admin POST /v1/expected-payments status = ${admin_write}, want 403" >&2
+analyst_join_requests="$(status_of "$WORK_DIR/analyst.cookies" GET "/v1/join-requests")"
+if [ "$analyst_join_requests" != "403" ]; then
+	echo "analyst GET /v1/join-requests status = ${analyst_join_requests}, want 403" >&2
+	exit 1
+fi
+admin_join_requests="$(status_of "$WORK_DIR/admin.cookies" GET "/v1/join-requests")"
+if [ "$admin_join_requests" != "200" ]; then
+	echo "admin GET /v1/join-requests status = ${admin_join_requests}, want 200" >&2
 	exit 1
 fi
 supervisor_approvals="$(status_of "$WORK_DIR/supervisor.cookies" GET "/v1/approvals")"
@@ -86,6 +91,6 @@ if [ "$supervisor_approvals" != "200" ]; then
 	echo "supervisor GET /v1/approvals status = ${supervisor_approvals}, want 200" >&2
 	exit 1
 fi
-echo "analyst approvals=403 admin write=403 supervisor approvals=200"
+echo "analyst approvals=403 analyst join-requests=403 admin join-requests=200 supervisor approvals=200"
 
 echo "demo OK"

@@ -455,6 +455,7 @@ Catatan free:
 | `ALLOWED_ORIGINS`                 | API        | Wajib production; origin dashboard Vercel |
 | `TRUSTED_PROXIES`                 | API        | Opsional IP/CIDR proxy untuk forwarded headers |
 | `API_RATE_LIMIT_PER_MINUTE`       | API        | Default 600 per user/API key |
+| `REGISTRATION_ENABLED`            | API        | Default `true`; `false` menutup pendaftaran mandiri |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`     | API/worker | Opsional               |
 
 Jangan simpan secret di repo atau client bundle. `render.yaml`/`dashboard/vercel.json` adalah konfigurasi deployment; nilai secret dan origin diisi di dashboard Render/Vercel. Preview deployment wajib dilindungi Deployment Protection dan memakai data sintetis backend terpisah.
@@ -464,7 +465,8 @@ Jangan simpan secret di repo atau client bundle. `render.yaml`/`dashboard/vercel
 - Ganti secret default (`WEBHOOK_SECRET_*`, password seed, kredensial DB).
 - Jangan expose Postgres/RabbitMQ/S3Mock ke publik.
 - Aktifkan TLS di production; cookie sesi `Secure` saat `APP_ENV=production`.
-- Login dibatasi rate limit (5/menit per IP+akun); API terautentikasi default 600 request/menit per user/API key; admin bersifat read-only untuk data finansial; analyst hanya melihat exception unassigned/assigned ke dirinya.
+- Login dibatasi rate limit (5/menit per IP+akun); API terautentikasi default 600 request/menit per user/API key; admin bersifat superuser (seluruh permission, termasuk approval dan close period) tanpa guard self-approval; analyst hanya melihat exception unassigned/assigned ke dirinya.
+- Self-registration (`/v1/auth/register`, `/v1/auth/join-requests`) dibatasi rate limit per IP, tanpa verifikasi email, dan dapat ditutup dengan `REGISTRATION_ENABLED=false`. Permintaan bergabung menunggu persetujuan Admin (tab Pengguna di Settings).
 - `ALLOWED_ORIGINS` mengaktifkan CORS allowlist dan Origin/CSRF check untuk mutasi cookie-session; production mewajibkan nilainya. `TRUSTED_PROXIES` membatasi header forwarded yang dipercaya.
 - Preview Vercel dilindungi Deployment Protection, memakai data sintetis non-production, dan mengirim `X-Robots-Tag: noindex`.
 - Raw payload webhook diredaksi field PII-nya sebelum disimpan; raw source, provider event, dan audit immutable.

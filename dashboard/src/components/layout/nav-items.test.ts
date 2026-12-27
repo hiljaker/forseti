@@ -20,9 +20,10 @@ describe("menu berdasarkan role", () => {
     expect(labels).toContain("Periods");
   });
 
-  it("admin tidak melihat approvals", () => {
+  it("admin superuser melihat seluruh menu", () => {
     const labels = visibleNavItems(["admin"]).map((item) => item.label);
-    expect(labels).not.toContain("Approvals");
+    expect(labels).toContain("Approvals");
+    expect(labels).toContain("Periods");
     expect(labels).toContain("Settings");
   });
 

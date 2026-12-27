@@ -21,11 +21,12 @@ import Toolbar from "@mui/material/Toolbar";
 import Typography from "@mui/material/Typography";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useState, type MouseEvent, type ReactNode } from "react";
 
 import { getBrowserApi } from "@/api/browser";
 import type { AuthResponse } from "@/api/client";
 import { normalizeApiError } from "@/api/http";
+import { OnboardingTour } from "@/features/onboarding/onboarding-tour";
 import { useSnackbar } from "@/providers/snackbar-provider";
 import { fontFamilies, layout, motion, palette } from "@/theme/tokens";
 
@@ -192,9 +193,31 @@ export function AppShell({ session, children }: { session: AuthResponse; childre
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userMenuAnchor, setUserMenuAnchor] = useState<HTMLElement | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [onboardingCompleted, setOnboardingCompleted] = useState(
+    session.onboarding.completed,
+  );
+  const [isTourActive, setIsTourActive] = useState(false);
 
   const items = visibleNavItems(session.roles);
   const current = activeNavItem(pathname);
+  const shouldShowOnboarding = pathname === "/dashboard" && !onboardingCompleted;
+
+  const handleTourRunningChange = useCallback((running: boolean) => {
+    setIsTourActive(running);
+  }, []);
+
+  const handleOnboardingFinished = useCallback(() => {
+    setOnboardingCompleted(true);
+    setIsTourActive(false);
+    void getBrowserApi()
+      .auth.completeOnboarding()
+      .catch(() => {
+        notify(
+          "Status panduan gagal disimpan. Panduan akan muncul lagi saat Anda masuk berikutnya.",
+          "warning",
+        );
+      });
+  }, [notify]);
 
   const handleOpenUserMenu = (event: MouseEvent<HTMLElement>) => {
     setUserMenuAnchor(event.currentTarget);
@@ -220,289 +243,302 @@ export function AppShell({ session, children }: { session: AuthResponse; childre
   };
 
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", minHeight: "100dvh", backgroundColor: "background.default" }}>
+    <>
       <Box
-        component="a"
-        href="#main-content"
-        sx={{
-          position: "absolute",
-          left: -9999,
-          top: 8,
-          zIndex: 2000,
-          px: 2,
-          py: 1,
-          backgroundColor: palette.surface1,
-          border: `1px solid ${palette.accent}`,
-          borderRadius: 1,
-          fontSize: "0.9375rem",
-          fontWeight: 600,
-          textDecoration: "none",
-          "&:focus": { left: 8 },
-        }}
+        inert={isTourActive || undefined}
+        sx={{ display: "flex", flexDirection: "column", minHeight: "100dvh", backgroundColor: "background.default" }}
       >
-        Lewati ke konten utama
-      </Box>
-
-      <Drawer
-        open={mobileOpen}
-        onClose={() => setMobileOpen(false)}
-        ModalProps={{ keepMounted: true }}
-        sx={{
-          display: { xs: "block", lg: "none" },
-          "& .MuiDrawer-paper": {
-            width: 296,
-            border: 0,
-            backgroundColor: palette.ink,
-          },
-        }}
-      >
-        <DrawerContent
-          session={session}
-          items={items}
-          pathname={pathname}
-          onNavigate={() => setMobileOpen(false)}
-          onClose={() => setMobileOpen(false)}
-        />
-      </Drawer>
-
-      <AppBar position="sticky" className="on-dark">
-        <Toolbar
-          disableGutters
+        <Box
+          component="a"
+          href="#main-content"
           sx={{
-            minHeight: `${layout.topbarHeight}px !important`,
-            width: "100%",
-            maxWidth: layout.contentMaxWidth,
-            mx: "auto",
-            px: { xs: 2, sm: 3, lg: 4 },
-            gap: { xs: 1.5, lg: 3 },
+            position: "absolute",
+            left: -9999,
+            top: 8,
+            zIndex: 2000,
+            px: 2,
+            py: 1,
+            backgroundColor: palette.surface1,
+            border: `1px solid ${palette.accent}`,
+            borderRadius: 1,
+            fontSize: "0.9375rem",
+            fontWeight: 600,
+            textDecoration: "none",
+            "&:focus": { left: 8 },
           }}
         >
-          <IconButton
-            aria-label="Buka navigasi"
-            onClick={() => setMobileOpen(true)}
-            sx={{
-              display: { xs: "inline-flex", lg: "none" },
-              color: palette.onDark,
-              ml: -0.75,
-              "&:hover": { backgroundColor: palette.darkRaised },
-              "&.Mui-focusVisible": darkFocus,
-            }}
-          >
-            <MenuIcon fontSize="small" />
-          </IconButton>
+          Lewati ke konten utama
+        </Box>
 
-          <Box
-            component={Link}
-            href="/dashboard"
-            aria-label="FORSETTI, ke dashboard"
-            sx={{
-              display: "inline-flex",
-              alignItems: "center",
-              color: palette.onDark,
-              textDecoration: "none",
-              flexShrink: 0,
-              borderRadius: 1,
-              "&.Mui-focusVisible": darkFocus,
-            }}
-          >
-            <BrandLockup size={22} />
-          </Box>
+        <Drawer
+          open={mobileOpen}
+          onClose={() => setMobileOpen(false)}
+          ModalProps={{ keepMounted: true }}
+          sx={{
+            display: { xs: "block", lg: "none" },
+            "& .MuiDrawer-paper": {
+              width: 296,
+              border: 0,
+              backgroundColor: palette.ink,
+            },
+          }}
+        >
+          <DrawerContent
+            session={session}
+            items={items}
+            pathname={pathname}
+            onNavigate={() => setMobileOpen(false)}
+            onClose={() => setMobileOpen(false)}
+          />
+        </Drawer>
 
-          <Box
-            component="nav"
-            aria-label="Navigasi utama"
+        <AppBar position="sticky" className="on-dark">
+          <Toolbar
+            disableGutters
             sx={{
-              display: { xs: "none", lg: "flex" },
-              alignSelf: "stretch",
-              alignItems: "stretch",
-              flex: 1,
-              minWidth: 0,
-              ml: 1,
+              minHeight: `${layout.topbarHeight}px !important`,
+              width: "100%",
+              maxWidth: layout.contentMaxWidth,
+              mx: "auto",
+              px: { xs: 2, sm: 3, lg: 4 },
+              gap: { xs: 1.5, lg: 3 },
             }}
           >
-            {items.map((item) => {
-              const isActive = current?.href === item.href;
-              return (
-                <Box
-                  key={item.href}
-                  component={Link}
-                  href={item.href}
-                  aria-current={isActive ? "page" : undefined}
-                  sx={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    height: layout.topbarHeight,
-                    px: 1.25,
-                    color: isActive ? palette.onDark : "rgba(247, 245, 237, 0.7)",
-                    fontSize: "0.875rem",
-                    fontWeight: isActive ? 600 : 500,
-                    textDecoration: "none",
-                    whiteSpace: "nowrap",
-                    borderBottom: `2px solid ${isActive ? palette.accentOnDark : "transparent"}`,
-                    borderTop: "2px solid transparent",
-                    transition: `color ${motion.fast}, border-color ${motion.fast}`,
-                    "&:hover": { color: palette.onDark },
-                  }}
-                >
-                  {item.label}
-                </Box>
-              );
-            })}
-          </Box>
-
-          <Box
-            sx={{
-              ml: "auto",
-              display: "flex",
-              alignItems: "center",
-              gap: { xs: 0.5, sm: 1.5 },
-              flexShrink: 0,
-            }}
-          >
-            <Box
+            <IconButton
+              id="mobile-menu-button"
+              aria-label="Buka navigasi"
+              onClick={() => setMobileOpen(true)}
               sx={{
-                display: { xs: "none", lg: "flex" },
-                alignItems: "baseline",
-                gap: 0.75,
-                pr: 1.5,
-                borderRight: `1px solid ${palette.darkLine}`,
-              }}
-            >
-              <Typography component="span" sx={{ fontSize: "0.875rem", color: palette.onDarkMuted }}>
-                Organisasi
-              </Typography>
-              <Typography
-                component="span"
-                sx={{
-                  fontFamily: fontFamilies.mono,
-                  fontSize: "0.875rem",
-                  fontWeight: 500,
-                  color: palette.onDark,
-                }}
-              >
-                {session.organization.slug}
-              </Typography>
-              <Typography
-                component="span"
-                sx={{
-                  fontFamily: fontFamilies.mono,
-                  fontSize: "0.875rem",
-                  color: palette.onDarkMuted,
-                }}
-              >
-                · GMT+7
-              </Typography>
-            </Box>
-
-            <Button
-              id="user-menu-button"
-              aria-label={`Menu pengguna ${session.user.name}`}
-              aria-controls={userMenuAnchor ? "user-menu" : undefined}
-              aria-haspopup="true"
-              aria-expanded={userMenuAnchor ? "true" : undefined}
-              onClick={handleOpenUserMenu}
-              color="inherit"
-              endIcon={
-                <ExpandMoreIcon sx={{ fontSize: 18, color: "rgba(247, 245, 237, 0.6)" }} />
-              }
-              sx={{
-                minHeight: { xs: 44, sm: 36 },
-                px: { xs: 0.5, sm: 1 },
-                gap: 0.5,
-                fontWeight: 500,
+                display: { xs: "inline-flex", lg: "none" },
                 color: palette.onDark,
+                ml: -0.75,
                 "&:hover": { backgroundColor: palette.darkRaised },
                 "&.Mui-focusVisible": darkFocus,
               }}
             >
+              <MenuIcon fontSize="small" />
+            </IconButton>
+
+            <Box
+              component={Link}
+              href="/dashboard"
+              aria-label="FORSETTI, ke dashboard"
+              sx={{
+                display: "inline-flex",
+                alignItems: "center",
+                color: palette.onDark,
+                textDecoration: "none",
+                flexShrink: 0,
+                borderRadius: 1,
+                "&.Mui-focusVisible": darkFocus,
+              }}
+            >
+              <BrandLockup size={22} />
+            </Box>
+
+            <Box
+              component="nav"
+              id="main-nav"
+              aria-label="Navigasi utama"
+              sx={{
+                display: { xs: "none", lg: "flex" },
+                alignSelf: "stretch",
+                alignItems: "stretch",
+                flex: 1,
+                minWidth: 0,
+                ml: 1,
+              }}
+            >
+              {items.map((item) => {
+                const isActive = current?.href === item.href;
+                return (
+                  <Box
+                    key={item.href}
+                    component={Link}
+                    href={item.href}
+                    aria-current={isActive ? "page" : undefined}
+                    sx={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      height: layout.topbarHeight,
+                      px: 1.25,
+                      color: isActive ? palette.onDark : "rgba(247, 245, 237, 0.7)",
+                      fontSize: "0.875rem",
+                      fontWeight: isActive ? 600 : 500,
+                      textDecoration: "none",
+                      whiteSpace: "nowrap",
+                      borderBottom: `2px solid ${isActive ? palette.accentOnDark : "transparent"}`,
+                      borderTop: "2px solid transparent",
+                      transition: `color ${motion.fast}, border-color ${motion.fast}`,
+                      "&:hover": { color: palette.onDark },
+                    }}
+                  >
+                    {item.label}
+                  </Box>
+                );
+              })}
+            </Box>
+
+            <Box
+              sx={{
+                ml: "auto",
+                display: "flex",
+                alignItems: "center",
+                gap: { xs: 0.5, sm: 1.5 },
+                flexShrink: 0,
+              }}
+            >
               <Box
-                component="span"
-                aria-hidden="true"
                 sx={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  width: 30,
-                  height: 30,
-                  borderRadius: "50%",
-                  border: `1px solid ${palette.onDarkMuted}`,
-                  fontSize: "0.8125rem",
-                  fontWeight: 600,
-                  flexShrink: 0,
+                  display: { xs: "none", lg: "flex" },
+                  alignItems: "baseline",
+                  gap: 0.75,
+                  pr: 1.5,
+                  borderRight: `1px solid ${palette.darkLine}`,
                 }}
               >
-                {initials(session.user.name)}
-              </Box>
-              <Box sx={{ textAlign: "left", display: { xs: "none", lg: "block" } }}>
-                <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, lineHeight: 1.2 }}>
-                  {session.user.name}
+                <Typography component="span" sx={{ fontSize: "0.875rem", color: palette.onDarkMuted }}>
+                  Organisasi
                 </Typography>
                 <Typography
                   component="span"
-                  sx={{ display: "block", fontSize: "0.8125rem", color: palette.onDarkMuted, lineHeight: 1.3 }}
-                >
-                  {roleSummary(session.roles)}
-                </Typography>
-              </Box>
-            </Button>
-
-            <Menu
-              id="user-menu"
-              anchorEl={userMenuAnchor}
-              open={Boolean(userMenuAnchor)}
-              onClose={handleCloseUserMenu}
-              anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-              transformOrigin={{ vertical: "top", horizontal: "right" }}
-              slotProps={{ list: { "aria-labelledby": "user-menu-button" } }}
-            >
-              <Box sx={{ px: 2, py: 1.5, maxWidth: 280 }}>
-                <Typography sx={{ fontSize: "0.875rem", fontWeight: 600 }}>
-                  {session.user.name}
-                </Typography>
-                <Typography
-                  sx={{ mt: 0.25, fontSize: "0.875rem", color: "text.secondary", wordBreak: "break-all" }}
-                >
-                  {session.user.email}
-                </Typography>
-                <Typography
                   sx={{
-                    mt: 1,
                     fontFamily: fontFamilies.mono,
-                    fontSize: "0.8125rem",
-                    color: "text.secondary",
+                    fontSize: "0.875rem",
+                    fontWeight: 500,
+                    color: palette.onDark,
                   }}
                 >
-                  {session.organization.name} · {roleSummary(session.roles)}
+                  {session.organization.slug}
+                </Typography>
+                <Typography
+                  component="span"
+                  sx={{
+                    fontFamily: fontFamilies.mono,
+                    fontSize: "0.875rem",
+                    color: palette.onDarkMuted,
+                  }}
+                >
+                  · GMT+7
                 </Typography>
               </Box>
-              <Divider />
-              <MenuItem onClick={handleLogout} disabled={isLoggingOut}>
-                <ListItemIcon>
-                  <LogoutIcon fontSize="small" />
-                </ListItemIcon>
-                {isLoggingOut ? "Mengakhiri sesi..." : "Keluar"}
-              </MenuItem>
-            </Menu>
-          </Box>
-        </Toolbar>
-      </AppBar>
 
-      <Box
-        component="main"
-        id="main-content"
-        tabIndex={-1}
-        sx={{
-          flex: 1,
-          width: "100%",
-          maxWidth: layout.contentMaxWidth,
-          mx: "auto",
-          px: { xs: 2, sm: 3, lg: 4 },
-          py: { xs: 2.5, md: 4 },
-          outline: "none",
-        }}
-      >
-        {children}
+              <Button
+                id="user-menu-button"
+                aria-label={`Menu pengguna ${session.user.name}`}
+                aria-controls={userMenuAnchor ? "user-menu" : undefined}
+                aria-haspopup="true"
+                aria-expanded={userMenuAnchor ? "true" : undefined}
+                onClick={handleOpenUserMenu}
+                color="inherit"
+                endIcon={
+                  <ExpandMoreIcon sx={{ fontSize: 18, color: "rgba(247, 245, 237, 0.6)" }} />
+                }
+                sx={{
+                  minHeight: { xs: 44, sm: 36 },
+                  px: { xs: 0.5, sm: 1 },
+                  gap: 0.5,
+                  fontWeight: 500,
+                  color: palette.onDark,
+                  "&:hover": { backgroundColor: palette.darkRaised },
+                  "&.Mui-focusVisible": darkFocus,
+                }}
+              >
+                <Box
+                  component="span"
+                  aria-hidden="true"
+                  sx={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: 30,
+                    height: 30,
+                    borderRadius: "50%",
+                    border: `1px solid ${palette.onDarkMuted}`,
+                    fontSize: "0.8125rem",
+                    fontWeight: 600,
+                    flexShrink: 0,
+                  }}
+                >
+                  {initials(session.user.name)}
+                </Box>
+                <Box sx={{ textAlign: "left", display: { xs: "none", lg: "block" } }}>
+                  <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, lineHeight: 1.2 }}>
+                    {session.user.name}
+                  </Typography>
+                  <Typography
+                    component="span"
+                    sx={{ display: "block", fontSize: "0.8125rem", color: palette.onDarkMuted, lineHeight: 1.3 }}
+                  >
+                    {roleSummary(session.roles)}
+                  </Typography>
+                </Box>
+              </Button>
+
+              <Menu
+                id="user-menu"
+                anchorEl={userMenuAnchor}
+                open={Boolean(userMenuAnchor)}
+                onClose={handleCloseUserMenu}
+                anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+                transformOrigin={{ vertical: "top", horizontal: "right" }}
+                slotProps={{ list: { "aria-labelledby": "user-menu-button" } }}
+              >
+                <Box sx={{ px: 2, py: 1.5, maxWidth: 280 }}>
+                  <Typography sx={{ fontSize: "0.875rem", fontWeight: 600 }}>
+                    {session.user.name}
+                  </Typography>
+                  <Typography
+                    sx={{ mt: 0.25, fontSize: "0.875rem", color: "text.secondary", wordBreak: "break-all" }}
+                  >
+                    {session.user.email}
+                  </Typography>
+                  <Typography
+                    sx={{
+                      mt: 1,
+                      fontFamily: fontFamilies.mono,
+                      fontSize: "0.8125rem",
+                      color: "text.secondary",
+                    }}
+                  >
+                    {session.organization.name} · {roleSummary(session.roles)}
+                  </Typography>
+                </Box>
+                <Divider />
+                <MenuItem onClick={handleLogout} disabled={isLoggingOut}>
+                  <ListItemIcon>
+                    <LogoutIcon fontSize="small" />
+                  </ListItemIcon>
+                  {isLoggingOut ? "Mengakhiri sesi..." : "Keluar"}
+                </MenuItem>
+              </Menu>
+            </Box>
+          </Toolbar>
+        </AppBar>
+
+        <Box
+          component="main"
+          id="main-content"
+          tabIndex={-1}
+          sx={{
+            flex: 1,
+            width: "100%",
+            maxWidth: layout.contentMaxWidth,
+            mx: "auto",
+            px: { xs: 2, sm: 3, lg: 4 },
+            py: { xs: 2.5, md: 4 },
+            outline: "none",
+          }}
+        >
+          {children}
+        </Box>
       </Box>
-    </Box>
+      <OnboardingTour
+        active={shouldShowOnboarding}
+        roles={session.roles}
+        onRunningChange={handleTourRunningChange}
+        onFinished={handleOnboardingFinished}
+      />
+    </>
   );
 }

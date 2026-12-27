@@ -68,7 +68,7 @@ func TestApprovalListAndPermissions(t *testing.T) {
 	}{
 		{name: "supervisor", role: domain.RoleSupervisor, wantStatus: http.StatusOK},
 		{name: "analyst forbidden", role: domain.RoleAnalyst, wantStatus: http.StatusForbidden},
-		{name: "admin forbidden", role: domain.RoleAdmin, wantStatus: http.StatusForbidden},
+		{name: "admin", role: domain.RoleAdmin, wantStatus: http.StatusOK},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

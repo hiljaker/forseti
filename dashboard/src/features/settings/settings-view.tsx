@@ -13,8 +13,9 @@ import { SettingsAPIKeysSection } from "./api-keys-section";
 import { SettingsFeeReserveSection } from "./fee-reserve-section";
 import { SettingsOrganizationSection } from "./organization-section";
 import { SettingsRulesWindowsSection } from "./rules-windows-section";
+import { SettingsUsersSection } from "./users-section";
 
-type SettingsTab = "accounts" | "fees" | "rules" | "api-keys" | "organization";
+type SettingsTab = "accounts" | "fees" | "rules" | "api-keys" | "organization" | "users";
 
 const tabLabels: { value: SettingsTab; label: string }[] = [
   { value: "accounts", label: "Provider & bank" },
@@ -22,6 +23,7 @@ const tabLabels: { value: SettingsTab; label: string }[] = [
   { value: "rules", label: "Rules & windows" },
   { value: "api-keys", label: "API keys" },
   { value: "organization", label: "Organisasi" },
+  { value: "users", label: "Pengguna" },
 ];
 
 function parseTab(value: string | null, allowed: SettingsTab[]): SettingsTab {
@@ -38,6 +40,7 @@ export function SettingsView({
   canRuleWrite,
   canAPIKeyWrite,
   canOrganizationWrite,
+  canUserWrite,
   today,
 }: {
   canProviderWrite: boolean;
@@ -45,6 +48,7 @@ export function SettingsView({
   canRuleWrite: boolean;
   canAPIKeyWrite: boolean;
   canOrganizationWrite: boolean;
+  canUserWrite: boolean;
   today: string;
 }) {
   const router = useRouter();
@@ -56,6 +60,7 @@ export function SettingsView({
     "rules",
     ...(canAPIKeyWrite ? (["api-keys"] as const) : []),
     ...(canOrganizationWrite ? (["organization"] as const) : []),
+    ...(canUserWrite ? (["users"] as const) : []),
   ];
   const currentTab = parseTab(searchParams.get("tab"), allowedTabs);
 
@@ -109,6 +114,7 @@ export function SettingsView({
       {currentTab === "organization" && canOrganizationWrite ? (
         <SettingsOrganizationSection />
       ) : null}
+      {currentTab === "users" && canUserWrite ? <SettingsUsersSection /> : null}
     </Stack>
   );
 }

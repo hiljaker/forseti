@@ -301,7 +301,7 @@ func TestAssignExceptionPermissionsAndErrors(t *testing.T) {
 		wantStatus int
 	}{
 		{name: "analyst self assign", role: domain.RoleAnalyst, body: "", wantStatus: http.StatusOK},
-		{name: "admin forbidden", role: domain.RoleAdmin, body: `{}`, wantStatus: http.StatusForbidden},
+		{name: "admin allowed", role: domain.RoleAdmin, body: `{}`, wantStatus: http.StatusOK},
 		{name: "analyst assigning other forbidden", role: domain.RoleAnalyst, body: `{"assignee_id":"` + uuid.NewString() + `"}`, err: exception.ErrForbidden, wantStatus: http.StatusForbidden},
 		{name: "invalid assignee uuid", role: domain.RoleSupervisor, body: `{"assignee_id":"bad"}`, wantStatus: http.StatusBadRequest},
 		{name: "state conflict", role: domain.RoleSupervisor, body: `{}`, err: repository.ErrExceptionAssignmentNotAllowed, wantStatus: http.StatusConflict},
@@ -382,7 +382,7 @@ func TestExceptionActionPermissionsAndErrors(t *testing.T) {
 		wantStatus int
 	}{
 		{name: "analyst can submit", role: domain.RoleAnalyst, wantStatus: http.StatusOK},
-		{name: "admin forbidden", role: domain.RoleAdmin, wantStatus: http.StatusForbidden},
+		{name: "admin can submit", role: domain.RoleAdmin, wantStatus: http.StatusOK},
 		{name: "force match", role: domain.RoleAnalyst, err: exception.ErrForceMatchForbidden, wantStatus: http.StatusUnprocessableEntity},
 		{name: "validation", role: domain.RoleAnalyst, err: &exception.ValidationError{Fields: []exception.FieldError{{Field: "evidence", Message: "is required"}}}, wantStatus: http.StatusBadRequest},
 		{name: "state conflict", role: domain.RoleAnalyst, err: repository.ErrExceptionResolutionNotAllowed, wantStatus: http.StatusConflict},

@@ -21,9 +21,12 @@ type LoginFormProps = {
 
 const loginFieldNames = ["organization_slug", "email", "password"] as const;
 
-function loginErrorMessage(status: number, fallback: string): string {
+function loginErrorMessage(status: number, code: string, fallback: string): string {
   if (status === 401) {
     return "Slug organisasi, email, atau password tidak sesuai.";
+  }
+  if (status === 403 && code === "ACCOUNT_PENDING") {
+    return "Permintaan bergabung Anda menunggu persetujuan Admin organisasi.";
   }
   if (status === 429) {
     return "Terlalu banyak percobaan masuk. Coba lagi beberapa saat lagi.";
@@ -65,7 +68,7 @@ export function LoginForm({ redirectTo }: LoginFormProps) {
         }
       }
       if (!mappedFieldError) {
-        setFormError(loginErrorMessage(apiError.status, apiError.message));
+        setFormError(loginErrorMessage(apiError.status, apiError.code, apiError.message));
       }
     }
   });

@@ -49,10 +49,11 @@ func TestRequirePermission(t *testing.T) {
 			wantCalled: true,
 		},
 		{
-			name:       "admin cannot write financial",
+			name:       "admin can write financial",
 			role:       domain.RoleAdmin,
 			permission: authz.PermissionFinancialWrite,
-			wantStatus: http.StatusForbidden,
+			wantStatus: http.StatusNoContent,
+			wantCalled: true,
 		},
 	}
 

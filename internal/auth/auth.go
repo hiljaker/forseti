@@ -17,6 +17,7 @@ import (
 var (
 	ErrInvalidCredentials = errors.New("auth: invalid credentials")
 	ErrUnauthorized       = errors.New("auth: unauthorized")
+	ErrPendingApproval    = errors.New("auth: join request pending approval")
 )
 
 type Store interface {
@@ -24,6 +25,8 @@ type Store interface {
 	GetOrganizationByID(ctx context.Context, id uuid.UUID) (domain.Organization, error)
 	GetUserByEmail(ctx context.Context, tenant repository.Tenant, email string) (domain.User, error)
 	GetUserByID(ctx context.Context, tenant repository.Tenant, userID uuid.UUID) (domain.User, error)
+	GetPendingJoinRequestByEmail(ctx context.Context, tenant repository.Tenant, email string) (domain.JoinRequest, error)
+	CompleteUserOnboarding(ctx context.Context, tenant repository.Tenant, userID uuid.UUID, version int) (domain.User, error)
 	ListRolesByUser(ctx context.Context, tenant repository.Tenant, userID uuid.UUID) ([]domain.Role, error)
 	CreateSession(ctx context.Context, params repository.CreateSessionParams) (domain.Session, error)
 	GetSessionByTokenHash(ctx context.Context, tokenHash string) (domain.Session, error)
@@ -104,7 +107,15 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, err
 
 	user, err := s.store.GetUserByEmail(ctx, tenant, email)
 	if errors.Is(err, repository.ErrNotFound) {
-		return LoginResult{}, ErrInvalidCredentials
+		pending, pendingErr := s.store.GetPendingJoinRequestByEmail(ctx, tenant, email)
+		switch {
+		case pendingErr == nil && password.Verify(pending.PasswordHash, input.Password):
+			return LoginResult{}, ErrPendingApproval
+		case pendingErr == nil || errors.Is(pendingErr, repository.ErrNotFound):
+			return LoginResult{}, ErrInvalidCredentials
+		default:
+			return LoginResult{}, fmt.Errorf("get pending join request: %w", pendingErr)
+		}
 	}
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("get user: %w", err)
@@ -202,4 +213,12 @@ func (s *Service) Logout(ctx context.Context, token string) error {
 		return fmt.Errorf("revoke session: %w", err)
 	}
 	return nil
+}
+
+func (s *Service) CompleteOnboarding(ctx context.Context, tenant repository.Tenant, userID uuid.UUID) (domain.User, error) {
+	user, err := s.store.CompleteUserOnboarding(ctx, tenant, userID, domain.CurrentOnboardingVersion)
+	if err != nil {
+		return domain.User{}, fmt.Errorf("complete onboarding: %w", err)
+	}
+	return user, nil
 }

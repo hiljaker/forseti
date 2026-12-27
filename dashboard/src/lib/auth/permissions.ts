@@ -51,6 +51,12 @@ const rolePermissions: Record<Role, ReadonlySet<Permission>> = {
   admin: new Set<Permission>([
     "profile.read",
     "financial.read",
+    "financial.write",
+    "exception.investigate",
+    "exception.resolve",
+    "exception.approve",
+    "approval.decide",
+    "period.close",
     "organization.read",
     "organization.write",
     "config.read",

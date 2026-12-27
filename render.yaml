@@ -53,5 +53,7 @@ services:
         value: ""
       - key: API_RATE_LIMIT_PER_MINUTE
         value: "600"
+      - key: REGISTRATION_ENABLED
+        value: "true"
       - key: WORKER_METRICS_ADDR
         value: ":9091"

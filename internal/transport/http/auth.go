@@ -25,6 +25,7 @@ type AuthService interface {
 	Login(ctx context.Context, input auth.LoginInput) (auth.LoginResult, error)
 	Logout(ctx context.Context, token string) error
 	Authenticate(ctx context.Context, token string) (auth.Principal, error)
+	CompleteOnboarding(ctx context.Context, tenant repository.Tenant, userID uuid.UUID) (domain.User, error)
 }
 
 type APIKeyService interface {
@@ -52,11 +53,16 @@ type authOrganizationResponse struct {
 	Name string    `json:"name"`
 }
 
+type onboardingResponse struct {
+	Completed bool `json:"completed"`
+}
+
 type authResponse struct {
 	AuthType     string                   `json:"auth_type"`
 	User         authUserResponse         `json:"user"`
 	Organization authOrganizationResponse `json:"organization"`
 	Roles        []string                 `json:"roles"`
+	Onboarding   onboardingResponse       `json:"onboarding"`
 }
 
 type authAPIKeyResponse struct {
@@ -109,6 +115,10 @@ func handleLogin(service AuthService, secureCookie bool, limiter *rateLimiter, l
 		})
 		if errors.Is(err, auth.ErrInvalidCredentials) {
 			Abort(c, stdhttp.StatusUnauthorized, CodeUnauthorized, "invalid credentials")
+			return
+		}
+		if errors.Is(err, auth.ErrPendingApproval) {
+			Abort(c, stdhttp.StatusForbidden, CodeAccountPending, "join request pending approval")
 			return
 		}
 		if err != nil {
@@ -186,6 +196,38 @@ func bearerToken(header string) string {
 	return strings.TrimSpace(header[len(prefix):])
 }
 
+func handleCompleteOnboarding(service AuthService, logger *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		principal, ok := principalFrom(c)
+		if !ok {
+			AbortUnauthorized(c)
+			return
+		}
+		if principal.APIKey != nil {
+			AbortForbidden(c)
+			return
+		}
+		tenant, err := repository.NewTenant(principal.Organization.ID)
+		if err != nil {
+			AbortInternal(c)
+			return
+		}
+		updated, err := service.CompleteOnboarding(c.Request.Context(), tenant, principal.User.ID)
+		if errors.Is(err, repository.ErrNotFound) {
+			AbortNotFound(c)
+			return
+		}
+		if err != nil {
+			if logger != nil {
+				logger.Error("complete onboarding failed", "error", err, "request_id", RequestID(c))
+			}
+			AbortInternal(c)
+			return
+		}
+		c.JSON(stdhttp.StatusOK, onboardingResponse{Completed: updated.IsOnboardingComplete()})
+	}
+}
+
 func handleMe(c *gin.Context) {
 	principal, ok := principalFrom(c)
 	if !ok {
@@ -240,7 +282,8 @@ func authResponseFor(user domain.User, organization domain.Organization, roles [
 			Slug: organization.Slug,
 			Name: organization.Name,
 		},
-		Roles: roleNames,
+		Roles:      roleNames,
+		Onboarding: onboardingResponse{Completed: user.IsOnboardingComplete()},
 	}
 }
 

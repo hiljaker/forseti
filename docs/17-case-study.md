@@ -130,8 +130,8 @@ Yang dijalankan pada implementasi v1:
 - Unit dan integration test Go: `make ci`, `make test-integration`, `make test-migrations`; CI juga menjalankan `go test -race`.
 - Contract test adapter provider/bank dengan fixture sintetis (`testdata/`) dan migration round-trip test.
 - E2E API + worker (`make test-e2e`): ingestion/duplikasi/webhook/outbox, alur utama admin → analyst → import → run → exception → resolution → approval konkuren → close period idempotent, serta idempotensi seed demo dan demo script.
-- Security test: cross-org parent/child, admin read-only untuk 23 aksi write finansial, analyst scope/self-assign dan larangan approve, PII redaction payload webhook, secret tidak bocor, raw/audit immutable; `make security` (gitleaks, gosec, govulncheck) dan `make openapi-lint`.
-- Frontend: lint, typecheck, 41 unit test, build produksi, dan 7 Playwright test termasuk axe scan (0 pelanggaran critical/serious).
+- Security test: cross-org parent/child, admin superuser lolos otorisasi untuk 23 aksi write finansial, analyst scope/self-assign dan larangan approve, PII redaction payload webhook, secret tidak bocor, raw/audit immutable; `make security` (gitleaks, gosec, govulncheck) dan `make openapi-lint`.
+- Frontend: lint, typecheck, 51 unit test, build produksi, dan 10 Playwright test termasuk axe scan (0 pelanggaran critical/serious), registrasi workspace/join request, dan onboarding tour.
 - Load test 100k record: `make load-test` (database sementara, generator deterministik, rekonsiliasi 22 run, pengukuran p95 read API).
 
 Detail: [test strategy](14-test-strategy.md), [acceptance](15-acceptance.md), [runbook](16-runbook.md).
@@ -187,7 +187,7 @@ Hasil `make load-test` pada database PostgreSQL 16 sementara (Docker, mesin dev)
 ### 8.3 Keamanan dan kualitas
 
 - Cross-org parent/child ditolak di repository (FK komposit + filter tenant) dan diuji untuk expected payment, attempt, provider transaction, import, financial entry, bank statement, approval, payout, reserve, run, period, config, API key, dan exception.
-- Admin terbukti read-only pada 23 aksi write finansial; analyst ditolak pada approval/close period dan dibatasi ke exception unassigned + miliknya.
+- Admin (superuser) lolos otorisasi pada 23 aksi write finansial; analyst ditolak pada approval/close period dan dibatasi ke exception unassigned + miliknya.
 - Payload webhook diredaksi field PII-nya sebelum disimpan; dedup key tetap dihitung dari payload asli. `make security`: gitleaks 0 leak, gosec bersih, govulncheck tanpa vulnerability.
 - Raw source, provider event, dan audit event immutable di level database; test integrasi membuktikan update/delete ditolak.
 - Coverage kritis: domain 97,5%, settlement 85,0%, reserve 93,3%.

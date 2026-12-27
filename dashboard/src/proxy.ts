@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 const sessionCookieName = "forsetti_session";
-const publicPaths = ["/login"] as const;
+const publicPaths = ["/login", "/register"] as const;
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;

@@ -35,7 +35,7 @@ Rekonsiliasi tiga lapis yang report-first dan dapat diaudit: setiap keputusan pu
 
 ## Capabilities and Constraints
 
-- Halaman: login, dashboard, exceptions, exception detail, approvals, ingestion, runs, periods, reports, audit, settings.
+- Halaman: login, register (buat workspace atau ajukan bergabung), onboarding tour sekali saat login pertama, dashboard, exceptions, exception detail, approvals, ingestion, runs, periods, reports, audit, settings (termasuk tab Pengguna untuk menyetujui permintaan bergabung).
 - Backend Go adalah sumber kebenaran; frontend tidak menghitung net settlement, payout, atau reserve.
 - OpenAPI dibekukan di `api/openapi.yaml`; tipe TypeScript digenerate ke `dashboard/src/api/schema.ts`/`schema.d.ts` dan tidak ditulis manual.
 - Filter/pagination/sort relevan disimpan di URL; data server di-prefetch per request lalu dihidrasi dengan TanStack Query.

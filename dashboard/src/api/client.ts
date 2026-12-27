@@ -44,6 +44,10 @@ export type ExceptionActionRequest = Schemas["ExceptionActionRequest"];
 export type ExceptionActionResult = Schemas["ExceptionActionResult"];
 export type ExceptionReopenRequest = Schemas["ExceptionReopenRequest"];
 export type ApprovalDecisionResult = Schemas["ApprovalDecisionResult"];
+export type JoinRequest = Schemas["JoinRequest"];
+export type JoinRequestList = Schemas["JoinRequestList"];
+export type OnboardingState = Schemas["OnboardingState"];
+export type RoleName = Schemas["RoleName"];
 
 function listConfig(
   params: Record<string, string | number | boolean | null | undefined>,
@@ -66,6 +70,22 @@ export function createApiClient(http: AxiosInstance) {
         postJson<AuthResponse>(http, "/v1/auth/login", payload),
       logout: () => postNoContent(http, "/v1/auth/logout"),
       me: () => getJson<MeResponse>(http, "/v1/me"),
+      register: (payload: Schemas["RegisterRequest"]) =>
+        postJson<AuthResponse>(http, "/v1/auth/register", payload),
+      createJoinRequest: (payload: Schemas["JoinRequestCreate"]) =>
+        postJson<JoinRequest>(http, "/v1/auth/join-requests", payload),
+      completeOnboarding: () =>
+        postJson<OnboardingState>(http, "/v1/me/onboarding/complete"),
+    },
+    joinRequests: {
+      list: (signal?: AbortSignal) =>
+        getJson<JoinRequestList>(http, "/v1/join-requests", itemConfig(signal)),
+      approve: (id: string, role: RoleName) =>
+        postJson<JoinRequest>(http, `/v1/join-requests/${encodeURIComponent(id)}/approve`, {
+          role,
+        }),
+      reject: (id: string) =>
+        postJson<JoinRequest>(http, `/v1/join-requests/${encodeURIComponent(id)}/reject`),
     },
     reports: {
       summary: (filters: ReportFilters = {}, signal?: AbortSignal) =>

@@ -188,12 +188,12 @@ Fokus v1 adalah backend dan alur operasional. UI dibuat sederhana, jelas, dan pa
 | Aksi                             | Analyst                    | Supervisor | Admin          |
 | -------------------------------- | -------------------------- | ---------- | -------------- |
 | Lihat dashboard/exception        | Ya                         | Ya         | Ya             |
-| Lihat data finansial (read-only) | Ya (unassigned + assigned) | Ya         | Ya (read-only) |
-| Create expected payment/import   | Ya                         | Ya         | Tidak          |
-| Investigasi exception            | Ya                         | Ya         | Tidak          |
-| Usul resolusi                    | Ya                         | Ya         | Tidak          |
-| Approve/reject                   | Tidak                      | Ya         | Tidak          |
-| Close/reopen period              | Tidak                      | Ya         | Tidak          |
+| Lihat data finansial             | Ya (unassigned + assigned) | Ya         | Ya             |
+| Create expected payment/import   | Ya                         | Ya         | Ya             |
+| Investigasi exception            | Ya                         | Ya         | Ya             |
+| Usul resolusi                    | Ya                         | Ya         | Ya             |
+| Approve/reject                   | Tidak                      | Ya         | Ya             |
+| Close/reopen period              | Tidak                      | Ya         | Ya             |
 | Ubah rule/tolerance/window       | Tidak                      | Ya         | Ya             |
 | Ubah provider/bank/user          | Tidak                      | Tidak      | Ya             |
 | Lihat audit                      | Ya                         | Ya         | Ya             |
@@ -203,7 +203,7 @@ Catatan read scope:
 
 - Analyst melihat exception yang belum di-assign atau di-assign ke dirinya; tidak melihat exception milik analyst lain.
 - Supervisor dan Admin melihat semua exception dalam organisasi.
-- Admin hanya read-only untuk data finansial; tidak boleh investigasi, resolusi, atau close/reopen.
+- Admin adalah superuser: seluruh permission finansial, investigasi, resolusi, approval, dan close/reopen period dimiliki Admin. Tidak ada guard maker-checker untuk approval diri sendiri; audit tetap mencatat actor.
 - Semua read tetap dibatasi `organization_id`.
 
 ## 8. Non-functional summary
