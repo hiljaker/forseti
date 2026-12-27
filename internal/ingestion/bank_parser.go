@@ -12,7 +12,7 @@ import (
 
 	"github.com/xuri/excelize/v2"
 
-	"github.com/hiljaker/forseti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/domain"
 )
 
 var (

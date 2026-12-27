@@ -37,7 +37,7 @@ test.describe("login dan keyboard navigation", () => {
     await expect(page.getByRole("region", { name: "Lima angka utama" })).toBeVisible();
 
     const sessionCookie = (await page.context().cookies()).find(
-      (cookie) => cookie.name === "forseti_session",
+      (cookie) => cookie.name === "forsetti_session",
     );
     expect(sessionCookie).toBeTruthy();
     expect(sessionCookie?.domain).toBe("localhost");

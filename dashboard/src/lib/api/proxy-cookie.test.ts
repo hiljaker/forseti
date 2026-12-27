@@ -5,9 +5,9 @@ import { stripCookieDomain } from "./proxy-cookie";
 describe("stripCookieDomain", () => {
   it("menghapus Domain dan mempertahankan atribut cookie lain", () => {
     const result = stripCookieDomain(
-      "forseti_session=token; Path=/; Domain=.forseti.example; HttpOnly; Secure; SameSite=Lax",
+      "forsetti_session=token; Path=/; Domain=.forsetti.example; HttpOnly; Secure; SameSite=Lax",
     );
-    expect(result).toBe("forseti_session=token; Path=/; HttpOnly; Secure; SameSite=Lax");
+    expect(result).toBe("forsetti_session=token; Path=/; HttpOnly; Secure; SameSite=Lax");
   });
 
   it("menangani variasi kapitalisasi Domain", () => {
@@ -16,7 +16,7 @@ describe("stripCookieDomain", () => {
   });
 
   it("mengembalikan cookie tanpa perubahan jika tidak ada Domain", () => {
-    const cookie = "forseti_session=token; Path=/; HttpOnly; Secure; SameSite=Lax";
+    const cookie = "forsetti_session=token; Path=/; HttpOnly; Secure; SameSite=Lax";
     expect(stripCookieDomain(cookie)).toBe(cookie);
   });
 });

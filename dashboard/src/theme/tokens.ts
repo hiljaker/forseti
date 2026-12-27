@@ -1,49 +1,54 @@
-// "The Exact Instrument": near-white neutral scale, ink-black counterweight,
-// and one acid-olive tie accent used only where it means tied/verified.
+// "The Clearing Sheet": chalk canvas, white working paper, ink masthead,
+// cobalt marking ink for interaction, emerald only for matched/verified.
 export const palette = {
-  surface0: "#FAFAFA",
+  surface0: "#F2F1EC",
   surface1: "#FFFFFF",
-  surface2: "#F2F2F2",
-  surface3: "#E6E6E6",
-  ink: "#111111",
-  inkSoft: "#2A2A2A",
-  inkMuted: "#5A5A5A",
-  inkFaint: "#8A8A8A",
-  line: "#E7E7E7",
-  lineStrong: "#CFCFCF",
-  darkRaised: "#1A1A1A",
-  darkLine: "#2E2E2E",
-  onDark: "#FAFAFA",
-  onDarkMuted: "#A3A3A3",
-  tieAccent: "#A6C23F",
-  tieDeep: "#4D6112",
-  tieSoft: "#F2F7E2",
+  surface2: "#EAE8E0",
+  surface3: "#DCD9CE",
+  ink: "#121512",
+  inkSoft: "#2A2E29",
+  inkMuted: "#5A615A",
+  inkFaint: "#8C928B",
+  line: "#DCD9CF",
+  lineStrong: "#B9B7AC",
+  darkRaised: "#1E231E",
+  darkLine: "#343A33",
+  onDark: "#F7F5ED",
+  onDarkMuted: "#A6ADA5",
+  accent: "#1D3CC9",
+  accentHover: "#152DA3",
+  accentSoft: "#E9EDFC",
+  accentOnDark: "#A9B8FF",
+  tieAccent: "#177A55",
+  tieDeep: "#0F5C3E",
+  tieSoft: "#E8F4EE",
+  successOnDark: "#7AD9AE",
   danger: "#B42318",
   dangerSoft: "#FBEAE8",
-  warning: "#A15C07",
-  warningSoft: "#FBF2E1",
-  info: "#4B5563",
+  dangerOnDark: "#FF9B8C",
+  warning: "#976000",
+  warningSoft: "#FBF0DD",
+  info: "#59636E",
 } as const;
 
 export const fontFamilies = {
-  sans: 'var(--font-manrope), "Helvetica Neue", Arial, sans-serif',
-  mono: 'var(--font-azeret-mono), "SFMono-Regular", Consolas, monospace',
+  sans: 'var(--font-host-grotesk), "Helvetica Neue", Arial, sans-serif',
+  mono: 'var(--font-geist-mono), "SFMono-Regular", Consolas, monospace',
 } as const;
 
 export const radii = {
-  small: 6,
-  control: 8,
-  panel: 14,
+  small: 2,
+  control: 4,
+  panel: 8,
   pill: 999,
 } as const;
 
 export const motion = {
-  fast: "160ms cubic-bezier(0.2, 0, 0, 1)",
-  slow: "240ms cubic-bezier(0.2, 0, 0, 1)",
+  fast: "140ms cubic-bezier(0.2, 0, 0, 1)",
+  slow: "220ms cubic-bezier(0.2, 0, 0, 1)",
 } as const;
 
 export const layout = {
-  railWidth: 212,
-  topbarHeight: 60,
-  contentMaxWidth: 1480,
+  topbarHeight: 64,
+  contentMaxWidth: 1440,
 } as const;

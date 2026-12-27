@@ -35,17 +35,17 @@ func TestNewS3InvalidEndpoint(t *testing.T) {
 }
 
 func TestNewS3URI(t *testing.T) {
-	store, err := NewS3("http://localhost:9000", "forseti-raw", "us-east-1", "key", "secret")
+	store, err := NewS3("http://localhost:9000", "forsetti-raw", "us-east-1", "key", "secret")
 	if err != nil {
 		t.Fatalf("NewS3() error = %v", err)
 	}
-	if got := store.URI("org/1/file/2026/12/id"); got != "s3://forseti-raw/org/1/file/2026/12/id" {
+	if got := store.URI("org/1/file/2026/12/id"); got != "s3://forsetti-raw/org/1/file/2026/12/id" {
 		t.Errorf("URI() = %q", got)
 	}
 }
 
 func TestS3PresignPut(t *testing.T) {
-	store, err := NewS3("https://account.r2.cloudflarestorage.com", "forseti-raw", "auto", "key", "secret")
+	store, err := NewS3("https://account.r2.cloudflarestorage.com", "forsetti-raw", "auto", "key", "secret")
 	if err != nil {
 		t.Fatalf("NewS3() error = %v", err)
 	}
@@ -60,7 +60,7 @@ func TestS3PresignPut(t *testing.T) {
 	if parsed.Scheme != "https" || parsed.Host != "account.r2.cloudflarestorage.com" {
 		t.Errorf("url = %q", signed)
 	}
-	if !strings.Contains(parsed.Path, "forseti-raw/org/1/provider_report/2026/12/abc") {
+	if !strings.Contains(parsed.Path, "forsetti-raw/org/1/provider_report/2026/12/abc") {
 		t.Errorf("path = %q", parsed.Path)
 	}
 	if parsed.Query().Get("X-Amz-Signature") == "" {

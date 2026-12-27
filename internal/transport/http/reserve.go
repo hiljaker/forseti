@@ -12,9 +12,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"github.com/hiljaker/forseti/internal/domain"
-	"github.com/hiljaker/forseti/internal/repository"
-	"github.com/hiljaker/forseti/internal/reserve"
+	"github.com/hiljaker/forsetti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/repository"
+	"github.com/hiljaker/forsetti/internal/reserve"
 )
 
 type ReserveService interface {

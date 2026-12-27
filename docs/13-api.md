@@ -1,4 +1,4 @@
-# API — FORSETI v1
+# API — FORSETTI v1
 
 > Status: draft
 > Depends on: SRS, data model
@@ -8,7 +8,7 @@
 
 - Base path: `/v1`.
 - Format: JSON, kecuali upload/download.
-- Auth UI: session cookie `forseti_session`.
+- Auth UI: session cookie `forsetti_session`.
 - Auth API: `Authorization: Bearer <token>`.
 - Semua waktu: ISO 8601 UTC; tanggal lokal disertakan jika relevan.
 - Nominal: integer rupiah (`amount_minor`).
@@ -105,9 +105,9 @@ Respons login:
 
 `organization_slug` wajib karena email unik per organisasi. Login tanpa slug hanya boleh jika deployment single-org.
 
-Cookie `forseti_session` berisi token random; database menyimpan SHA-256 hash. Logout merevoke session dan menghapus cookie.
+Cookie `forsetti_session` berisi token random; database menyimpan SHA-256 hash. Logout merevoke session dan menghapus cookie.
 
-Production: browser memakai Vercel `/api/proxy` same-origin. Cookie `forseti_session` host-only, `HttpOnly`, `Secure`, `SameSite=Lax`; backend tidak set `Domain`. Direct cross-site API tidak direkomendasikan.
+Production: browser memakai Vercel `/api/proxy` same-origin. Cookie `forsetti_session` host-only, `HttpOnly`, `Secure`, `SameSite=Lax`; backend tidak set `Domain`. Direct cross-site API tidak direkomendasikan.
 
 ### 4.2 Provider dan bank
 
@@ -300,7 +300,7 @@ value_date,booking_date,description,reference,amount_minor,direction,balance_min
 | ------ | ---------------------------------------------------- | ---------------- |
 | POST   | `/v1/webhooks/{provider_code}/{provider_account_id}` | Webhook provider |
 
-- Header `X-Forseti-Timestamp` (Unix detik UTC) dan `X-Forseti-Signature: sha256=<hex>`.
+- Header `X-Forsetti-Timestamp` (Unix detik UTC) dan `X-Forsetti-Signature: sha256=<hex>`.
 - Signature HMAC-SHA256 dari `provider_code + "\n" + provider_account_id + "\n" + timestamp + "\n" + rawBody`.
 - Timestamp di luar toleransi 300 detik ditolak.
 - Signature invalid menghasilkan `401`.

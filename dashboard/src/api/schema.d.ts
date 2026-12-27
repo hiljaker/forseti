@@ -1234,7 +1234,7 @@ export interface components {
          * @example {
          *       "organization_slug": "nus",
          *       "email": "analyst@example.test",
-         *       "password": "forseti-demo"
+         *       "password": "forsetti-demo"
          *     }
          */
         LoginRequest: {
@@ -2055,7 +2055,7 @@ export interface components {
         };
         /**
          * @example {
-         *       "upload_url": "https://account.r2.cloudflarestorage.com/forseti-raw/org/.../provider_report/2026/12/...?X-Amz-Signature=...",
+         *       "upload_url": "https://account.r2.cloudflarestorage.com/forsetti-raw/org/.../provider_report/2026/12/...?X-Amz-Signature=...",
          *       "method": "PUT",
          *       "headers": {
          *         "Content-Type": "text/csv"
@@ -3516,9 +3516,9 @@ export interface operations {
             query?: never;
             header: {
                 /** @description Unix timestamp detik UTC. */
-                "X-Forseti-Timestamp": string;
+                "X-Forsetti-Timestamp": string;
                 /** @description HMAC-SHA256 dengan format sha256=<hex>. */
-                "X-Forseti-Signature": string;
+                "X-Forsetti-Signature": string;
             };
             path: {
                 provider_code: string;

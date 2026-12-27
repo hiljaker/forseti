@@ -1,27 +1,27 @@
 import type { Metadata } from "next";
-import { Azeret_Mono, Manrope } from "next/font/google";
+import { Geist_Mono, Host_Grotesk } from "next/font/google";
 import type { ReactNode } from "react";
 
 import { AppProviders } from "@/providers/app-providers";
 
-const manrope = Manrope({
+const hostGrotesk = Host_Grotesk({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
-  variable: "--font-manrope",
+  variable: "--font-host-grotesk",
   display: "swap",
 });
 
-const azeretMono = Azeret_Mono({
+const geistMono = Geist_Mono({
   subsets: ["latin"],
   weight: ["400", "500", "600"],
-  variable: "--font-azeret-mono",
+  variable: "--font-geist-mono",
   display: "swap",
 });
 
 export const metadata: Metadata = {
   title: {
-    default: "FORSETI",
-    template: "%s — FORSETI",
+    default: "FORSETTI",
+    template: "%s — FORSETTI",
   },
   description: "Dashboard operasional rekonsiliasi payment, settlement, dan bank.",
 };
@@ -29,7 +29,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="id">
-      <body className={`${manrope.variable} ${azeretMono.variable}`}>
+      <body className={`${hostGrotesk.variable} ${geistMono.variable}`}>
         <AppProviders>{children}</AppProviders>
       </body>
     </html>

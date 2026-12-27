@@ -15,9 +15,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/hiljaker/forseti/internal/domain"
-	"github.com/hiljaker/forseti/internal/platform/password"
-	"github.com/hiljaker/forseti/internal/repository"
+	"github.com/hiljaker/forsetti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/platform/password"
+	"github.com/hiljaker/forsetti/internal/repository"
 )
 
 const (
@@ -53,7 +53,7 @@ func DefaultOptions() Options {
 	return Options{
 		OrganizationSlug:       DefaultOrgSlug,
 		OrganizationName:       DefaultOrgName,
-		Password:               "forseti-demo",
+		Password:               "forsetti-demo",
 		ProviderAccounts:       DefaultProviderAccounts,
 		TransactionsPerAccount: DefaultTransactionsPerAccount,
 		ExpectedPerAccount:     DefaultExpectedPerAccount,
@@ -70,7 +70,7 @@ func (o Options) withDefaults() Options {
 		o.OrganizationName = DefaultOrgName
 	}
 	if o.Password == "" {
-		o.Password = "forseti-demo"
+		o.Password = "forsetti-demo"
 	}
 	if o.ProviderAccounts == 0 {
 		o.ProviderAccounts = DefaultProviderAccounts

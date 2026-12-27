@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hiljaker/forseti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/domain"
 )
 
 func entry(organizationID uuid.UUID, currency string, entryType domain.FinancialEntryType, direction domain.FinancialDirection, amount int64) domain.FinancialEntry {

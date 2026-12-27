@@ -10,7 +10,7 @@
 
 ## Context
 
-FORSETI harus menyimpan raw file/payload immutable:
+FORSETTI harus menyimpan raw file/payload immutable:
 
 - file provider/bank,
 - webhook payload,

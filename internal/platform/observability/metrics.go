@@ -22,26 +22,26 @@ func NewMetrics() *Metrics {
 	metrics := &Metrics{
 		registry: prometheus.NewRegistry(),
 		httpRequests: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Namespace: "forseti",
+			Namespace: "forsetti",
 			Subsystem: "http",
 			Name:      "requests_total",
 			Help:      "Total HTTP requests handled by the API.",
 		}, []string{"method", "route", "status"}),
 		httpDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
-			Namespace: "forseti",
+			Namespace: "forsetti",
 			Subsystem: "http",
 			Name:      "request_duration_seconds",
 			Help:      "HTTP request duration in seconds.",
 			Buckets:   []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
 		}, []string{"method", "route"}),
 		runs: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Namespace: "forseti",
+			Namespace: "forsetti",
 			Subsystem: "reconciliation",
 			Name:      "runs_total",
 			Help:      "Total reconciliation runs by status.",
 		}, []string{"status"}),
 		runDuration: prometheus.NewHistogram(prometheus.HistogramOpts{
-			Namespace: "forseti",
+			Namespace: "forsetti",
 			Subsystem: "reconciliation",
 			Name:      "run_duration_seconds",
 			Help:      "Reconciliation run duration in seconds.",

@@ -1,4 +1,4 @@
-# Data Model — FORSETI v1
+# Data Model — FORSETTI v1
 
 > Status: draft
 > Depends on: Domain A–E, architecture

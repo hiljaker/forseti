@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/hiljaker/forseti/internal/repository/sqlcgen"
+	"github.com/hiljaker/forsetti/internal/repository/sqlcgen"
 )
 
 var (

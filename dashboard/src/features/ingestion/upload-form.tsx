@@ -239,7 +239,7 @@ export function ImportUploadForm({
                   sx={{
                     display: "block",
                     mb: 0.75,
-                    fontSize: "0.8125rem",
+                    fontSize: "0.875rem",
                     color: "text.secondary",
                   }}
                 >
@@ -277,7 +277,7 @@ export function ImportUploadForm({
                       border: "1px solid",
                       borderColor: "divider",
                       borderRadius: 1,
-                      fontSize: "0.78125rem",
+                      fontSize: "0.875rem",
                       fontWeight: 600,
                       flexShrink: 0,
                     }}

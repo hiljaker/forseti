@@ -3,7 +3,7 @@
 // HTTP maupun service layer.
 package authz
 
-import "github.com/hiljaker/forseti/internal/domain"
+import "github.com/hiljaker/forsetti/internal/domain"
 
 // Permission adalah aksi yang bisa dilakukan oleh principal.
 type Permission string

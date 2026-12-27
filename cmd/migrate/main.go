@@ -6,8 +6,8 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/hiljaker/forseti/internal/platform/config"
-	"github.com/hiljaker/forseti/internal/platform/database"
+	"github.com/hiljaker/forsetti/internal/platform/config"
+	"github.com/hiljaker/forsetti/internal/platform/database"
 )
 
 func main() {

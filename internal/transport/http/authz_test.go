@@ -8,9 +8,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"github.com/hiljaker/forseti/internal/auth"
-	"github.com/hiljaker/forseti/internal/authz"
-	"github.com/hiljaker/forseti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/auth"
+	"github.com/hiljaker/forsetti/internal/authz"
+	"github.com/hiljaker/forsetti/internal/domain"
 )
 
 func TestRequirePermission(t *testing.T) {

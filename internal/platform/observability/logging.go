@@ -6,10 +6,10 @@ import (
 )
 
 const (
-	ServiceAPI     = "forseti-api"
-	ServiceWorker  = "forseti-worker"
-	ServiceSeed    = "forseti-seed"
-	ServiceLoadgen = "forseti-loadgen"
+	ServiceAPI     = "forsetti-api"
+	ServiceWorker  = "forsetti-worker"
+	ServiceSeed    = "forsetti-seed"
+	ServiceLoadgen = "forsetti-loadgen"
 )
 
 func NewLogger(w io.Writer, level slog.Level, service, env string) *slog.Logger {

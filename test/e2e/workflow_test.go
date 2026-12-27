@@ -39,7 +39,7 @@ func TestMainWorkflowEndToEnd(t *testing.T) {
 	}
 	password := os.Getenv("SEED_PASSWORD")
 	if password == "" {
-		password = "forseti-demo"
+		password = "forsetti-demo"
 	}
 
 	admin := newE2EClient(t, baseURL)

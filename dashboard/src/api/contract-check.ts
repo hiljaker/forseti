@@ -10,7 +10,7 @@ type ReportSummary = components["schemas"]["ReportSummary"];
 export const loginRequestExample = {
   organization_slug: "nus",
   email: "analyst@example.test",
-  password: "forseti-demo",
+  password: "forsetti-demo",
 } satisfies LoginRequest;
 
 export const authResponseExample = {

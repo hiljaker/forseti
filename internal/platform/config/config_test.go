@@ -95,8 +95,8 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("LOG_LEVEL", "WARN")
 	t.Setenv("SHUTDOWN_TIMEOUT", "5s")
 	t.Setenv("SESSION_TTL", "12h")
-	t.Setenv("DATABASE_URL", "postgres://user:pass@db:5432/forseti?sslmode=require")
-	t.Setenv("MIGRATE_DATABASE_URL", "postgres://user:pass@db-direct:5432/forseti?sslmode=require")
+	t.Setenv("DATABASE_URL", "postgres://user:pass@db:5432/forsetti?sslmode=require")
+	t.Setenv("MIGRATE_DATABASE_URL", "postgres://user:pass@db-direct:5432/forsetti?sslmode=require")
 	t.Setenv("DB_MAX_CONNS", "25")
 	t.Setenv("IMPORT_MAX_BYTES", "1048576")
 	t.Setenv("WEBHOOK_MAX_BYTES", "2097152")
@@ -108,7 +108,7 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("TRUSTED_PROXIES", "10.0.0.0/8,192.168.1.10")
 	t.Setenv("API_RATE_LIMIT_PER_MINUTE", "120")
 	t.Setenv("S3_ENDPOINT", "https://account.r2.cloudflarestorage.com")
-	t.Setenv("S3_BUCKET", "forseti-raw")
+	t.Setenv("S3_BUCKET", "forsetti-raw")
 	t.Setenv("S3_REGION", "auto")
 	t.Setenv("S3_ACCESS_KEY", "access-key")
 	t.Setenv("S3_SECRET_KEY", "secret-key")
@@ -138,10 +138,10 @@ func TestLoadOverrides(t *testing.T) {
 	if cfg.SessionTTL != 12*time.Hour {
 		t.Errorf("SessionTTL = %s, want 12h", cfg.SessionTTL)
 	}
-	if cfg.DatabaseURL != "postgres://user:pass@db:5432/forseti?sslmode=require" {
+	if cfg.DatabaseURL != "postgres://user:pass@db:5432/forsetti?sslmode=require" {
 		t.Errorf("DatabaseURL = %q, want override", cfg.DatabaseURL)
 	}
-	if cfg.MigrateDatabaseURL != "postgres://user:pass@db-direct:5432/forseti?sslmode=require" {
+	if cfg.MigrateDatabaseURL != "postgres://user:pass@db-direct:5432/forsetti?sslmode=require" {
 		t.Errorf("MigrateDatabaseURL = %q, want override", cfg.MigrateDatabaseURL)
 	}
 	if cfg.DBMaxConns != 25 {
@@ -266,7 +266,7 @@ func TestLoadInvalid(t *testing.T) {
 
 func TestLoadMigrateDatabaseURLFallback(t *testing.T) {
 	clearEnv(t)
-	t.Setenv("DATABASE_URL", "postgres://user:pass@pooler:5432/forseti?sslmode=require")
+	t.Setenv("DATABASE_URL", "postgres://user:pass@pooler:5432/forsetti?sslmode=require")
 
 	cfg, err := Load()
 	if err != nil {
@@ -289,7 +289,7 @@ func TestLoadProductionRequiresDatabaseURL(t *testing.T) {
 func TestLoadProductionRequiresAllowedOrigins(t *testing.T) {
 	clearEnv(t)
 	t.Setenv("APP_ENV", "production")
-	t.Setenv("DATABASE_URL", "postgres://user:pass@db:5432/forseti?sslmode=require")
+	t.Setenv("DATABASE_URL", "postgres://user:pass@db:5432/forsetti?sslmode=require")
 
 	if _, err := Load(); err == nil {
 		t.Fatal("Load() error = nil, want error for missing ALLOWED_ORIGINS")

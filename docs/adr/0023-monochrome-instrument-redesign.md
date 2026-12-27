@@ -1,6 +1,6 @@
 # ADR-0023 — Visual redesign: The Exact Instrument
 
-- Status: accepted
+- Status: superseded by [ADR-0024](0024-clearing-sheet-redesign.md)
 - Date: 2026-12-18
 - Deciders: owner, implementation agent
 - Supersedes (visual direction only): [ADR-0011](0011-frontend-stack.md)

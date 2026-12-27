@@ -1,4 +1,4 @@
-title = "FORSETI gitleaks config"
+title = "FORSETTI gitleaks config"
 
 [extend]
 useDefault = true
@@ -19,9 +19,9 @@ paths = [
   '''dashboard/test-results/.*''',
 ]
 regexes = [
-  '''forseti-secret''',
-  '''forseti-demo''',
-  '''localhost:5432/forseti''',
+  '''forsetti-secret''',
+  '''forsetti-demo''',
+  '''localhost:5432/forsetti''',
   '''localhost:5672''',
   '''localhost:9000''',
 ]

@@ -1,4 +1,4 @@
-# Runbook — FORSETI v1
+# Runbook — FORSETTI v1
 
 > Status: reviewed (terverifikasi pada implementasi v1)
 > Depends on: architecture, SRS
@@ -6,7 +6,7 @@
 
 ## 1. Tujuan
 
-Panduan menjalankan, memantau, menguji, dan memulihkan FORSETI di environment demo/dev.
+Panduan menjalankan, memantau, menguji, dan memulihkan FORSETTI di environment demo/dev.
 
 ## 2. Prasyarat
 
@@ -29,7 +29,7 @@ LOG_LEVEL=info
 SHUTDOWN_TIMEOUT=10s
 SESSION_TTL=24h
 
-DATABASE_URL=postgres://forseti:forseti@localhost:5432/forseti?sslmode=disable
+DATABASE_URL=postgres://forsetti:forsetti@localhost:5432/forsetti?sslmode=disable
 MIGRATE_DATABASE_URL=
 DB_MAX_CONNS=10
 IMPORT_MAX_BYTES=104857600
@@ -49,28 +49,28 @@ LATE_DATA_MATERIAL_PERCENT_BPS=100
 LATE_DATA_MATERIAL_RECORD_COUNT=10
 
 # Seed dan load generator.
-SEED_PASSWORD=forseti-demo
+SEED_PASSWORD=forsetti-demo
 ALLOW_DEMO_SEED=false
 ALLOW_LOADGEN=false
 
-RABBITMQ_URL=amqp://forseti:forseti@localhost:5672/
+RABBITMQ_URL=amqp://forsetti:forsetti@localhost:5672/
 S3_ENDPOINT=http://localhost:9000
-S3_BUCKET=forseti-raw
+S3_BUCKET=forsetti-raw
 S3_REGION=us-east-1
-S3_ACCESS_KEY=forseti
-S3_SECRET_KEY=forseti-secret
+S3_ACCESS_KEY=forsetti
+S3_SECRET_KEY=forsetti-secret
 
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
 OTEL_EXPORTER_OTLP_HEADERS=
 
-POSTGRES_USER=forseti
-POSTGRES_PASSWORD=forseti
-POSTGRES_DB=forseti
+POSTGRES_USER=forsetti
+POSTGRES_PASSWORD=forsetti
+POSTGRES_DB=forsetti
 POSTGRES_PORT=5432
 WORKER_METRICS_ADDR=:9091
 
 # Opsional untuk test integrasi dan load test.
-TEST_DATABASE_URL=postgres://forseti:forseti@localhost:5432/forseti_test?sslmode=disable
+TEST_DATABASE_URL=postgres://forsetti:forsetti@localhost:5432/forsetti_test?sslmode=disable
 ```
 
 Config aplikasi membaca `APP_ENV`, `PORT`/`API_PORT`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT`, `SESSION_TTL`, `DATABASE_URL`, `DB_MAX_CONNS`, `IMPORT_MAX_BYTES`, `WEBHOOK_MAX_BYTES`, `WEBHOOK_SECRET_*`, threshold exception/late-data/manual-match, `RABBITMQ_URL`, `S3_*`, dan `OTEL_EXPORTER_OTLP_*`. `cmd/migrate` memakai `MIGRATE_DATABASE_URL`, fallback ke `DATABASE_URL`. Di luar `production`, `DATABASE_URL` kosong memakai DSN lokal default; di `production` variabel itu wajib. `cmd/seed` dan `cmd/loadgen` membaca environment proses, bukan file `.env`; muat dulu dengan `set -a; . ./.env; set +a`. Jangan commit secret asli.
@@ -140,7 +140,7 @@ go run ./cmd/migrate down 2
 Untuk Neon, jalankan migration dengan direct connection:
 
 ```bash
-MIGRATE_DATABASE_URL='postgres://...direct.../forseti?sslmode=require' make migrate-up
+MIGRATE_DATABASE_URL='postgres://...direct.../forsetti?sslmode=require' make migrate-up
 ```
 
 Migration ditanam ke binary lewat `migrations/embed.go`. Menambah migration berarti menambah pasangan `.up.sql` dan `.down.sql`, lalu `make sqlc` jika schema/query berubah.
@@ -164,29 +164,29 @@ Seed membuat:
 - identity untuk organisasi `nus` dan `acme`: user `analyst@example.test`, `supervisor@example.test`, `admin@example.test`, role Analyst/Supervisor/Admin;
 - dataset domain sintetis untuk `nus`: provider account Alpha/Beta demo, bank account, fee schedule Alpha (at settlement) dan Beta (at payout), reserve policy Beta 5%, rule payment exact + bank reference, period Januari 2026, 20 expected payment (18 matched/90%, 2 overdue menjadi missing-provider exception), 18 provider transaction, financial entry fee/tax Alpha, 2 completed run payment, dan 3 bank entry (2 credit, 1 fee).
 
-Password default `forseti-demo`, override dengan `SEED_PASSWORD`. Seed idempotent: menjalankan ulang tidak menggandakan data dan tidak menimpa password user yang sudah ada (diverifikasi di E2E dengan dua kali `seed`). Email sama di dua organisasi dipakai untuk menguji login multi-org. Dataset sintetis tidak mengandung PII nyata. `SEED_DEMO_DATA=false` membuat seed hanya mengisi identity (dipakai UI E2E yang memakai fixture SQL sendiri). Saat `APP_ENV=production`, seed demo ditolak kecuali `ALLOW_DEMO_SEED=true` dan `SEED_PASSWORD` diisi.
+Password default `forsetti-demo`, override dengan `SEED_PASSWORD`. Seed idempotent: menjalankan ulang tidak menggandakan data dan tidak menimpa password user yang sudah ada (diverifikasi di E2E dengan dua kali `seed`). Email sama di dua organisasi dipakai untuk menguji login multi-org. Dataset sintetis tidak mengandung PII nyata. `SEED_DEMO_DATA=false` membuat seed hanya mengisi identity (dipakai UI E2E yang memakai fixture SQL sendiri). Saat `APP_ENV=production`, seed demo ditolak kecuali `ALLOW_DEMO_SEED=true` dan `SEED_PASSWORD` diisi.
 
 ### 7.1 Auth smoke test
 
 ```bash
-curl -i -c /tmp/forseti.cookies \
+curl -i -c /tmp/forsetti.cookies \
   -H 'Content-Type: application/json' \
-  -d '{"organization_slug":"nus","email":"analyst@example.test","password":"forseti-demo"}' \
+  -d '{"organization_slug":"nus","email":"analyst@example.test","password":"forsetti-demo"}' \
   localhost:8080/v1/auth/login
 
-curl -s -b /tmp/forseti.cookies localhost:8080/v1/me
+curl -s -b /tmp/forsetti.cookies localhost:8080/v1/me
 
-curl -i -b /tmp/forseti.cookies -X POST localhost:8080/v1/auth/logout
+curl -i -b /tmp/forsetti.cookies -X POST localhost:8080/v1/auth/logout
 ```
 
-Cookie `forseti_session` bersifat `HttpOnly`, `SameSite=Lax`, dan `Secure` saat `APP_ENV=production`.
+Cookie `forsetti_session` bersifat `HttpOnly`, `SameSite=Lax`, dan `Secure` saat `APP_ENV=production`.
 
 ### 7.2 Demo script
 
 ```bash
 make demo
 # atau terhadap API lain:
-DEMO_BASE_URL=http://localhost:8080 DEMO_PASSWORD=forseti-demo ./scripts/demo.sh
+DEMO_BASE_URL=http://localhost:8080 DEMO_PASSWORD=forsetti-demo ./scripts/demo.sh
 ```
 
 Script (`scripts/demo.sh`, butuh `curl` + `jq`) memeriksa:
@@ -380,8 +380,8 @@ URL lokal:
 Cek metric dan trace:
 
 ```bash
-curl localhost:8080/metrics | grep forseti_http
-curl localhost:9091/metrics | grep forseti_worker
+curl localhost:8080/metrics | grep forsetti_http
+curl localhost:9091/metrics | grep forsetti_worker
 docker compose logs -f otel-collector
 ```
 

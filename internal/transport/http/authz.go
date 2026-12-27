@@ -5,7 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/hiljaker/forseti/internal/authz"
+	"github.com/hiljaker/forsetti/internal/authz"
 )
 
 // protect mendaftarkan route yang sudah pasti membutuhkan permission.

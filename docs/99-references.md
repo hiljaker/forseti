@@ -1,10 +1,10 @@
-# References — FORSETI
+# References — FORSETTI
 
 Sumber riset untuk Domain A dan B. Semua URL diakses **7 Desember 2026**. Dokumentasi vendor bisa berubah; verifikasi ulang sebelum implementasi.
 
 ## Dokumen proyek
 
-- **FORSETI — Project & Domain Research Handoff**, v0.2, 7 Desember 2026. Arsip: [`archive/domain-research-handoff.md`](archive/domain-research-handoff.md).
+- **FORSETTI — Project & Domain Research Handoff**, v0.2, 7 Desember 2026. Arsip: [`archive/domain-research-handoff.md`](archive/domain-research-handoff.md).
 
 ## Xendit
 
@@ -117,5 +117,5 @@ Sumber riset untuk Domain A dan B. Semua URL diakses **7 Desember 2026**. Dokume
 ## Catatan keyakinan
 
 - **Tinggi** untuk fakta objek/status/retry dari dokumentasi resmi.
-- **Sedang** untuk sintesis lintas provider dan model kanonik FORSETI.
+- **Sedang** untuk sintesis lintas provider dan model kanonik FORSETTI.
 - **Rendah** untuk beberapa detail yang tidak dijelaskan eksplisit: idempotency Xendit v3, partial capture Midtrans, mekanisme finansial chargeback Midtrans, dan dokumentasi Payouts/Disbursement Midtrans (host `iris-docs.midtrans.com` tidak dapat diakses 7 Desember 2026).

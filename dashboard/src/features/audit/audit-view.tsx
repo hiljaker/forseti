@@ -48,7 +48,7 @@ function buildColumns(): ColumnDef<AuditEvent, unknown>[] {
       header: "Entity",
       cell: ({ row }) => (
         <Box>
-          <Typography sx={{ fontSize: "0.78rem" }}>{row.original.entity_type}</Typography>
+          <Typography sx={{ fontSize: "0.9375rem" }}>{row.original.entity_type}</Typography>
           <Typography
             variant="caption"
             color="text.secondary"
@@ -66,7 +66,7 @@ function buildColumns(): ColumnDef<AuditEvent, unknown>[] {
       header: "Actor",
       cell: ({ row }) => (
         <Box>
-          <Typography sx={{ fontSize: "0.78rem" }}>{row.original.actor_type}</Typography>
+          <Typography sx={{ fontSize: "0.9375rem" }}>{row.original.actor_type}</Typography>
           {row.original.actor_id ? (
             <Typography
               variant="caption"

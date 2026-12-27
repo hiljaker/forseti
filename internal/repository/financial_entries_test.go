@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hiljaker/forseti/internal/domain"
-	"github.com/hiljaker/forseti/internal/matching"
-	"github.com/hiljaker/forseti/internal/settlement"
+	"github.com/hiljaker/forsetti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/matching"
+	"github.com/hiljaker/forsetti/internal/settlement"
 )
 
 func TestSettlementServiceRecordsAndCalculatesNet(t *testing.T) {

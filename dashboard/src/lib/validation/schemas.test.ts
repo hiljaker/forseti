@@ -7,12 +7,12 @@ describe("loginSchema", () => {
     const result = loginSchema.parse({
       organization_slug: "  nus ",
       email: " analyst@example.test ",
-      password: "forseti-demo",
+      password: "forsetti-demo",
     });
     expect(result).toEqual({
       organization_slug: "nus",
       email: "analyst@example.test",
-      password: "forseti-demo",
+      password: "forsetti-demo",
     });
   });
 

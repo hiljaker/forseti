@@ -45,10 +45,8 @@ function Fact({ label, value }: { label: string; value: string }) {
     <Box sx={{ backgroundColor: "background.paper", px: 2.25, py: 1.75 }}>
       <Typography
         sx={{
-          fontSize: "0.68rem",
-          fontWeight: 600,
-          letterSpacing: "0.03em",
-          textTransform: "uppercase",
+          fontSize: "0.875rem",
+          fontWeight: 500,
           color: "text.secondary",
         }}
       >
@@ -58,9 +56,10 @@ function Fact({ label, value }: { label: string; value: string }) {
         sx={{
           mt: 0.5,
           fontFamily: fontFamilies.mono,
-          fontSize: "1.05rem",
+          fontSize: "1.375rem",
           fontWeight: 600,
           fontVariantNumeric: "tabular-nums",
+          letterSpacing: "-0.02em",
         }}
       >
         {value}
@@ -125,7 +124,7 @@ function AgingSection({ report }: { report: ExceptionAgingReport }) {
                   }
                   label={item.severity}
                 />
-                <Typography className="mono" sx={{ fontSize: "0.8rem" }}>
+                <Typography className="mono" sx={{ fontSize: "0.9375rem" }}>
                   {formatCount(item.count)}
                 </Typography>
               </Box>
@@ -143,7 +142,7 @@ function AgingSection({ report }: { report: ExceptionAgingReport }) {
                 sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
               >
                 <Typography variant="body2">{layerLabel(item.layer)}</Typography>
-                <Typography className="mono" sx={{ fontSize: "0.8rem" }}>
+                <Typography className="mono" sx={{ fontSize: "0.9375rem" }}>
                   {formatCount(item.count)}
                 </Typography>
               </Box>
@@ -163,7 +162,7 @@ function SettlementVarianceSection({ report }: { report: SettlementVarianceRepor
       meta: { width: 220 },
       cell: ({ row }) => (
         <Box>
-          <Typography sx={{ fontSize: "0.78rem", fontWeight: 600 }}>
+          <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600 }}>
             {row.original.batch_ref || row.original.batch_id.slice(0, 8)}
           </Typography>
           <Typography variant="caption" color="text.secondary" className="mono">
@@ -279,7 +278,7 @@ function BankStatusSection({ report }: { report: BankStatusReport }) {
       meta: { width: 220 },
       cell: ({ row }) => (
         <Box>
-          <Typography sx={{ fontSize: "0.8rem", fontWeight: 600 }}>
+          <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600 }}>
             {row.original.bank_name}
           </Typography>
           <Typography variant="caption" color="text.secondary" className="mono">

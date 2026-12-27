@@ -11,10 +11,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hiljaker/forseti/internal/domain"
-	"github.com/hiljaker/forseti/internal/normalization"
-	"github.com/hiljaker/forseti/internal/payment"
-	"github.com/hiljaker/forseti/internal/repository"
+	"github.com/hiljaker/forsetti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/normalization"
+	"github.com/hiljaker/forsetti/internal/payment"
+	"github.com/hiljaker/forsetti/internal/repository"
 )
 
 type EventStore interface {

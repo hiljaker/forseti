@@ -21,8 +21,8 @@ Provider Alpha/Beta bersifat sintetis. Signature tetap harus diverifikasi di kod
 - Secret per provider code dibaca dari environment: `WEBHOOK_SECRET_<PROVIDER_CODE>` dengan kode di-uppercase, contoh `WEBHOOK_SECRET_ALPHA` dan `WEBHOOK_SECRET_BETA`. Secret minimal 32 karakter. Secret tidak disimpan di database atau repo.
 - Jika secret belum dikonfigurasi, endpoint mengembalikan `503` dan tidak menerima event.
 - Header:
-  - `X-Forseti-Timestamp`: Unix timestamp detik UTC.
-  - `X-Forseti-Signature`: `sha256=<hex>`.
+  - `X-Forsetti-Timestamp`: Unix timestamp detik UTC.
+  - `X-Forsetti-Signature`: `sha256=<hex>`.
 - String yang ditandatangani:
 
 ```text

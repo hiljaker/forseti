@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hiljaker/forseti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/domain"
 )
 
 var (

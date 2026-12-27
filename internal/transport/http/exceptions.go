@@ -12,10 +12,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"github.com/hiljaker/forseti/internal/domain"
-	"github.com/hiljaker/forseti/internal/exception"
-	"github.com/hiljaker/forseti/internal/payout"
-	"github.com/hiljaker/forseti/internal/repository"
+	"github.com/hiljaker/forsetti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/exception"
+	"github.com/hiljaker/forsetti/internal/payout"
+	"github.com/hiljaker/forsetti/internal/repository"
 )
 
 type ExceptionService interface {

@@ -72,7 +72,7 @@ const columns: ColumnDef<ExceptionSummary, unknown>[] = [
     meta: { align: "right" },
     cell: ({ row }) => (
       <Box sx={{ textAlign: "right" }}>
-        <Typography variant="body2" sx={{ fontSize: "0.78rem" }}>
+        <Typography variant="body2" sx={{ fontSize: "0.9375rem" }}>
           {row.original.aging_days} hari
         </Typography>
         <Typography
@@ -113,7 +113,7 @@ export function DashboardExceptionsPanel({ exceptions }: { exceptions: Exception
         <Typography variant="h3" component="h2">
           Exception terbaru
         </Typography>
-        <Link href="/exceptions" className="link-accent" style={{ fontSize: "0.75rem" }}>
+        <Link href="/exceptions" className="link-accent" style={{ fontSize: "0.875rem" }}>
           Lihat semua
         </Link>
       </Box>

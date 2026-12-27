@@ -14,10 +14,10 @@ import (
 var ErrNotConfigured = errors.New("queue: not configured")
 
 const (
-	exchangeName         = "forseti"
-	deadLetterName       = "forseti.dlx"
-	importQueueName      = "forseti.import"
-	importDLQName        = "forseti.import.dlq"
+	exchangeName         = "forsetti"
+	deadLetterName       = "forsetti.dlx"
+	importQueueName      = "forsetti.import"
+	importDLQName        = "forsetti.import.dlq"
 	importRouteKey       = RouteImportReceived
 	webhookRouteKey      = RouteWebhookReceived
 	providerSyncRouteKey = RouteProviderSyncRequested

@@ -16,9 +16,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hiljaker/forseti/internal/domain"
-	"github.com/hiljaker/forseti/internal/platform/storage"
-	"github.com/hiljaker/forseti/internal/repository"
+	"github.com/hiljaker/forsetti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/platform/storage"
+	"github.com/hiljaker/forsetti/internal/repository"
 )
 
 var (
@@ -494,7 +494,7 @@ func (s *Service) receive(reader io.Reader) (*os.File, int64, string, error) {
 	if reader == nil {
 		return nil, 0, "", ErrEmptyFile
 	}
-	tempFile, err := os.CreateTemp("", "forseti-import-*")
+	tempFile, err := os.CreateTemp("", "forsetti-import-*")
 	if err != nil {
 		return nil, 0, "", fmt.Errorf("create temp file: %w", err)
 	}

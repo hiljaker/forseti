@@ -380,7 +380,7 @@ export function SettingsRulesWindowsSection({
             onClick={() => {
               void toggleWindow(row.original);
             }}
-            sx={{ px: 1.25, fontSize: "0.74rem" }}
+            sx={{ px: 1.25, fontSize: "0.875rem" }}
           >
             {row.original.status === "active" ? "Nonaktifkan" : "Aktifkan"}
           </Button>
@@ -396,7 +396,7 @@ export function SettingsRulesWindowsSection({
       header: "Rule",
       cell: ({ row }) => (
         <Box>
-          <Typography sx={{ fontSize: "0.8rem", fontWeight: 600 }}>
+          <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600 }}>
             {row.original.name}
           </Typography>
           <Typography variant="caption" color="text.secondary" className="mono">
@@ -453,7 +453,7 @@ export function SettingsRulesWindowsSection({
             onClick={() => {
               void toggleRule(row.original);
             }}
-            sx={{ px: 1.25, fontSize: "0.74rem" }}
+            sx={{ px: 1.25, fontSize: "0.875rem" }}
           >
             {row.original.status === "active" ? "Nonaktifkan" : "Aktifkan"}
           </Button>

@@ -26,13 +26,13 @@ func TestWorkerMetricsHandler(t *testing.T) {
 	}
 	body := response.Body.String()
 	for _, want := range []string{
-		"forseti_worker_up 1",
-		"forseti_outbox_pending_events 3",
-		"forseti_outbox_published_total 2",
-		"forseti_outbox_errors_total 1",
-		`forseti_ingestion_import_processed_total{result="success"} 1`,
-		"forseti_ingestion_import_duration_seconds_count 1",
-		"forseti_worker_queue_errors_total 1",
+		"forsetti_worker_up 1",
+		"forsetti_outbox_pending_events 3",
+		"forsetti_outbox_published_total 2",
+		"forsetti_outbox_errors_total 1",
+		`forsetti_ingestion_import_processed_total{result="success"} 1`,
+		"forsetti_ingestion_import_duration_seconds_count 1",
+		"forsetti_worker_queue_errors_total 1",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("metrics body missing %q", want)

@@ -10,7 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/hiljaker/forseti/internal/platform/health"
+	"github.com/hiljaker/forsetti/internal/platform/health"
 )
 
 const (

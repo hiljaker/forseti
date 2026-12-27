@@ -10,8 +10,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"github.com/hiljaker/forseti/internal/ingestion"
-	"github.com/hiljaker/forseti/internal/repository"
+	"github.com/hiljaker/forsetti/internal/ingestion"
+	"github.com/hiljaker/forsetti/internal/repository"
 )
 
 type ProviderSyncService interface {

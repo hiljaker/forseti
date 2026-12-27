@@ -17,11 +17,11 @@ import { LinkButton } from "@/components/navigation/link-button";
 import { layerLabel, runStatusLabel, runStatusTone } from "@/lib/domain/status";
 import { formatDateTime } from "@/lib/format/date";
 import { getBrowserQueries } from "@/lib/query/browser";
+import { palette } from "@/theme/tokens";
 
 import { RecentIngestionPanel, RecentRunsPanel } from "./activity-panels";
 import { buildAttentionItems } from "./attention";
 import { DashboardExceptionsPanel } from "./exceptions-panel";
-import { DashboardKpiStrip } from "./kpi-strip";
 import { DashboardLayerCards } from "./layer-cards";
 import { NeedsAttentionPanel } from "./needs-attention";
 import { DashboardPositionPanel } from "./position-panel";
@@ -54,31 +54,6 @@ function LastRunNote({ lastRun }: { lastRun: ReportSummary["last_run"] }) {
   );
 }
 
-function KpiSkeleton() {
-  return (
-    <Paper
-      sx={{
-        display: "grid",
-        gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", md: "repeat(5, minmax(0, 1fr))" },
-        gap: "1px",
-        backgroundColor: "divider",
-        overflow: "hidden",
-        "& > :last-child": {
-          gridColumn: { xs: "1 / -1", md: "auto" },
-        },
-      }}
-    >
-      {Array.from({ length: 5 }, (_, index) => (
-        <Box key={index} sx={{ backgroundColor: "background.paper", px: 2.25, py: 2 }}>
-          <Skeleton variant="text" width="45%" height={16} />
-          <Skeleton variant="text" width="75%" height={30} />
-          <Skeleton variant="text" width="60%" height={14} />
-        </Box>
-      ))}
-    </Paper>
-  );
-}
-
 function PanelSkeleton({ lines = 4, height }: { lines?: number; height?: number | string }) {
   return (
     <Paper sx={{ p: 2.5, height: height ?? "100%" }}>
@@ -92,18 +67,40 @@ function PanelSkeleton({ lines = 4, height }: { lines?: number; height?: number 
   );
 }
 
-function SummaryPositionSkeleton() {
+function PositionSkeleton() {
   return (
-    <Box
+    <Paper
       sx={{
-        display: "grid",
-        gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1.35fr) minmax(320px, 0.85fr)" },
-        gap: 3,
+        p: { xs: 2.5, md: 3.5 },
+        backgroundColor: palette.ink,
+        borderColor: palette.ink,
+        minHeight: 280,
       }}
     >
-      <PanelSkeleton lines={6} height={260} />
-      <PanelSkeleton lines={5} height={260} />
-    </Box>
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: { xs: "1fr", md: "minmax(0, 1.15fr) minmax(0, 0.85fr)" },
+          gap: { xs: 3, md: 6 },
+        }}
+      >
+        <Box>
+          <Skeleton variant="text" width="36%" height={20} sx={{ bgcolor: "rgba(247,245,237,0.16)" }} />
+          <Skeleton variant="text" width="55%" height={76} sx={{ mt: 2, bgcolor: "rgba(247,245,237,0.16)" }} />
+          <Skeleton variant="text" width="80%" height={18} sx={{ mt: 2, bgcolor: "rgba(247,245,237,0.1)" }} />
+        </Box>
+        <Box>
+          <Skeleton variant="text" width="48%" height={18} sx={{ bgcolor: "rgba(247,245,237,0.16)" }} />
+          <Skeleton variant="rounded" height={10} sx={{ mt: 1.5, bgcolor: "rgba(247,245,237,0.12)" }} />
+          <Skeleton variant="text" width="70%" height={18} sx={{ mt: 2, bgcolor: "rgba(247,245,237,0.1)" }} />
+        </Box>
+      </Box>
+      <Box sx={{ mt: 4, display: "grid", gridTemplateColumns: { xs: "repeat(2, 1fr)", md: "repeat(5, 1fr)" }, gap: 2 }}>
+        {Array.from({ length: 5 }, (_, index) => (
+          <Skeleton key={index} variant="rounded" height={62} sx={{ bgcolor: "rgba(247,245,237,0.1)" }} />
+        ))}
+      </Box>
+    </Paper>
   );
 }
 
@@ -186,9 +183,9 @@ export function DashboardView({ canDecideApprovals }: { canDecideApprovals: bool
             variant="h2"
             component="h2"
             sx={{
-              fontSize: { xs: "1.75rem", md: "2rem" },
-              lineHeight: 1.05,
-              letterSpacing: "-0.035em",
+              fontSize: { xs: "2.25rem", md: "3rem" },
+              lineHeight: 1.02,
+              letterSpacing: "-0.04em",
             }}
           >
             Ringkasan operasional
@@ -198,7 +195,7 @@ export function DashboardView({ canDecideApprovals }: { canDecideApprovals: bool
             color="text.secondary"
             sx={{ mt: 1, maxWidth: "65ch" }}
           >
-            Posisi rekonsiliasi seluruh provider dan bank.
+            Posisi rekonsiliasi tiga lapis dari seluruh provider dan bank.
           </Typography>
           {summaryQuery.data ? (
             <Box sx={{ mt: 1.25 }}>
@@ -223,9 +220,9 @@ export function DashboardView({ canDecideApprovals }: { canDecideApprovals: bool
             error={summaryQuery.error}
             onRetry={retryAll}
             errorFallback="Ringkasan tidak dapat dimuat."
-            skeleton={<KpiSkeleton />}
+            skeleton={<PositionSkeleton />}
           >
-            {summaryQuery.data ? <DashboardKpiStrip summary={summaryQuery.data} /> : null}
+            {summaryQuery.data ? <DashboardPositionPanel summary={summaryQuery.data} /> : null}
           </SectionState>
 
           <SectionState
@@ -233,24 +230,9 @@ export function DashboardView({ canDecideApprovals }: { canDecideApprovals: bool
             error={summaryQuery.error}
             onRetry={retryAll}
             errorFallback="Rincian layer tidak dapat dimuat."
-            skeleton={<SummaryPositionSkeleton />}
+            skeleton={<PanelSkeleton lines={6} height={260} />}
           >
-            {summaryQuery.data ? (
-              <Box
-                sx={{
-                  display: "grid",
-                  gridTemplateColumns: {
-                    xs: "1fr",
-                    lg: "minmax(0, 1.35fr) minmax(320px, 0.85fr)",
-                  },
-                  gap: 3,
-                  alignItems: "stretch",
-                }}
-              >
-                <DashboardLayerCards layers={summaryQuery.data.layers} />
-                <DashboardPositionPanel summary={summaryQuery.data} />
-              </Box>
-            ) : null}
+            {summaryQuery.data ? <DashboardLayerCards layers={summaryQuery.data.layers} /> : null}
           </SectionState>
 
           <Box

@@ -9,11 +9,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/hiljaker/forseti/internal/app"
-	"github.com/hiljaker/forseti/internal/platform/config"
-	"github.com/hiljaker/forseti/internal/platform/database"
-	"github.com/hiljaker/forseti/internal/platform/observability"
-	"github.com/hiljaker/forseti/internal/platform/storage"
+	"github.com/hiljaker/forsetti/internal/app"
+	"github.com/hiljaker/forsetti/internal/platform/config"
+	"github.com/hiljaker/forsetti/internal/platform/database"
+	"github.com/hiljaker/forsetti/internal/platform/observability"
+	"github.com/hiljaker/forsetti/internal/platform/storage"
 )
 
 const tracingShutdownTimeout = 5 * time.Second

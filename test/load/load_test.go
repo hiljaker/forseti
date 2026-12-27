@@ -24,25 +24,25 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/hiljaker/forseti/internal/accounts"
-	"github.com/hiljaker/forseti/internal/approval"
-	"github.com/hiljaker/forseti/internal/audit"
-	"github.com/hiljaker/forseti/internal/auth"
-	"github.com/hiljaker/forseti/internal/bank"
-	"github.com/hiljaker/forseti/internal/configuration"
-	"github.com/hiljaker/forseti/internal/domain"
-	"github.com/hiljaker/forseti/internal/exception"
-	"github.com/hiljaker/forseti/internal/loadgen"
-	"github.com/hiljaker/forseti/internal/matching"
-	"github.com/hiljaker/forseti/internal/organization"
-	"github.com/hiljaker/forseti/internal/payout"
-	"github.com/hiljaker/forseti/internal/period"
-	"github.com/hiljaker/forseti/internal/platform/database"
-	"github.com/hiljaker/forseti/internal/platform/observability"
-	"github.com/hiljaker/forseti/internal/reporting"
-	"github.com/hiljaker/forseti/internal/repository"
-	"github.com/hiljaker/forseti/internal/reserve"
-	transport "github.com/hiljaker/forseti/internal/transport/http"
+	"github.com/hiljaker/forsetti/internal/accounts"
+	"github.com/hiljaker/forsetti/internal/approval"
+	"github.com/hiljaker/forsetti/internal/audit"
+	"github.com/hiljaker/forsetti/internal/auth"
+	"github.com/hiljaker/forsetti/internal/bank"
+	"github.com/hiljaker/forsetti/internal/configuration"
+	"github.com/hiljaker/forsetti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/exception"
+	"github.com/hiljaker/forsetti/internal/loadgen"
+	"github.com/hiljaker/forsetti/internal/matching"
+	"github.com/hiljaker/forsetti/internal/organization"
+	"github.com/hiljaker/forsetti/internal/payout"
+	"github.com/hiljaker/forsetti/internal/period"
+	"github.com/hiljaker/forsetti/internal/platform/database"
+	"github.com/hiljaker/forsetti/internal/platform/observability"
+	"github.com/hiljaker/forsetti/internal/reporting"
+	"github.com/hiljaker/forsetti/internal/repository"
+	"github.com/hiljaker/forsetti/internal/reserve"
+	transport "github.com/hiljaker/forsetti/internal/transport/http"
 )
 
 const maxReconciliationDuration = 5 * time.Minute
@@ -222,7 +222,7 @@ func newLoadDatabase(t *testing.T) *pgxpool.Pool {
 	}
 	adminURL := *parsed
 	adminURL.Path = "/postgres"
-	name := "forseti_load_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	name := "forsetti_load_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	admin, err := pgx.Connect(ctx, adminURL.String())
@@ -297,7 +297,7 @@ func measureAPIReadP95(t *testing.T, ctx context.Context, pool *pgxpool.Pool, re
 			MaxIdleConnsPerHost: 64,
 		},
 	}
-	loginBody := []byte(`{"organization_slug":"` + loadgen.DefaultOrgSlug + `","email":"analyst@example.test","password":"forseti-demo"}`)
+	loginBody := []byte(`{"organization_slug":"` + loadgen.DefaultOrgSlug + `","email":"analyst@example.test","password":"forsetti-demo"}`)
 	loginResponse, err := client.Post(server.URL+"/v1/auth/login", "application/json", bytes.NewReader(loginBody))
 	if err != nil {
 		t.Fatalf("login request: %v", err)

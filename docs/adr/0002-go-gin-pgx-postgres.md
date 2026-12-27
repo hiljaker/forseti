@@ -6,7 +6,7 @@
 
 ## Context
 
-FORSETI butuh:
+FORSETTI butuh:
 
 - backend yang kuat untuk transaksi dan konkurensi,
 - SQL eksplisit untuk invariant finansial,

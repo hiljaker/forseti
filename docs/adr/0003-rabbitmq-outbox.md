@@ -6,7 +6,7 @@
 
 ## Context
 
-FORSETI punya job async:
+FORSETTI punya job async:
 
 - normalisasi,
 - matching,

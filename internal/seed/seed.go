@@ -7,12 +7,12 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hiljaker/forseti/internal/domain"
-	"github.com/hiljaker/forseti/internal/platform/password"
-	"github.com/hiljaker/forseti/internal/repository"
+	"github.com/hiljaker/forsetti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/platform/password"
+	"github.com/hiljaker/forsetti/internal/repository"
 )
 
-const DefaultPassword = "forseti-demo"
+const DefaultPassword = "forsetti-demo"
 
 type Store interface {
 	GetOrganizationBySlug(ctx context.Context, slug string) (domain.Organization, error)

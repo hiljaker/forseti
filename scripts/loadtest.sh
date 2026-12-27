@@ -14,12 +14,12 @@ set +a
 if command -v docker >/dev/null 2>&1; then
 	docker compose up -d postgres >/dev/null
 	for _ in $(seq 1 30); do
-		if docker compose exec -T postgres pg_isready -U "${POSTGRES_USER:-forseti}" -d postgres >/dev/null 2>&1; then
+		if docker compose exec -T postgres pg_isready -U "${POSTGRES_USER:-forsetti}" -d postgres >/dev/null 2>&1; then
 			break
 		fi
 		sleep 1
 	done
-	docker compose exec -T postgres pg_isready -U "${POSTGRES_USER:-forseti}" -d postgres >/dev/null
+	docker compose exec -T postgres pg_isready -U "${POSTGRES_USER:-forsetti}" -d postgres >/dev/null
 fi
 
 if [ -z "${TEST_DATABASE_URL:-}" ]; then

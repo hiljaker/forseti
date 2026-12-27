@@ -14,9 +14,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"github.com/hiljaker/forseti/internal/domain"
-	"github.com/hiljaker/forseti/internal/ingestion"
-	"github.com/hiljaker/forseti/internal/repository"
+	"github.com/hiljaker/forsetti/internal/domain"
+	"github.com/hiljaker/forsetti/internal/ingestion"
+	"github.com/hiljaker/forsetti/internal/repository"
 )
 
 type fakeImportService struct {
@@ -362,7 +362,7 @@ func TestPresignImportUploadResponse(t *testing.T) {
 	expiresAt := time.Date(2026, 12, 20, 4, 0, 0, 0, time.UTC)
 	service := &fakeImportService{
 		presignResult: ingestion.PresignUploadResult{
-			UploadURL:   "https://account.r2.cloudflarestorage.com/forseti-raw/key?X-Amz-Signature=abc",
+			UploadURL:   "https://account.r2.cloudflarestorage.com/forsetti-raw/key?X-Amz-Signature=abc",
 			ObjectKey:   "org/11111111-1111-4111-8111-111111111111/provider_report/2026/12/raw",
 			ContentType: "text/csv",
 			ExpiresAt:   expiresAt,

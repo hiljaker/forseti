@@ -1,4 +1,4 @@
-# Acceptance Scenarios — FORSETI v1
+# Acceptance Scenarios — FORSETTI v1
 
 > Status: draft
 > Depends on: BRD, PRD, SRS, Domain A–E

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-const sessionCookieName = "forseti_session";
+const sessionCookieName = "forsetti_session";
 const publicPaths = ["/login"] as const;
 
 export function proxy(request: NextRequest) {

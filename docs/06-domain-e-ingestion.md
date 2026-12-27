@@ -8,7 +8,7 @@
 
 Dokumen ini menjawab:
 
-> **Bagaimana data masuk ke FORSETI dengan aman: file, API, dan webhook; apa yang terjadi kalau data dobel, rusak, atau datang terlambat?**
+> **Bagaimana data masuk ke FORSETTI dengan aman: file, API, dan webhook; apa yang terjadi kalau data dobel, rusak, atau datang terlambat?**
 
 ## E.1 Sumber data
 

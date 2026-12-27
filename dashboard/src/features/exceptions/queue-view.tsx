@@ -98,7 +98,7 @@ function buildColumns(currentUserId: string): ColumnDef<ExceptionSummary, unknow
       meta: { align: "right" },
       cell: ({ row }) => (
         <Box sx={{ textAlign: "right" }}>
-          <Typography variant="body2" sx={{ fontSize: "0.78rem" }}>
+          <Typography variant="body2" sx={{ fontSize: "0.9375rem" }}>
             {row.original.aging_days} hari
           </Typography>
           <Typography

@@ -1,4 +1,4 @@
-# Case Study — FORSETI
+# Case Study — FORSETTI
 
 > Status: reviewed (hasil implementasi v1 terisi)
 > Audience: portfolio reviewer, recruiter, engineer
@@ -6,13 +6,13 @@
 
 ## 1. Ringkasan
 
-FORSETI adalah payment reconciliation platform yang membantu tim finance mencocokkan tiga sumber data:
+FORSETTI adalah payment reconciliation platform yang membantu tim finance mencocokkan tiga sumber data:
 
 - catatan pembayaran merchant,
 - catatan transaksi/settlement provider,
 - mutasi bank.
 
-FORSETI tidak memproses pembayaran. Fokusnya adalah **financial correctness, auditability, dan penanganan selisih**.
+FORSETTI tidak memproses pembayaran. Fokusnya adalah **financial correctness, auditability, dan penanganan selisih**.
 
 ## 2. Konteks
 
@@ -149,31 +149,22 @@ Detail: [test strategy](14-test-strategy.md), [acceptance](15-acceptance.md), [r
 
 ### 8.1 Frontend dashboard (design QA & bundle review)
 
-Dashboard Next.js dibangun dengan arah **"The Exact Instrument"** (lihat [DESIGN.md](../DESIGN.md) dan [ADR-0023](adr/0023-monochrome-instrument-redesign.md)): skala netral near-white, ink-black sebagai panel counterweight, satu aksen olive untuk state tied/verified, hairline border tanpa shadow di panel, Manrope + Azeret Mono self-hosted, status dot + label, nominal rata kanan dengan angka tabular. Ini adalah adaptasi dunia *Monochrome Product Marketing* untuk mode Operate.
+Dashboard Next.js memakai arah **"The Clearing Sheet"** (lihat [DESIGN.md](../DESIGN.md) dan [ADR-0024](adr/0024-clearing-sheet-redesign.md)): canvas chalk, panel putih berborder hairline, masthead ink-hitam dengan navigasi atas, aksen cobalt untuk aksi, emerald untuk state matched/verified, Host Grotesk untuk UI (base 16px), dan Geist Mono untuk angka/nominal/ID. Nama produk dan seluruh referensi teknis memakai **FORSETTI**.
 
 Temuan design QA yang diperbaiki sebelum selesai:
 
-- Seluruh surface memakai token baru; sisa warna, font, dan komponen "ledger room" dihapus.
-- Dashboard memakai metric strip 5 sel, panel tiga lapis putih, dan panel gelap Posisi rekonsiliasi dengan match rate besar, progress tie, serta tie mark olive.
-- Tabel, filter bar, form, tab, dialog, menu, dan empty/error/loading state diseragamkan: panel datar radius 14px, kontrol radius 8px, shadow hanya untuk overlay, nominal rata kanan tabular.
-- Upload ingestion memakai kontrol file yang konsisten dan tetap dapat diakses keyboard; dialog konfirmasi periode memakai overlay tanah dengan shadow lembut.
-- Drawer navigasi mobile berada di atas topbar sehingga brand dan tombol tutup terlihat; rail desktop menjadi 212px terang dengan pill aktif hitam.
-- Focus ring 2px, selection, caret, dan scrollbar mengikuti palet; `prefers-reduced-motion` mematikan animasi progress tie.
-- Kontras teks sekunder dan label tabel diverifikasi AA; `ink-faint` hanya untuk ikon dekoratif/disabled.
-- Filter bar di Ingestion, Runs, Periods, Reports, dan Approvals disatukan ke pola draft → Terapkan → Reset; parameter URL lain (section, detail terpilih) dipertahankan dan bug clear `entity_type` di Approvals diperbaiki.
-- Target sentuh mobile 44px diberlakukan pada tombol, ikon, item drawer, input, dan tautan aksi tabel; retry `Coba lagi` tersedia di seluruh error state settings; favicon diperbarui ke palet ink/olive.
+- Seluruh token, font, dan override tema diganti; tidak ada sisa palet atau font "The Exact Instrument".
+- Dashboard memakai papan posisi ink full-width: rasio match besar, bar pembagian expected, dan lima sel angka utama yang menyatu; KPI strip terpisah dihapus.
+- Panel tiga lapis menjadi satu panel full-width tiga kolom dengan baris yang sejajar; tabel, filter bar, tab, dialog, menu, dan state empty/error/loading mengikuti radius dan tipografi baru.
+- Navigasi pindah dari rail kiri ke masthead atas; drawer mobile memakai permukaan ink yang sama dan target sentuh 44px.
+- Login memakai pita ink dengan headline "Setiap angka punya sumber." dan kartu form putih yang menumpang di tepi bawah pita.
+- Ukuran teks dasar naik ke 16px, teks sekunder minimal 14px, dan tabel 15px untuk keterbacaan; judul halaman 2.375rem/3rem.
+- Fokus keyboard 2px cobalt (putih di atas ink), `prefers-reduced-motion` mematikan animasi progress, dan kontras teks diverifikasi axe WCAG 2 AA.
 
 Aksesibilitas:
 
-- Playwright + axe (WCAG 2A/AA) untuk login, dashboard, exceptions, detail, ingestion, runs, periods, reports, audit, settings (analyst), approvals + rules (supervisor), accounts + api-keys + organisasi (admin): **0 pelanggaran critical/serious**.
-- Login sukses, navigasi sidebar/queue/detail, assign, dan submit resolusi exception diuji keyboard-only; skip link dan focus ring terlihat; tidak ada page error saat scan.
-
-Review bundle (build produksi Next.js 16.5.3, Turbopack):
-
-- Root main JS: 434,6 KB raw / **130,0 KB gzip**.
-- Seluruh 36 file chunk JS: 1.546 KB raw / **478 KB gzip** (semua route, bukan hanya first load).
-- Font self-hosted WOFF2 total 112,5 KB; tidak ada request runtime ke Google Fonts; hanya icon SVG dan tidak ada library chart (chart kecil memakai CSS/SVG ringan).
-- `optimizePackageImports` aktif untuk `@mui/material`, `@mui/icons-material`, `@mui/system`; import icon/MUI dilakukan per modul.
+- Playwright + axe (WCAG 2A/AA) untuk login, dashboard, exceptions, detail, ingestion, runs, periods, reports, audit, settings, approvals, drawer mobile, dan lebar 1200px: **0 pelanggaran critical/serious**.
+- Login sukses, navigasi via keyboard ke Exceptions, dan struktur heading diuji; skip link dan focus ring terlihat; tidak ada page error saat scan.
 
 Screenshot hasil build (data demo sintetis):
 

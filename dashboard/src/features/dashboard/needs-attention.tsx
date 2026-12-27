@@ -28,7 +28,7 @@ export function NeedsAttentionPanel({
   aging?: ExceptionAgingReport | undefined;
 }) {
   return (
-    <Paper component="section" aria-label="Perlu perhatian" sx={{ p: { xs: 2, md: 2.5 }, height: "100%" }}>
+    <Paper component="section" aria-label="Perlu perhatian" sx={{ p: { xs: 2.25, md: 2.75 }, height: "100%" }}>
       <Typography variant="h3" component="h2">
         Perlu perhatian
       </Typography>
@@ -59,7 +59,7 @@ export function NeedsAttentionPanel({
               <Box sx={{ minWidth: 0 }}>
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
                   <ToneDot tone={item.tone} />
-                  <Typography sx={{ fontSize: "0.8125rem", fontWeight: 600 }}>
+                  <Typography sx={{ fontSize: "0.875rem", fontWeight: 600 }}>
                     {item.title}
                   </Typography>
                 </Box>
@@ -70,7 +70,7 @@ export function NeedsAttentionPanel({
               <Link
                 href={item.href}
                 className="link-accent"
-                style={{ fontSize: "0.75rem", whiteSpace: "nowrap" }}
+                style={{ fontSize: "0.875rem", whiteSpace: "nowrap" }}
               >
                 {item.actionLabel}
               </Link>

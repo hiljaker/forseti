@@ -27,7 +27,7 @@ Dokumen ini belum berisi desain database final. Ia berisi aturan domain dan cont
 - Angka dan tarif di dokumen ini adalah **contoh sintetis**, bukan tarif resmi.
 - Tidak ada FX/multi-currency di v1.
 - Tidak ada direct bank API di v1; bank statement diimpor.
-- FORSETI tidak memproses pembayaran dan tidak memindahkan uang.
+- FORSETTI tidak memproses pembayaran dan tidak memindahkan uang.
 - Authorization/capture/void dibahas di Domain B; dokumen ini fokus pada pencatatan uang.
 
 ## A.2 Dua provider contoh
@@ -288,7 +288,7 @@ Catatan implementasi Sprint 8:
 
 ### Fee schedule
 
-FORSETI punya daftar biaya per provider account:
+FORSETTI punya daftar biaya per provider account:
 
 | Field                  | Contoh                              |
 | ---------------------- | ----------------------------------- |

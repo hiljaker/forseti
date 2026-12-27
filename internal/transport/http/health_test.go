@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/hiljaker/forseti/internal/platform/health"
+	"github.com/hiljaker/forsetti/internal/platform/health"
 )
 
 type stubChecker struct {

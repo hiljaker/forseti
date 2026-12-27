@@ -7,7 +7,7 @@
 
 ## Context
 
-FORSETI butuh dashboard operasional:
+FORSETTI butuh dashboard operasional:
 
 - ringkasan tiga lapisan,
 - exception queue/detail,

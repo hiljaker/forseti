@@ -10,7 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"github.com/hiljaker/forseti/internal/ingestion"
+	"github.com/hiljaker/forsetti/internal/ingestion"
 )
 
 type WebhookService interface {

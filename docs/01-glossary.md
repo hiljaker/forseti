@@ -1,4 +1,4 @@
-# Glossary — FORSETI
+# Glossary — FORSETTI
 
 Satu istilah, satu arti. Dokumen lain merujuk ke sini, bukan mendefinisikan ulang.
 
@@ -6,22 +6,22 @@ Satu istilah, satu arti. Dokumen lain merujuk ke sini, bukan mendefinisikan ulan
 
 | Istilah              | Arti                                                                                                                             |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| **Organization**     | Perusahaan/tenant yang memakai FORSETI. v1 hanya satu organisasi, tetapi model mendukung banyak.                                 |
+| **Organization**     | Perusahaan/tenant yang memakai FORSETTI. v1 hanya satu organisasi, tetapi model mendukung banyak.                                 |
 | **Provider account** | Akun merchant di satu payment provider. Satu organisasi bisa punya beberapa provider account.                                    |
 | **Bank account**     | Rekening merchant yang menerima payout.                                                                                          |
-| **Provider**         | Layanan pembayaran yang memproses transaksi, misalnya Alpha atau Beta. FORSETI memakai istilah generik, bukan nama vendor nyata. |
+| **Provider**         | Layanan pembayaran yang memproses transaksi, misalnya Alpha atau Beta. FORSETTI memakai istilah generik, bukan nama vendor nyata. |
 
 ## Objek pembayaran
 
 | Istilah                  | Arti                                                                                                                                      |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| **Order reference**      | Nomor pesanan dari sistem merchant. FORSETI hanya menyimpan referensinya, bukan isi pesanan.                                              |
+| **Order reference**      | Nomor pesanan dari sistem merchant. FORSETTI hanya menyimpan referensinya, bukan isi pesanan.                                              |
 | **Expected Payment**     | Tagihan yang seharusnya diterima toko. Unit yang dicocokkan pada lapisan payment. Bisa terkait order, invoice, atau payment intent.       |
 | **Payment Attempt**      | Satu kali percobaan membayar sebuah Expected Payment. Retry membuat attempt baru. Duplikat tidak.                                         |
 | **Provider Transaction** | Catatan finansial dari provider untuk satu pembayaran. Contoh: Charge, Payment, Transaction.                                              |
 | **Modification**         | Perubahan setelah pembayaran: capture, refund, cancel, reversal, chargeback. Punya ID provider sendiri.                                   |
 | **Provider Event**       | Notifikasi mentah dari provider, misalnya webhook. Banyak event bisa menunjuk ke satu transaksi.                                          |
-| **Financial Entry**      | Satu pergerakan uang dalam catatan kanonik FORSETI: pembayaran masuk, biaya keluar, refund keluar, reserve ditahan, dan seterusnya.       |
+| **Financial Entry**      | Satu pergerakan uang dalam catatan kanonik FORSETTI: pembayaran masuk, biaya keluar, refund keluar, reserve ditahan, dan seterusnya.       |
 | **Allocation**           | Jumlah dari satu Provider Transaction yang dipakai untuk menutup satu Expected Payment. Mendukung pembayaran sebagian dan group matching. |
 
 ## Settlement dan payout
