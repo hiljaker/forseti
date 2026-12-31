@@ -1,0 +1,105 @@
+services:
+  forsetti-migrate:
+    build:
+      context: ./src
+      dockerfile: deploy/docker/Dockerfile
+      target: migrate
+      args:
+        GO_BUILD_PARALLEL: "4"
+    env_file: .env
+    networks:
+      - backend
+    restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  forsetti-api:
+    build:
+      context: ./src
+      dockerfile: deploy/docker/Dockerfile
+      target: api
+      args:
+        GO_BUILD_PARALLEL: "4"
+    container_name: forsetti-api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "8080"
+      RUN_WORKER: "true"
+      RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER:?RABBITMQ_DEFAULT_USER wajib diisi}:${RABBITMQ_DEFAULT_PASS:?RABBITMQ_DEFAULT_PASS wajib diisi}@forsetti-rabbitmq:5672/
+    depends_on:
+      forsetti-migrate:
+        condition: service_completed_successfully
+      forsetti-rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    init: true
+    stop_grace_period: 20s
+    networks:
+      - backend
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  forsetti-rabbitmq:
+    image: rabbitmq:4-alpine
+    container_name: forsetti-rabbitmq
+    hostname: forsetti-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:?RABBITMQ_DEFAULT_USER wajib diisi}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?RABBITMQ_DEFAULT_PASS wajib diisi}
+    volumes:
+      - forsetti-rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - backend
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  forsetti-web:
+    build:
+      context: ./src/dashboard
+      dockerfile: Dockerfile
+    container_name: forsetti-web
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      API_INTERNAL_URL: http://forsetti-api:8080
+    depends_on:
+      forsetti-api:
+        condition: service_healthy
+    init: true
+    networks:
+      - backend
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  backend:
+    external: true
+
+volumes:
+  forsetti-rabbitmq-data:
