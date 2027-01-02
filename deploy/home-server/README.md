@@ -122,7 +122,28 @@ akses pengguna wajib lewat HTTPS (Cloudflare sudah HTTPS).
    `docker compose up -d --wait`. Service `forsetti-migrate` berjalan lebih dulu
    dan exit 0 sebelum API start.
 
-## Deploy ulang
+## Deploy otomatis
+
+`.github/workflows/deploy.yml` berjalan setelah workflow `CI` sukses untuk push
+ke `main` (atau `workflow_dispatch`):
+
+1. GitHub-hosted runner join tailnet memakai OAuth client Tailscale
+   (`TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, tag `tag:ci`).
+2. SSH ke `TS_SERVER_IP` (IP Tailscale server) memakai `TS_DEPLOY_SSH_KEY`.
+3. `~/.ssh/authorized_keys` server membatasi key itu dengan forced command
+   `deploy/home-server/deploy.sh` (tanpa shell/PTY/forwarding).
+4. `deploy.sh` sync ke `origin/main`, build image, migrasi, lalu `up -d --wait`.
+
+Secret/variable GitHub yang dibutuhkan:
+
+- `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET` — OAuth client Tailscale dengan scope
+  Auth Keys write dan tag `tag:ci`.
+- `TS_DEPLOY_SSH_KEY` — private key deploy; public key di
+  `~/.ssh/authorized_keys` server dengan forced command ke
+  `/opt/stacks/forsetti/src/deploy/home-server/deploy.sh`.
+- variable `TS_SERVER_IP` — IP Tailscale `tabebuya` (`100.104.189.36`).
+
+## Deploy manual
 
 ```bash
 /opt/stacks/forsetti/src/deploy/home-server/deploy.sh
